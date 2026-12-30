@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0c0907">
+<title>No Gimmes</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612301351">
+</head>
+<body>
+<canvas id="cv"></canvas><canvas id="fx"></canvas>
+<div id="hud" class="ingame"><span id="hName"></span><small id="hSub"></small></div>
+<div id="top" class="ingame"><button id="bMap" aria-label="Whole hole view">Map</button><button id="bPause" aria-label="Pause">II</button></div>
+<button id="bL" class="ingame turn" aria-label="Turn left">&#8630;</button><button id="bR" class="ingame turn" aria-label="Turn right">&#8631;</button>
+<div id="pow" class="ingame"><i id="powFill"></i></div>
+<div id="hint" class="ingame"></div>
+<div id="cap" class="ingame"></div>
+
+<div class="ov on" id="ovStart"><div class="card">
+  <h1>No Gimmes</h1><p id="startSub"><i>Every last one has to drop.</i></p>
+  <div id="menuBody"></div>
+</div></div>
+<div id="liveBar" class="ingame"></div><div id="liveClock" class="ingame"></div><div id="talk" class="ingame"></div><div id="liveCtl" class="ingame"></div><div id="hkList"></div>
+<div class="ov" id="ovLive"><div class="card"><h1 id="liveT">Live match</h1><p id="liveS"></p><div id="liveBody"></div></div></div>
+<div class="ov" id="ovPause"><div class="card">
+  <h1>Paused</h1><p class="dim" id="savedNote">Saved</p><div id="pauseCard"></div>
+  <div class="row"><button class="primary" id="bResume">Resume</button><button id="bRestart" class="solo">Restart hole</button><button id="bSound">Sound: on</button><button id="bMusic">Music: on</button><button id="bFb" class="fb">Send feedback</button><button id="bMenu">Main menu</button><button class="onl" id="bHub2">Back to hub</button></div>
+  <p class="dim rnd notlive">Your place is saved. Continue it any time from the main menu.</p><p class="dim onlylive">The match carries on while you are paused. Leaving for the main menu forfeits it.</p>
+</div></div>
+<div class="ov" id="ovDone"><div class="card">
+  <h1 id="doneT"></h1><p id="doneS"></p><div id="doneCard"></div>
+  <div class="row"><button class="primary" id="bNext">Next hole</button><button id="bAgain">Play again</button><button id="bCourse">Course</button><button id="bMenu2">Main menu</button><button class="onl" id="bHub3">Back to hub</button></div>
+</div></div>
+
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612301351"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="../../api.js?v=202612301351"></script>
+<script src="online.js?v=202612301351"></script>
+<!-- The game -->
+<script src="lib/three.min.js?v=202612301351"></script>
+<script src="sim.js?v=202612301351"></script>
+<script src="holes.js?v=202612301351"></script>
+<script src="view.js?v=202612301351"></script>
+<script src="audio.js?v=202612301351"></script>
+<script src="match.js?v=202612301351"></script>
+<script src="drip.js?v=202612301351"></script>
+<script src="live.js?v=202612301351"></script>
+<script src="game.js?v=202612301351"></script>
+</body>
+</html>
