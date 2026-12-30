@@ -6,7 +6,8 @@
        encs: { encId: { food 0–1, dung: [[x, z]…] } }, eggs: [{ id, sp, x, z, days, total, shiny, src }],
        crates: [{ id, sp, x, z, left (game hours), sex, enc, shiny }], fossils: { spId: count },
        lab: { work: { sp, left, total } | null, ready: [spId…], gap (days since a find), found, focus (spId dug for) },
-       flags: { escFeed, born: { spId: 1 } } }
+       flags: { escFeed, born: { spId: 1 }, spread (hardcore: the first cross-enclosure sickness was explained) },
+       grants: [{ sp, why }] (free adoptions waiting to be placed; v3) }
    hunger: 0 = full, 1 = starving. energy, hp, happy: 1 = best.
 
    Player feedback (v2): species cards before adopting, a live "72% right for zebras" prediction while placing,
@@ -24,7 +25,9 @@
    - Health: sick −1/40 per game hour (≈ 1.7 days untreated), starving −1/60 per game hour, recovers 1/30 when fed.
    - Sickness chance per game hour: 0.0001 base (about one case per 10 animals a season), + up to 0.005 when unhappy,
      + up to 0.004 when dirty (halved by vet_med). It spreads inside an enclosure (0.3% an hour per sick neighbour;
-     hardcore 3%, and 0.4% to enclosures within 10 tiles).
+     hardcore 3%). Hardcore also lets it jump enclosures:
+     each sick animal has 4% an hour (half with vet_med) to infect the nearest healthy animal in another enclosure within
+     8 tiles, less likely the further away. Tanks are sealed: nothing spreads in or out of them.
    - Fights: hostile species sharing an enclosure clash 4% (enemies) / 6% (predator → prey) per game hour, 0.08–0.5 health a hit.
    - Escapes: when the weakest fence is below the needed strength (danger, min 1; deadly dinos need electric), each animal has
      3% per missing level per game hour to push a fence for 2 game hours (a push every 15 game minutes doing sp.strength
@@ -39,7 +42,12 @@
      dinosaur's 3 fossils take about 8 days. Bringing it back takes 8 days (10 for deadly ones), the lab egg hatches in 8.
    Hardcore (park.hard): guests.js calls CC.animals.attackCheck(wx, wz) to see if an escaped danger ≥ 2 animal bites a guest
    (one bite per animal per 2 game hours). Everyone uses CC.animals.threats(wx, wz, r) to flee.
-   Sandbox parks don't add to the Zoodex or use up "first time" feed posts. */
+   Sandbox parks don't add to the Zoodex or use up "first time" feed posts.
+
+   v3: special exhibits (sp.habitat 'tank' | 'aviary' must match enc.kind; in a tank the ground, water, plants, rocks and
+   shelter needs count as met, residents swim, there is no dung and keepers feed from outside the glass, so a tank needs
+   no gate), themes (a matching enc.theme adds 6% to the home score and 15% guest appeal), free adoptions (A.grant),
+   weather comfort (CC.weather.comfort, a nudge of at most ±0.08 happiness), hardcore sickness between enclosures. */
 (function () {
   'use strict';
   const N = CC.N, S = CC.state, W = CC.world, T = CC.terrain, ui = CC.ui;
@@ -51,13 +59,54 @@
   const tileOf = v => CC.clamp(Math.floor(v), 0, N - 1);
   const spOf = id => (CC.SPECIES && CC.SPECIES[id]) || null;
   const spName = id => { const s = spOf(id); return s ? s.name : 'Mystery animal'; };
-  const plural = n => /s$/i.test(n) ? n : /(x|sh|ch)$/i.test(n) ? n + 'es' : n + 's';
+  const plural = n => /(s|fish|sheep|deer)$/i.test(n) ? n : /(x|sh|ch)$/i.test(n) ? n + 'es' : n + 's';
   const art = n => /^[aeiou]/i.test(n) ? 'an' : 'a';
   const low = sp => sp.theme === 'animal' ? sp.name.toLowerCase() : sp.name;   // "a baby zebra", but "a baby Emberpup", "a baby T. rex"
   const aName = n => (/^[aeiou]/i.test(n) ? 'An ' : 'A ') + n;
   const hourNow = () => S.park ? S.park.day * 24 + S.park.hour : 0;
   const pos = a => ({ x: a.x, z: a.z });
   const EMPTY = new Map();
+
+  /* ---------- special exhibits and themes (v3) ---------- */
+  const kindOf = enc => (enc && enc.kind) || 'open';
+  const KIND_A = { tank: 'an aquarium tank', aviary: 'an aviary' };
+  const TYPE_THEME = { fire: 'volcano', water: 'lagoon', grass: 'garden', electric: 'storm', sky: 'storm', ice: 'glacier', rock: 'crystal', ghost: 'grove' };
+  /* The exhibit theme a species loves (sp.etheme; sp.theme still means animal/creature/dino), or null.
+     Creatures without one fall back to their element (the contract's type → theme list). */
+  const themeOf = sp => sp.etheme || (sp.ctype && TYPE_THEME[sp.ctype]) || null;
+  const isCreature = sp => sp.theme === 'creature' || (!!sp.ctype && sp.theme !== 'animal' && sp.theme !== 'dino');
+  const flyer = sp => sp.habitat === 'aviary' || !!sp.flies || !!(sp.model && sp.model.plan === 'bird');
+  /* Is this the wrong kind of home?  '' fine, 'needs' (the species needs a tank or aviary and this isn't one),
+     'cant' (an ordinary species in a tank), 'odd' (an ordinary walker under an aviary net: allowed, a little worse). */
+  function kindProblem(sp, enc) {
+    const need = sp.habitat === 'tank' || sp.habitat === 'aviary' ? sp.habitat : '', kind = kindOf(enc);
+    if (need) return kind === need ? '' : 'needs';
+    return kind === 'tank' ? 'cant' : kind === 'aviary' && !flyer(sp) ? 'odd' : '';
+  }
+  const canSwim = (sp, enc) => !!sp.swim || sp.habitat === 'tank' || kindOf(enc) === 'tank';
+  const usableArea = (enc, sp) => canSwim(sp, enc) ? enc.area : enc.area - enc.water;
+  const exFence = kind => W.FENCES.find(f => f.exhibit === kind) || null;
+  /* The water surface of a tank whose floor is dry land (a tank dug below the water line uses the normal water sheet). */
+  function tankTop(enc) {
+    if (typeof enc.waterY === 'number') return enc.waterY;
+    const f = exFence('tank');
+    return T.heightAt(enc.center.x, enc.center.z) + ((f && f.h) || 1.2) * .8;
+  }
+  const aviaryRoom = () => { const f = exFence('aviary'); return Math.max(.6, ((f && f.h) || 2.4) * .7); };
+  /* What the weather does for a species right now: a small nudge, never a problem to fix. */
+  function comfortOf(sp) {
+    try { const c = CC.weather && CC.weather.comfort ? +CC.weather.comfort(sp) : 0; return isFinite(c) ? CC.clamp(c, -.08, .08) : 0; }
+    catch (e) { return 0; }
+  }
+  function weatherNote(sp, enc) {
+    if (kindOf(enc) === 'tank') return '';
+    const c = comfortOf(sp); if (Math.abs(c) < .03) return '';
+    const w = CC.weather, k = w.kind, t = +w.temp || 0;
+    if (c > 0) return k === 'snow' ? '❄️ Enjoying the snow.' : k === 'heat' ? '☀️ Loving the heat.' : k === 'rain' || k === 'storm' ? '🌧️ Enjoying the rain.' :
+      t < -.15 ? '❄️ Enjoying the cool weather.' : t > .15 ? '☀️ Enjoying the warm weather.' : '🌤️ Enjoying the weather.';
+    return k === 'heat' || t > .15 ? '🥵 Finding it a bit hot today.' : k === 'snow' || t < -.15 ? '🥶 Finding it a bit chilly today.' :
+      k === 'rain' || k === 'storm' ? '🌧️ Not keen on the rain today.' : '☁️ Not loving the weather today.';
+  }
 
   /* ---------- species info with defaults (species.js may leave fields out) ---------- */
   const TOY_LOVERS = ['gorilla', 'grizzly', 'redpanda', 'tiger', 'lion', 'elephant', 'penguin', 'raptor'];
@@ -73,7 +122,7 @@
       kind: b.kind || 'live', every: b.every || 20, litter: lit, incubate: b.incubate || 8,
       appeal: sp.appeal || 5, foodCost: sp.foodCost || 10, price: sp.price || 1000,
       speed: CC.clamp(.55 + .12 * (sp.size || 1), .5, 1.4),
-      toys: sp.toys != null ? !!sp.toys : sp.theme === 'creature' || TOY_LOVERS.includes(sp.id),
+      toys: sp.toys != null ? !!sp.toys : isCreature(sp) || TOY_LOVERS.includes(sp.id),
       foliageWant: sp.foliageWant != null ? sp.foliageWant : .1,
       rocksWant: sp.rocksWant != null ? sp.rocksWant : .03,
     };
@@ -86,7 +135,12 @@
     if ((sa.enemies || []).some(k => k === sb.id || k === sb.theme || (sb.ctype && k === sb.ctype))) return 1;
     return 0;
   }
-  const fenceName = s => (W.FENCES.find(f => f.strength >= s) || W.FENCES[W.FENCES.length - 1]).name.toLowerCase();
+  /* Ordinary fences, weakest first (list order is not strength order; tank glass and aviary netting are not ordinary fences). */
+  const plainFences = () => { const fs = W.FENCES.filter(f => !f.exhibit); return (fs.length ? fs : W.FENCES.slice()).sort((a, b) => a.strength - b.strength); };
+  const fenceFor = s => { const fs = plainFences(); return fs.find(f => f.strength >= s) || fs[fs.length - 1]; };
+  const fenceName = s => fenceFor(s).name.toLowerCase();
+  /* Fence strength a species needs here. The right tank or aviary always holds its residents. */
+  const fenceNeed = (sp, enc) => sp.habitat && kindOf(enc) === sp.habitat ? 0 : info(sp).fence;
 
   /* ---------- runtime state ---------- */
   let ad = null, loaded = false;
@@ -95,6 +149,8 @@
   let dungMesh = null, dungBase = null, dungDirty = true;
   let callT = 4, propT = 1, lastAlarm = 0, lastSickNews = -99, sexFlip = false;
   let moodT = .5, following = null, fixActs = [], lastEscBanner = -1e9;
+  let spreadNote = null;   // hardcore: { text, x, z, until (game hour) } shown in the alerts bell after sickness jumps enclosures
+  const gateCache = new WeakMap();
   const alertText = new Map();   // alert key → text we last sent (so alerts are only touched when they change)
 
   /* ---------- effects (fx.js): floats, banners, mood bubbles ---------- */
@@ -210,7 +266,7 @@
   }
   function dropDung(a) {
     const tx = tileOf(a.x), tz = tileOf(a.z); if (T.flooded(tx, tz)) return;
-    const enc = W.enclosureAt(tx, tz); if (!enc) return;
+    const enc = W.enclosureAt(tx, tz); if (!enc || kindOf(enc) === 'tank') return;   // tank water is filtered
     const st = encState(enc.id); if (st.dung.length >= Math.min(15, 3 + ((enc.area / 6) | 0))) return;
     st.dung.push([r1(CC.clamp(a.x + (rnd() - .5) * .3, tx + .1, tx + .9)), r1(CC.clamp(a.z + (rnd() - .5) * .3, tz + .1, tz + .9))]);
     dungDirty = true;
@@ -225,11 +281,26 @@
   }
   /* A tile just inside a gate that staff can stand on (null = no usable gate: keepers and vets can't get in). */
   function gateTile(enc) {
+    if (kindOf(enc) === 'tank') return tankServe(enc);
     for (const k of enc.fenceKeys || []) {
       const f = W.fence(k); if (!f || !f.gate) continue;
       const t = edgeSide(enc, k, true); if (t && !T.flooded(t[0], t[1]) && !W.blocked(t[0], t[1])) return t;
     }
     return null;
+  }
+  /* Tanks are looked after from outside the glass: a dry tile next to the wall (beside a gate if there is one). */
+  function tankServe(enc) {
+    const now = realNow(), c = gateCache.get(enc);
+    if (c && now - c.at < 5) return c.t;
+    let best = null, bv = -1;
+    for (const k of enc.fenceKeys || []) {
+      const f = W.fence(k); if (!f) continue;
+      const t = edgeSide(enc, k, false); if (!t || !W.inPark(t[0], t[1]) || T.flooded(t[0], t[1]) || W.blocked(t[0], t[1])) continue;
+      const v = (f.gate ? 4 : 0) + (W.path(t[0], t[1]) ? 2 : 0) + (W.enclosureAt(t[0], t[1]) ? 0 : 1);
+      if (v > bv) { bv = v; best = t; if (v >= 7) break; }
+    }
+    gateCache.set(enc, { at: now, t: best });
+    return best;
   }
   function pickKey(enc, broken) {
     const ks = (enc.fenceKeys || []).filter(k => { const f = W.fence(k); return f && (broken ? f.broken : !f.broken); });
@@ -261,12 +332,13 @@
     let need = 0; for (const a of members(encId)) { const sp = spOf(a.sp); if (sp) need += info(sp).space * (a.baby ? .5 : 1); }
     return need + (extra ? info(extra).space : 0);
   }
-  const hasRoom = (enc, sp) => (sp.swim ? enc.area : enc.area - enc.water) >= spaceNeed(enc.id, sp);
+  const hasRoom = (enc, sp) => usableArea(enc, sp) >= spaceNeed(enc.id, sp);
 
   /* ---------- suitability ---------- */
   const PART_W = { terrain: .24, plants: .12, rocks: .06, water: .08, space: .16, social: .1, toys: .05, shelter: .07, clean: .06, food: .06 };
   const PARTS = ['terrain', 'plants', 'rocks', 'water', 'space', 'social', 'toys', 'shelter', 'clean', 'food', 'company'];
-  const PART_NAMES = { terrain: 'Ground', plants: 'Plants', rocks: 'Rocks', water: 'Water', space: 'Space', social: 'Group size', toys: 'Toys', shelter: 'Shelter', clean: 'Cleanliness', food: 'Food', company: 'Neighbours' };
+  const PART_NAMES = { terrain: 'Ground', plants: 'Plants', rocks: 'Rocks', water: 'Water', space: 'Space', social: 'Group size', toys: 'Toys', shelter: 'Shelter', clean: 'Cleanliness', food: 'Food', company: 'Neighbours', exhibit: 'Right kind of home', theme: 'Theme' };
+  const DETAILS = PARTS.concat(['exhibit', 'theme']);   // exhibit and theme only exist on the species they matter to
   const PART_ICON = { terrain: '🟫', plants: '🌿', rocks: '🪨', water: '💧', space: '📏', social: '👥', toys: '🎾', shelter: '🏠', clean: '🧹', food: '🍖', company: '⚔️' };
   const FIRST_BABY = 5, REST = .8;   // days before a new arrival can breed; share of breed.every a mother rests
   const plantCache = {};
@@ -278,7 +350,7 @@
     return ds;
   }
   /* How many liked plants and rocks make an enclosure of this size feel right (a handful, never a forest). */
-  const plantNeed = (I, area) => I.foliageWant > 0 ? CC.clamp(Math.round(area * I.foliageWant * .45), 2, 8) : 0;
+  const plantNeed = (I, area, sp) => I.foliageWant > 0 && (!sp || (sp.foliage || []).length) ? CC.clamp(Math.round(area * I.foliageWant * .45), 2, 8) : 0;
   const rockNeed = (I, area) => I.rocksWant > 0 ? CC.clamp(Math.round(area * I.rocksWant * .35), 1, 5) : 0;
   const unlocked = d => !d.research || CC.research.has(d.research);
   const researchName = id => { const r = CC.research.def ? CC.research.def(id) : null; return r && r.name ? r.name : 'the right project'; };
@@ -298,12 +370,24 @@
     ['lion', 'tiger', 'grizzly'].includes(sp.id) ? ['toy_post', 'toy_logs', 'toy_ball'] : ['toy_ball', 'toy_logs']);
   const pondAct = () => ({ label: 'Dig a pond', tool: { kind: 'lower' }, size: 2, hint: 'Dig a pond: lower the land until water appears.' });
   const keeperAct = gate => gate ? { label: 'Hire a keeper', tray: 'staff' } : { label: 'Add a gate', tool: { kind: 'gate' }, hint: 'Tap a fence to add a gate, so keepers can get in.' };
+  /* Hands over the one-drag tool for a tank or an aviary (or says what to research first). */
+  function exhibitAct(kind) {
+    const i = W.FENCES.findIndex(f => f.exhibit === kind);
+    if (i < 0) return { label: 'Special exhibits', tray: 'exhibits' };
+    const rid = W.FENCES[i].research || 'exhibit_' + kind;
+    if (!CC.research.has(rid)) return { label: 'Research first', locked: researchName(rid) };
+    return { label: kind === 'tank' ? 'Build a tank' : 'Build an aviary', tool: { kind: 'pen', type: i },
+      hint: `Drag a box to build ${KIND_A[kind]}. Then pick the animal and tap inside it.` };
+  }
   function adoptAct(sp) {
     if (sp.theme === 'dino') return { label: 'Fossil lab', lab: true };
     if (sp.buyable === false || lockReason(sp)) return null;
     return { label: `Adopt ${art(sp.name)} ${sp.name.toLowerCase()}`, tool: { kind: 'adopt', sp: sp.id } };
   }
-  /* Per species in the enclosure: { sp, n, score 0–1, parts: {…}, tips: [sentences], fixes: [{ k, gain, icon, text, acts }], foe }.
+  /* Per species in the enclosure: { sp, n, score 0–1, parts: {…}, tips: [sentences], fixes: [{ k, gain, icon, text, acts }], foe,
+       extras: [nice-to-have rows, same shape as fixes], note (a neutral weather line or '') }.
+     parts.exhibit (0–1) only exists for species that need a tank or aviary, or sit in one; parts.theme (1) only when the
+     enclosure's theme matches the species.
      fixes are the (up to 3) changes that would raise the score most, each with shortcut buttons.
      extra: a species id to preview as if one more of it moved in. */
   A.suitability = (enc, extra) => {
@@ -317,7 +401,7 @@
       if (tg.includes('toy')) toys++; if (tg.includes('shelter')) shelters++; if (tg.includes('rock')) rocks++; if (tg.includes('water')) troughs++;
     }
     let need = 0; for (const a of mem) { const sp = spOf(a.sp); if (sp) need += info(sp).space * (a.baby ? .5 : 1); }
-    const st = encState(enc.id), area = Math.max(1, enc.area), gate = !!gateTile(enc), kc = keeperCount();
+    const st = encState(enc.id), area = Math.max(1, enc.area), gate = !!gateTile(enc), kc = keeperCount(), kind = kindOf(enc);
     const clean = cleanOf(enc), food = st.food >= .25 ? 1 : st.food / .25;
     const out = [];
     for (const [id, g] of groups) {
@@ -338,16 +422,18 @@
       }
       const likes = sp.foliage || []; let liked = 0;
       if (likes.length) for (const o of enc.objects || []) { const tg = o.def.tags || []; if (tg.includes('foliage') && likes.some(t => tg.includes(t))) liked++; }
-      const pN = plantNeed(I, area), rN = rockNeed(I, area);
+      const kp = kindProblem(sp, enc), inTank = kind === 'tank' && !kp;   // a fish in its tank: the tank is the whole home
+      if (inTank) { terrain = 1; want = -2; }
+      const pN = inTank ? 0 : plantNeed(I, area, sp), rN = inTank ? 0 : rockNeed(I, area);
       const plants = pN ? Math.min(1, liked / pN) : 1;
       const rocksS = rN ? Math.min(1, rocks / rN) : 1;
-      const water = enc.water > 0 || troughs > 0 ? 1 : sp.needsWater ? 0 : .5;
-      const usable = sp.swim ? area : Math.max(1, area - enc.water);
+      const water = inTank || enc.water > 0 || troughs > 0 ? 1 : sp.needsWater ? 0 : .5;
+      const usable = Math.max(1, usableArea(enc, sp));
       const space = Math.min(1, usable / Math.max(1, need + more * I.space));
       const [mn, mx] = I.group;
       const social = cnt < mn ? cnt / mn : cnt > mx ? Math.max(.3, mx / cnt) : 1;
-      const toysS = I.toys ? Math.min(1, toys / Math.max(1, Math.ceil(cnt / 4))) : 1;
-      const shelter = shelters > 0 && shelters >= Math.ceil(mem.length / 6) ? 1 : shelters > 0 ? .7 : .3;
+      const toysS = I.toys && !(inTank && sp.toys !== true) ? Math.min(1, toys / Math.max(1, Math.ceil(cnt / 4))) : 1;
+      const shelter = inTank || (shelters > 0 && shelters >= Math.ceil(mem.length / 6)) ? 1 : shelters > 0 ? .7 : .3;
       let company = 1, foe = null;
       for (const id2 of groups.keys()) {
         if (id2 === id) continue; const s2 = spOf(id2); if (!s2) continue;
@@ -357,6 +443,10 @@
       const parts = { terrain, plants, rocks: rocksS, water, space, social, toys: toysS, shelter, clean, food, company };
       let score = 0; for (const k in PART_W) score += parts[k] * PART_W[k];
       score *= .5 + .5 * company;
+      if (sp.habitat || kind !== 'open') parts.exhibit = kp === 'odd' ? .6 : kp ? 0 : 1;
+      if (kp) score *= kp === 'odd' ? .9 : .35;
+      const thm = themeOf(sp), themed = !!thm && enc.theme === thm;
+      if (themed) { parts.theme = 1; score += .06; }
       const P = plural(sp.name), cand = [];
       const add = (k, text, acts, icon) => { if (parts[k] < .8) cand.push({ k, gain: (1 - parts[k]) * PART_W[k], icon: icon || PART_ICON[k], text, acts: (acts || []).filter(Boolean) }); };
       if (want >= 0) {
@@ -380,9 +470,14 @@
       add('clean', !gate ? "It's dirty, and keepers can't get in." : kc ? "It's dirty. Your keepers could use some help." : "It's dirty. Keepers clean up the dung.", [keeperAct(gate)]);
       add('food', !gate ? "The food is running out, and keepers can't get in." : kc ? 'The food is running low. Your keepers could use some help.' : 'The food is running low. Keepers bring the food.', [keeperAct(gate)]);
       if (foe) cand.push({ k: 'company', gain: .5 * (1 - company), icon: PART_ICON.company, text: `${P} don't get along with the ${plural(low(foe))}. Give them separate homes.`, acts: [] });
+      if (kp === 'needs') cand.push({ k: 'exhibit', gain: 9, icon: sp.habitat === 'tank' ? '🐟' : '🪶', text: `${P} need ${KIND_A[sp.habitat]}. This is the wrong kind of home for them.`, acts: [exhibitAct(sp.habitat)] });
+      else if (kp === 'cant') cand.push({ k: 'exhibit', gain: 9, icon: '🐟', text: `${P} can't live in a tank. Give them an ordinary enclosure.`, acts: [{ label: 'Fences', tray: 'fences' }] });
+      else if (kp === 'odd') cand.push({ k: 'exhibit', gain: .02, icon: '🪶', text: `${P} don't need an aviary. An ordinary enclosure suits them better.`, acts: [] });
       cand.sort((p, q) => q.gain - p.gain);
-      const fixes = cand.slice(0, 3);
-      out.push({ sp: id, n: g.length, score: CC.clamp(score, 0, 1), parts, tips: fixes.map(c => c.text), fixes, foe: foe ? foe.id : null });
+      const fixes = cand.slice(0, 3), extras = [];
+      if (thm && !themed && !kp && kind !== 'tank' && CC.research.has('exhibit_themes'))
+        extras.push({ k: 'theme', gain: 0, icon: '✨', text: `${P} would love ${art(thm)} ${thm} theme here. A nice extra, not a must.`, acts: [{ label: 'Special exhibits', tray: 'exhibits', hint: `Place ${art(thm)} ${thm} centerpiece inside the enclosure.` }] });
+      out.push({ sp: id, n: g.length, score: CC.clamp(score, 0, 1), parts, tips: fixes.map(c => c.text), fixes, extras, note: weatherNote(sp, enc), foe: foe ? foe.id : null });
     }
     return out;
   };
@@ -395,11 +490,20 @@
       const enc = W.encById.get(id); if (!enc) continue;
       const m = new Map(); for (const s of A.suitability(enc)) m.set(s.sp, s); suitCache.set(id, m);
     }
+    for (const a of list) mark(a, a.escaped ? null : W.encById.get(a.home));
+  }
+  /* Cache what the frame loop and A.near need to know about an animal's home (kind, tank water level, theme match). */
+  function mark(a, enc) {
+    const k = kindOf(enc), sp = spOf(a.sp);
+    a.hk = k; a.wy = k === 'tank' ? tankTop(enc) : 0; a.sw = !!sp && canSwim(sp, enc);
+    a.fly = k === 'aviary' && !!sp && flyer(sp) ? aviaryRoom() : 0;
+    const t = sp && enc ? themeOf(sp) : null; a.themed = !!t && enc.theme === t;
   }
   const suitOf = a => a.escaped ? null : (suitCache.get(a.home) || EMPTY).get(a.sp) || null;
   function targetHappy(a) {
     const s = suitOf(a), env = a.escaped ? .3 : s ? s.score : .5;
-    return CC.clamp(.62 * env + .12 * (1 - a.hunger) + .08 * a.energy + .18 * a.hp - (a.sick ? .15 : 0), 0, 1);
+    const sp = spOf(a.sp), wx = sp && a.hk !== 'tank' ? comfortOf(sp) : 0;
+    return CC.clamp(.62 * env + .12 * (1 - a.hunger) + .08 * a.energy + .18 * a.hp - (a.sick ? .15 : 0) + wx, 0, 1);
   }
 
   /* ---------- creating and removing residents ---------- */
@@ -408,6 +512,7 @@
     a.t = rnd() * 10; a.yaw = rnd() * 6.28; a.tyaw = a.yaw; a.dungT = 3 + rnd() * 6; a.target = a.happy;
     a.biteCd = 0; a.run = false; a.wantOut = null; a.pushKey = null; a.pushLeft = 0; a.pushAcc = 0; a.dead = false;
     a.bub = null; a.flash = 0; a.zzz = false; a.sad = 0;
+    a.hk = 'open'; a.wy = 0; a.sw = false; a.fly = 0; a.themed = false; a.alt = 0; a.altNow = 0;
     const bp = { x: a.x, y: 0, z: a.z };   // reused every frame by the mood bubble and the follow camera
     a.getPos = () => {
       const sp = spOf(a.sp);
@@ -428,6 +533,7 @@
     prep(a); a.target = .6; list.push(a); byId.set(a.id, a); attach(a);
     const here = W.enclosureAt(tileOf(a.x), tileOf(a.z));
     if (here) a.home = here.id; else escape(a);
+    mark(a, here);
     dexAdd(spId);
     if (sp.legendary) {
       if (CC.park && CC.park.addFame) try { CC.park.addFame(5, `A legendary ${sp.name} arrived`); } catch (e) { console.error(e); }
@@ -480,9 +586,10 @@
     if (!t) return false;
     const tx = tileOf(a.x), tz = tileOf(a.z);
     if (t[0] === tx && t[1] === tz) { a.path = null; a.then = then; arrive(a); return true; }
-    const p = W.findPath(tx, tz, t[0], t[1], { mode: 'animal', swim: !!sp.swim, enc: enc ? enc.id : undefined, max: enc ? 1200 : 700 });
+    const p = W.findPath(tx, tz, t[0], t[1], { mode: 'animal', swim: enc ? canSwim(sp, enc) : !!sp.swim, enc: enc ? enc.id : undefined, max: enc ? 1200 : 700 });
     if (!p || p.length < 2) return false;
     a.path = p; a.pi = 1; a.then = then; a.st = a.run ? 'run' : 'walk';
+    a.alt = a.fly && rnd() < .7 ? (.25 + rnd() * .75) * a.fly : 0;   // aviary: flutter across at some height, or hop along the ground
     return true;
   }
   /* Move along the path. Returns true on arrival. */
@@ -497,7 +604,7 @@
     a.x = gx; a.z = gz; a.pi++;
     if (a.pi >= p.length) return true;
     const qx = p[a.pi][0], qz = p[a.pi][1];
-    if (W.edgeBlocked(nx, nz, qx, qz, 'animal') || (a.pi < p.length - 1 && !W.walkable(qx, qz, 'animal', !!sp.swim))) {
+    if (W.edgeBlocked(nx, nz, qx, qz, 'animal') || (a.pi < p.length - 1 && !W.walkable(qx, qz, 'animal', !!sp.swim || a.sw))) {
       a.path = null; a.then = null; a.st = 'idle'; a.wait = .2;   // something was built in the way
     }
     return false;
@@ -541,14 +648,16 @@
       a.st = 'idle'; a.zzz = false;
     }
     if (a.escaped || !here) { wanderOpen(a, sp, tx, tz); return; }
-    const enc = here, st = encState(enc.id), swim = !!sp.swim;
+    const enc = here, st = encState(enc.id), swim = canSwim(sp, enc), tank = kindOf(enc) === 'tank';
+    mark(a, enc);
+    if (tank) a.wantOut = null;   // nobody climbs out of a tank
     if (a.wantOut === 'leave') { a.wantOut = null; const k = pickKey(enc, true); if (k != null && walkOut(a, k, sp)) return; }
     if (a.wantOut === 'push') {
       a.wantOut = null; const k = pushTarget(enc, a);
       if (k != null && goTo(a, edgeSide(enc, k, true), 'push', sp, enc)) { a.pushKey = k; return; }
       a.pushKey = null;
     }
-    if (a.hunger > .35 && st.food > .02 && goTo(a, gateTile(enc) || W.randomTileIn(enc, swim), 'eat', sp, enc)) return;
+    if (a.hunger > .35 && st.food > .02 && goTo(a, (tank ? null : gateTile(enc)) || W.randomTileIn(enc, swim), 'eat', sp, enc)) return;
     if (a.energy < .15 || (night && a.energy < .95)) {
       if (goTo(a, tagTile(enc, 'shelter'), 'sleep', sp, enc)) return;
       a.st = 'sleep'; a.wait = 1; nod(a); return;
@@ -556,7 +665,7 @@
     const r = rnd();
     if (r < .15 && info(sp).toys && goTo(a, tagTile(enc, 'toy'), 'play', sp, enc)) return;
     if (swim && r > .7 && goTo(a, waterTile(enc), null, sp, enc)) return;
-    if (r < .45) { a.st = 'idle'; return; }
+    if (r < (tank ? .12 : a.fly ? .3 : .45)) { a.st = 'idle'; return; }   // swimmers keep cruising, birds flit about
     if (goTo(a, W.randomTileIn(enc, swim), null, sp, enc)) return;
     a.st = 'idle';
   }
@@ -572,7 +681,7 @@
       const ft = W.FENCES[f.t], I = info(sp), dmg = I.push * (I.fence > ft.strength ? 1 : .3);
       if (ft.shock) {   // zap! back off
         W.damageFence(a.pushKey, dmg * .1); a.happy = Math.max(0, a.happy - .04); a.st = 'idle'; a.wait = .2; a.run = true; a.pushKey = null;
-        const enc = W.enclosureAt(tileOf(a.x), tileOf(a.z)); if (enc) goTo(a, W.randomTileIn(enc, !!sp.swim), null, sp, enc);
+        const enc = W.enclosureAt(tileOf(a.x), tileOf(a.z)); if (enc) goTo(a, W.randomTileIn(enc, canSwim(sp, enc)), null, sp, enc);
         return;
       }
       if (W.damageFence(a.pushKey, dmg)) {
@@ -634,9 +743,9 @@
         if (vet) p *= .5;
         if (rnd() < p) makeSick(a, sp);
       }
-      if (!a.wantOut && a.st !== 'push') {
-        let p = 0;
-        if (enc.weakest < I.fence) p += .03 * (I.fence - enc.weakest);
+      if (!a.wantOut && a.st !== 'push' && kindOf(enc) !== 'tank') {
+        let p = 0; const fn = fenceNeed(sp, enc);
+        if (enc.weakest < fn) p += .03 * (fn - enc.weakest);
         a.sad = a.happy < .25 ? (a.sad || 0) + 1 : 0;
         if (a.sad >= 36) p += .04;   // miserable for a day and a half: even a good fence gets tested
         if (a.baby) p *= .3;
@@ -647,7 +756,7 @@
       const enc = W.encById.get(id); if (!enc) continue;
       const sick = mem.filter(a => a.sick && !a.dead).length;
       if (sick) for (const a of mem) if (!a.sick && rnd() < (hard ? .03 : .003) * sick) makeSick(a, spOf(a.sp));
-      if (brokenCount(enc)) for (const a of mem) {
+      if (kindOf(enc) !== 'tank' && brokenCount(enc)) for (const a of mem) {
         const sp = spOf(a.sp);
         if (sp && !a.wantOut && (info(sp).danger >= 1 || a.happy < .5) && rnd() < .3) { a.wantOut = 'leave'; a.wait = 0; }
       }
@@ -658,13 +767,33 @@
         CC.news(gateTile(enc) ? `The animals in ${enc.name} are out of food. Keepers refill it.` : `The animals in ${enc.name} are hungry, but keepers can't get in. Add a gate.`, 'bad', enc.center);
       }
     }
-    if (hard) for (const [id, mem] of mm) {   // hardcore: disease drifts to nearby enclosures
-      if (!mem.some(a => a.sick)) continue; const e = W.encById.get(id); if (!e) continue;
-      for (const [id2, mem2] of mm) {
-        if (id2 === id) continue; const e2 = W.encById.get(id2);
-        if (!e2 || Math.hypot(e.center.x - e2.center.x, e.center.z - e2.center.z) > 10) continue;
-        for (const a of mem2) if (!a.sick && rnd() < .004) makeSick(a, spOf(a.sp));
+    if (hard) spread(vet);
+  }
+  /* Hardcore: a sick animal can pass it to the nearest healthy animal in another enclosure within SPREAD_R tiles.
+     Closer is likelier; healing the animal (vets) ends the risk; tanks are sealed. */
+  const SPREAD_R = 8;
+  function spread(vetMed) {
+    let sick = null;
+    for (const a of list) if (a.sick && !a.dead && !a.escaped && a.hk !== 'tank') (sick || (sick = [])).push(a);
+    if (!sick) return;
+    const p = vetMed ? .02 : .04;
+    for (const s of sick) {
+      if (rnd() > p) continue;
+      let best = null, bd = SPREAD_R * SPREAD_R;
+      for (const b of list) {
+        if (b.sick || b.dead || b.escaped || b.home === s.home || b.hk === 'tank') continue;
+        const dx = b.x - s.x, dz = b.z - s.z, d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = b; }
       }
+      if (!best || rnd() > 1 - Math.sqrt(bd) / (SPREAD_R + 1)) continue;   // distance stops it
+      const sp = spOf(best.sp), e1 = W.encById.get(s.home), e2 = W.encById.get(best.home); if (!sp) continue;
+      best.sick = 1; CC.sfx('sick', pos(best));
+      const from = e1 ? e1.name : 'next door', to = e2 ? e2.name : 'another enclosure';
+      if (!ad.flags.spread) {
+        ad.flags.spread = 1;
+        CC.news(`Hardcore: the sickness in ${from} has spread to ${to}! Sick animals can pass it on to enclosures close by. Vets stop it.`, 'bad', pos(best));
+      } else CC.news(`The sickness in ${from} spread to ${best.name} the ${sp.name} in ${to}.`, 'bad', pos(best));
+      spreadNote = { text: `Sickness is spreading between enclosures. Vets stop it`, x: best.x, z: best.z, until: hourNow() + 24 };
     }
   }
 
@@ -683,7 +812,7 @@
   function roomLeft(enc, sp) {
     let need = 0; for (const a of members(enc.id)) { const s = spOf(a.sp); if (s) need += info(s).space; }
     for (const e of eggs) if (inEnc(enc, e)) { const s = spOf(e.sp); if (s) need += info(s).space; }
-    return Math.floor(((sp.swim ? enc.area : enc.area - enc.water) - need) / info(sp).space + .001);
+    return Math.floor((usableArea(enc, sp) - need) / info(sp).space + .001);
   }
   /* Can this group have babies?  code: pair (no grown male + female), full (group at its biggest), room (no space),
      sick, sad (not happy enough), wait (mother resting, `days` to go) or ready. */
@@ -1020,8 +1149,12 @@
     const one = `${art(low(sp))} ${low(sp)}`, many = plural(low(sp));
     const enc = W.enclosureAt(hit.x, hit.z);
     if (!enc) return { err: eggMode ? 'Eggs go inside an enclosure. Fence one in first.' : `Put the ${low(sp)} inside an enclosure. Fence one in first.` };
-    if (T.flooded(hit.x, hit.z) && (eggMode || !sp.swim)) return { err: eggMode ? "Can't put an egg in water." : `Can't put ${one} in water.` };
-    if (!W.walkable(hit.x, hit.z, 'animal', eggMode ? false : !!sp.swim)) return { err: 'Something is in the way.' };
+    const kp = kindProblem(sp, enc), P = plural(sp.name);
+    if (kp === 'cant') return { err: `${P} can't live in a tank. Pick an ordinary enclosure.` };
+    if (kp === 'needs' && sp.habitat === 'tank') return { err: `${P} need an aquarium tank. Build one from Build → Enclosures → Special exhibits.` };
+    const swims = canSwim(sp, enc);
+    if (T.flooded(hit.x, hit.z) && (eggMode ? kindOf(enc) !== 'tank' : !swims)) return { err: eggMode ? "Can't put an egg in water." : `Can't put ${one} in water.` };
+    if (!W.walkable(hit.x, hit.z, 'animal', eggMode ? kindOf(enc) === 'tank' : swims)) return { err: 'Something is in the way.' };
     const now = realNow(), key = enc.id + ':' + spId;
     if (peek.key === key && now - peek.at < .4 && peek.v.enc === enc) return peek.v;   // hovering: don't redo the sums on every mouse move
     const I = info(sp), s = A.suitability(enc, spId).find(x => x.sp === spId), score = s ? s.score : 0;
@@ -1029,10 +1162,13 @@
     v.text = `${enc.name}: ${pct(score)} right for ${many}` + (score < .7 && s && s.tips[0] ? `. ${s.tips[0]}` : score >= .7 ? '. Tap to drop the crate.' : '');
     let foe = null;
     for (const a of members(enc.id)) { const s2 = spOf(a.sp); if (s2 && (hostile(s2, sp) || hostile(sp, s2))) { foe = s2; break; } }
-    if (enc.weakest < I.fence) { const fn = fenceName(I.fence); v.warn = `Fence too weak for ${one}. Use ${art(fn)} ${fn} or stronger.`; v.color = RED; }
+    const fNeed = fenceNeed(sp, enc);
+    if (kp === 'needs') { v.warn = `${P} need ${KIND_A[sp.habitat]}. They won't be happy here.`; v.color = RED; }
+    else if (enc.weakest < fNeed) { const fn = fenceName(fNeed); v.warn = `Fence too weak for ${one}. Use ${art(fn)} ${fn} or stronger.`; v.color = RED; }
     else if (foe) { v.warn = `${plural(sp.name)} and ${plural(low(foe))} will fight. Give them separate homes.`; v.color = RED; }
     else if (!eggMode && s && s.parts.space < 1) { v.warn = `Too crowded for another ${low(sp)}. Make ${enc.name} bigger.`; if (v.color === GREEN) v.color = YELLOW; }
-    else if (!gateTile(enc)) { v.warn = "No gate: keepers can't get in. Add a gate to the fence."; if (v.color === GREEN) v.color = YELLOW; }
+    else if (kp === 'odd') { v.warn = `${P} don't need an aviary. An ordinary enclosure suits them better.`; if (v.color === GREEN) v.color = YELLOW; }
+    else if (!gateTile(enc)) { v.warn = kindOf(enc) === 'tank' ? "Keepers can't reach this tank. Leave a dry square beside it." : "No gate: keepers can't get in. Add a gate to the fence."; if (v.color === GREEN) v.color = YELLOW; }
     if (v.warn) v.text = `${v.warn} (${pct(score)} right for ${many})`;
     if (eggMode && !v.warn) v.text = `${enc.name}: ${pct(score)} right for ${many}. Tap to place the egg.`;
     peek = { key, at: now, v };
@@ -1047,26 +1183,33 @@
   }
   CC.tools.kinds.adopt = {
     label: t => spName(t.sp),
-    costText: t => { const sp = spOf(t.sp); return sp ? CC.fmtMoney(info(sp).price) : ''; },
+    costText: t => { const sp = spOf(t.sp); return t.free ? 'Free' : sp ? CC.fmtMoney(info(sp).price) : ''; },
     status: 'adopting animals',
     hover(hit, t) { placeHover(hit, t.sp, false, 'Tap inside an enclosure to drop off the crate.'); },
     up(hit, t, s) {
       if (!tapped(hit, s)) return;
       const sp = spOf(t.sp); if (!sp || !ad) return;
-      const lock = lockReason(sp);
+      const gi = t.free ? ad.grants.findIndex(g => g.sp === t.sp) : -1;
+      if (t.free && gi < 0) { CC.tools.set(null); return; }   // the free one was already used
+      const lock = t.free ? '' : lockReason(sp);   // a gift needs no research or stars
       if (lock) { ui.toast(lock === 'Needs research' ? `${sp.name} needs research first.` : `${sp.name} ${lock.toLowerCase()}.`, 'bad'); CC.sfx('error'); return; }
       const c = placeCheck(hit, t.sp, false);
       if (c.err) { ui.toast(c.err, 'bad'); CC.sfx('error'); return; }
-      const price = info(sp).price;
-      if (!CC.econ.spend(price, 'animals')) return;
+      const price = t.free ? 0 : info(sp).price;
+      if (price && !CC.econ.spend(price, 'animals')) return;
+      const grant = t.free ? ad.grants.splice(gi, 1)[0] : null;
       const crate = addCrate(t.sp, hit.x + .5, hit.z + .5, pickSex(t.sp, c.enc.id), c.enc.id);
       peek.key = '';
-      CC.sfx('cash'); if (c.warn) ui.toast(c.warn, 'bad');
-      if (!CC.econ.sandbox()) floatAt('-' + CC.fmtMoney(price), hit.x + .5, hit.z + .5, 'bad');
+      CC.sfx(price ? 'cash' : 'build'); if (c.warn) ui.toast(c.warn, 'bad');
+      if (grant) floatAt('Free!', hit.x + .5, hit.z + .5, 'good');
+      else if (!CC.econ.sandbox()) floatAt('-' + CC.fmtMoney(price), hit.x + .5, hit.z + .5, 'bad');
+      const myAd = ad;
       if (CC.undo) CC.undo.push({ label: `Adopt ${low(sp)}`, undo() {
-        if (!ad || !crates.includes(crate)) return;   // the crate already opened (or the park changed): nothing to take back
-        removeCrate(crate); CC.econ.earn(price, 'animals'); peek.key = '';
+        if (!ad || ad !== myAd || !crates.includes(crate)) return;   // the crate already opened (or the park changed): nothing to take back
+        removeCrate(crate); peek.key = '';
+        if (grant) { ad.grants.unshift(grant); if (ui.refreshTray) ui.refreshTray(); } else CC.econ.earn(price, 'animals');
       } });
+      if (grant) { if (!ad.grants.some(g => g.sp === t.sp)) CC.tools.set(null); if (ui.refreshTray) ui.refreshTray(); }
       CC.save.soon();
     },
     clear() { CC.tools.outline(null); ui.hint(''); },
@@ -1094,8 +1237,8 @@
   const THEME = { animal: 'Animal', creature: 'Creature', dino: 'Dinosaur' };
   const listWords = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   function fenceLine(I) {
-    const f = W.FENCES.find(x => x.strength >= I.fence) || W.FENCES[W.FENCES.length - 1], nm = f.name.toLowerCase();
-    const top = f === W.FENCES[W.FENCES.length - 1];
+    const fs = plainFences(), f = fenceFor(I.fence), nm = f.name.toLowerCase();
+    const top = f.strength >= fs[fs.length - 1].strength;
     let t = I.fence <= 1 ? `${aName(nm)} is fine` : top ? `Needs ${art(nm)} ${nm}` : `Needs ${art(nm)} ${nm} or stronger`;
     if (I.fence > 1 && f.research && !CC.research.has(f.research)) t += ' (research it first)';
     return t + '.';
@@ -1107,18 +1250,27 @@
   }
   function needRows(sp) {
     const I = info(sp), rows = [], row = (icon, label, text) => rows.push(`<div class="an-need"><i>${icon}</i><span><b>${label}</b>${text}</span></div>`);
-    const tw = Object.entries(sp.terrain || {}).filter(([k, v]) => k !== 'water' && CC.T[k] != null && v >= .1).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const hab = sp.habitat === 'tank' || sp.habitat === 'aviary' ? sp.habitat : '', tankSp = hab === 'tank';
+    if (hab) {
+      const act = exhibitAct(hab);
+      row(tankSp ? '🐟' : '🪶', 'Home', `<b class="an-must">Needs ${KIND_A[hab]}.</b> ${tankSp ? "It can't live on land." : 'It needs room to fly under a net.'}` +
+        (act.locked ? ` Research "${esc(act.locked)}" first.` : ' Find it in Build → Enclosures → Special exhibits.'));
+    }
+    const tw = tankSp ? [] : Object.entries(sp.terrain || {}).filter(([k, v]) => k !== 'water' && CC.T[k] != null && v >= .1).sort((a, b) => b[1] - a[1]).slice(0, 3);
     if (tw.length) row(tw.map(([k]) => `<img src="${(T.swatches || [])[CC.T[k]] || ''}" alt="">`).join(''), 'Ground',
       esc(tw.length === 1 ? CC.TYPES[CC.T[tw[0][0]]].name : `Mostly ${CC.TYPES[CC.T[tw[0][0]]].name.toLowerCase()}, with some ${listWords(tw.slice(1).map(([k]) => CC.TYPES[CC.T[k]].name.toLowerCase()))}`));
     const wf = (sp.terrain || {}).water || 0;
-    if (sp.needsWater || wf >= .1) row('💧', 'Water', wf >= .3 ? 'A big pond. It lives in the water.' : sp.swim || wf >= .1 ? 'A pond to splash in.' : 'A pond or a water trough.');
+    if (!tankSp && (sp.needsWater || wf >= .1)) row('💧', 'Water', wf >= .3 ? 'A big pond. It lives in the water.' : sp.swim || wf >= .1 ? 'A pond to splash in.' : 'A pond or a water trough.');
     const pl = plantsFor(sp);
-    if (pl.length && I.foliageWant > 0) row('🌿', 'Plants', esc(listWords(pl.slice(0, 3).map(d => d.name.toLowerCase())).replace(/^./, c => c.toUpperCase())) + (I.foliageWant >= .2 ? '. Lots of them.' : '.'));
-    if (I.rocksWant > 0) row('🪨', 'Rocks', I.rocksWant >= .08 ? 'Likes plenty of rocks.' : 'A rock or two.');
+    if (!tankSp && pl.length && I.foliageWant > 0) row('🌿', 'Plants', esc(listWords(pl.slice(0, 3).map(d => d.name.toLowerCase())).replace(/^./, c => c.toUpperCase())) + (I.foliageWant >= .2 ? '. Lots of them.' : '.'));
+    if (!tankSp && I.rocksWant > 0) row('🪨', 'Rocks', I.rocksWant >= .08 ? 'Likes plenty of rocks.' : 'A rock or two.');
     const [mn, mx] = I.group;
     row('👥', 'Friends', mx <= 1 ? 'Lives alone.' : mn <= 1 ? `Happy alone, or in a group of up to ${mx}.` : `Lives in groups of ${mn}–${mx}.`);
     row('📏', 'Room', `About ${I.space} squares each.`);
-    row('🚧', 'Fence', esc(fenceLine(I)));
+    if (hab) row('🚧', 'Walls', tankSp ? 'The glass tank keeps it safe. No fence or gate needed.' : 'The aviary net keeps it in.');
+    else row('🚧', 'Fence', esc(fenceLine(I)));
+    const thm = themeOf(sp);
+    if (thm && !tankSp) row('✨', 'Loves', `${aName(thm)} theme. Happier there, and guests like it more. Not a must.`);
     row('🍖', 'Food', `${CC.fmtMoney(I.foodCost)} a day each. Keepers bring it.`);
     if (I.toys) row('🎾', 'Fun', 'Loves toys.');
     row(I.danger >= 2 ? '⚠️' : '🙂', 'Temper', DANGER[Math.min(3, I.danger)] + (I.danger >= 2 ? '. Guests run if it gets out.' : '.'));
@@ -1133,32 +1285,47 @@
   /* from: 'tray' (Animals tab), 'lab' (fossil lab), or '' (just close). */
   function speciesCard(spId, from) {
     const sp = spOf(spId); if (!sp) return null;
-    const I = info(sp), lock = sp.theme === 'dino' ? '' : lockLong(sp), buy = sp.buyable !== false && sp.theme !== 'dino';
+    const free = from === 'free' && ad ? ad.grants.filter(g => g.sp === spId) : [];
+    if (from === 'free' && !free.length) from = 'tray';
+    const I = info(sp), lock = sp.theme === 'dino' || free.length ? '' : lockLong(sp), buy = sp.buyable !== false && sp.theme !== 'dino';
     const own = list.filter(a => a.sp === spId).length;
     const html = `<div class="an-wrap an-cardp"><div class="an-hero">${iconHtml(spId)}<div><p>${esc(sp.desc || '')}</p>` +
-      `<p class="an-price">${buy ? CC.fmtMoney(I.price) : sp.theme === 'dino' ? 'From the fossil lab' : 'Evolved form'}${own ? ` <span class="dim small">· you have ${own}</span>` : ''}</p></div></div>` +
+      `<p class="an-price">${free.length ? `Free${free.length > 1 ? ' × ' + free.length : ''}` : buy ? CC.fmtMoney(I.price) : sp.theme === 'dino' ? 'From the fossil lab' : 'Evolved form'}${own ? ` <span class="dim small">· you have ${own}</span>` : ''}</p></div></div>` +
+      (free.length ? `<p class="an-gift">🎁 Free: ${esc(free[0].why || 'a gift for your zoo')}. Place it in an enclosure whenever you like.</p>` : '') +
       (lock ? `<p class="an-warn">🔒 ${esc(lock)}</p>` : '') +
-      (!buy && sp.theme !== 'dino' ? '<p class="dim small">You can\'t adopt this one. It appears when its younger form grows up happy.</p>' : '') +
+      (!buy && !free.length && sp.theme !== 'dino' ? '<p class="dim small">You can\'t adopt this one. It appears when its younger form grows up happy.</p>' : '') +
       `<p class="small an-h"><b>What it needs</b></p>${needRows(sp)}</div>`;
-    const back = from === 'lab' ? { label: 'Back', fn: openLab } : from === 'tray' ? { label: 'Back', fn: () => ui.openTray('animals') } : { label: 'Close', fn: () => ui.closePanel() };
+    const back = from === 'lab' ? { label: 'Back', fn: openLab } : from === 'tray' || from === 'free' ? { label: 'Back', fn: () => ui.openTray('animals') } : { label: 'Close', fn: () => ui.closePanel() };
     return {
       title: sp.name, sub: `${THEME[sp.theme] || ''}${sp.ctype ? ' · ' + sp.ctype + ' type' : ''}${sp.legendary ? ' · legendary' : ''}`, html,
-      actions: [buy && !lock ? { label: `Adopt for ${CC.fmtMoney(I.price)}`, primary: true, fn: () => {
+      actions: [free.length ? { label: 'Place it (free)', primary: true, fn: () => {
+        CC.tools.set({ kind: 'adopt', sp: spId, free: 1 }); ui.closePanel(); ui.hint('Tap inside an enclosure to drop off the crate.');
+      } } : buy && !lock ? { label: `Adopt for ${CC.fmtMoney(I.price)}`, primary: true, fn: () => {
         CC.tools.set({ kind: 'adopt', sp: spId }); ui.closePanel(); ui.hint('Tap inside an enclosure to drop off the crate.');
       } } : null, back].filter(Boolean),
     };
   }
   function openCard(spId, from) { ui.openPanel(() => speciesCard(spId, from), 'species'); }
   A.card = openCard;
+  /* The Animals tab, easy to browse with 70+ species: free ones first, then everything you can adopt right now
+     (animals, then creatures, in species.js order), then the fossil lab, then what is still locked. */
+  const HAB_TAG = { tank: ' · tank', aviary: ' · aviary' };
   ui.addBuildTab({ id: 'animals', name: 'Animals', order: 40, items: () => {
-    const sps = CC.SPECIES || {}, order = CC.SPECIES_ORDER || Object.keys(sps), out = [];
-    for (const theme of ['animal', 'creature']) for (const id of order) {
+    const sps = CC.SPECIES || {}, order = CC.SPECIES_ORDER || Object.keys(sps), out = [], locked = [], seen = new Set();
+    if (ad) for (const g of ad.grants) {
+      const sp = sps[g.sp]; if (!sp || seen.has(g.sp)) continue; seen.add(g.sp);
+      const n = ad.grants.filter(x => x.sp === g.sp).length, id = g.sp;
+      out.push({ tool: { kind: 'adopt', sp: id, free: 1 }, name: sp.name + (n > 1 ? ' × ' + n : ''), sub: '🎁 Free: ' + (g.why || 'a gift'), icon: iconHtml(id), pick: () => openCard(id, 'free') });
+    }
+    const themes = ['animal', 'creature'];
+    for (const id of order) { const sp = sps[id]; if (sp && sp.theme !== 'dino' && !themes.includes(sp.theme)) themes.push(sp.theme); }   // any theme added later still shows
+    for (const theme of themes) for (const id of order) {
       const sp = sps[id]; if (!sp || sp.theme !== theme || sp.buyable === false) continue;
       const lock = lockReason(sp);   // locked ones still open their card, so the lock sits in the price line instead of blocking the tap
-      out.push({ tool: { kind: 'adopt', sp: id }, name: sp.name, sub: lock ? '🔒 ' + lock : CC.fmtMoney(info(sp).price), icon: iconHtml(id), pick: () => openCard(id, 'tray') });
+      (lock ? locked : out).push({ tool: { kind: 'adopt', sp: id }, name: sp.name, sub: (lock ? '🔒 ' + lock : CC.fmtMoney(info(sp).price)) + (HAB_TAG[sp.habitat] || ''), icon: iconHtml(id), pick: () => openCard(id, 'tray') });
     }
     if (dinos().length) out.push({ tool: { kind: 'none' }, name: 'Dinosaurs', sub: 'From the fossil lab', icon: '<i class="gly">🦴</i>', pick: openLab });
-    return out;
+    return out.concat(locked);
   } });
 
   /* ---------- panels ---------- */
@@ -1202,6 +1369,7 @@
       case 'shelter': return 'Wants somewhere to hide.';
       case 'toys': return 'Bored. Wants a toy.';
       case 'plants': return 'Misses the plants from home.';
+      case 'exhibit': return sp.habitat ? `Needs ${KIND_A[sp.habitat] || 'a different home'}.` : 'This is the wrong kind of home.';
       default: return 'Wants a few rocks.';
     }
   }
@@ -1218,9 +1386,11 @@
     const s = suitOf(a), face = a.happy >= .7 ? '😀' : a.happy >= .4 ? '🙂' : '☹️';
     if (s) {
       let worst = null, wv = .5;
+      if (s.parts.exhibit === 0) return `☹️ ${complaint('exhibit', s, sp)}`;
       for (const k of PARTS) if (s.parts[k] < wv) { wv = s.parts[k]; worst = k; }
       if (worst) return `${face} ${complaint(worst, s, sp)}`;
       if (a.happy > .75) {
+        if (s.parts.theme) return '😀 Loves the theme of this place!';
         if (s.parts.terrain > .85 && s.parts.plants >= .9) return '😀 Feels right at home here.';
         return '😀 Very happy here!';
       }
@@ -1285,18 +1455,19 @@
   /* Problems with the enclosure itself (not one species): [{ text, act }] */
   function encWarnings(e, res) {
     const out = []; let needF = 0, needSp = null;
-    for (const a of res) { const sp = spOf(a.sp); if (sp && info(sp).fence > needF) { needF = info(sp).fence; needSp = sp; } }
+    for (const a of res) { const sp = spOf(a.sp), f = sp ? fenceNeed(sp, e) : 0; if (f > needF) { needF = f; needSp = sp; } }
     if (needSp && e.weakest < needF) { const fn = fenceName(needF); out.push({ text: `The fence is too weak for the ${plural(low(needSp))}. They need ${art(fn)} ${fn} or stronger.`, act: { label: 'Fences', tray: 'fences', hint: 'Draw the stronger fence right over the old one.' } }); }
     const broken = brokenCount(e);
     if (broken) out.push({ text: `${broken} fence section${broken > 1 ? 's are' : ' is'} broken! Maintenance workers fix fences.`, act: { label: 'Hire maintenance', tray: 'staff' } });
-    if (!gateTile(e)) out.push({ text: "No gate, so keepers and vets can't get in.", act: keeperAct(false) });
+    if (kindOf(e) !== 'tank' ? !gateTile(e) : res.length && !gateTile(e)) out.push(kindOf(e) === 'tank' ? { text: "Keepers can't reach this tank. Clear a dry square beside the glass.", act: { label: 'Bulldozer', tool: { kind: 'bulldoze' } } } :
+      { text: "No gate, so keepers and vets can't get in.", act: keeperAct(false) });
     return out;
   }
   /* For an empty enclosure: the animals it would suit best as it stands. */
   function bestFor(e) {
     const out = [];
     for (const id of CC.SPECIES_ORDER || []) {
-      const sp = spOf(id); if (!sp || sp.buyable === false || sp.theme === 'dino' || lockReason(sp) || e.weakest < info(sp).fence) continue;
+      const sp = spOf(id); if (!sp || sp.buyable === false || sp.theme === 'dino' || kindProblem(sp, e) || lockReason(sp) || e.weakest < fenceNeed(sp, e)) continue;
       const s = A.suitability(e, id)[0]; if (s) out.push([s.score, sp]);
     }
     return out.sort((a, b) => b[0] - a[0]).slice(0, 3);
@@ -1307,12 +1478,13 @@
     const res = members(e.id), st = encState(e.id), suit = A.suitability(e), warns = encWarnings(e, res);
     const groups = new Map(); for (const a of res) { let g = groups.get(a.sp); if (!g) groups.set(a.sp, g = []); g.push(a); }
     const eg = eggs.filter(x => inEnc(e, x)).length, cr = crates.filter(c => c.enc === e.id).length;
-    const sig = () => A.suitability(e).map(s => s.sp + s.n + s.tips.join('')).join('|') + encWarnings(e, members(e.id)).length;
+    const sig = () => A.suitability(e).map(s => s.sp + s.n + s.tips.join('') + s.extras.length + s.note).join('|') + encWarnings(e, members(e.id)).length;
+    const kind = kindOf(e), kindText = kind === 'tank' ? 'Aquarium tank' : kind === 'aviary' ? 'Aviary' : '';
     const key = sig();
     let html = '<div class="an-wrap">' + warns.map(w => `<div class="an-warn an-fix"><i>⚠️</i><span>${esc(w.text)}</span><div class="an-fbtns"><button class="btn sm" data-fix="${fixActs.push(w.act) - 1}">${esc(w.act.label)}</button></div></div>`).join('');
     if (!res.length) {
       const best = cr ? [] : bestFor(e);
-      html += cr ? '<p class="dim small">A crate is being opened…</p>' : '<p class="small">Nobody lives here yet. Pick an animal, then tap inside this enclosure.</p>';
+      html += cr ? '<p class="dim small">A crate is being opened…</p>' : `<p class="small">Nobody lives here yet. ${kind === 'tank' ? 'A tank is for swimmers that need one. Look for "tank" under the price.' : kind === 'aviary' ? 'An aviary is for birds and other flyers. Look for "aviary" under the price.' : 'Pick an animal, then tap inside this enclosure.'}</p>`;
       if (best.length) html += '<p class="small an-h"><b>Good for right now</b></p>' + best.map(([sc, sp]) =>
         `<button class="an-row" data-card="${esc(sp.id)}">${iconHtml(sp.id)}<b>${esc(sp.name)}</b><em class="an-${scoreCls(sc)}">${pct(sc)} · ${homeWord(sc)}</em></button>`).join('');
       html += `<div class="an-fbtns an-big"><button class="btn sm primary" data-fix="${fixActs.push({ label: 'Pick an animal', tray: 'animals' }) - 1}">Pick an animal</button></div>`;
@@ -1324,13 +1496,17 @@
         `<div class="an-score an-${scoreCls(s.score)}" data-live="sc${i}"><b>${pct(s.score)}</b><span>${homeWord(s.score)}</span></div></div>` +
         ui.bar('Home', s.score, 's' + i) +
         (s.fixes.length ? s.fixes.map(fixRow).join('') : '<p class="an-love small">💚 They love it here!</p>') +
-        `<details><summary class="small">All the details</summary>${PARTS.map(k => ui.bar(PART_NAMES[k], s.parts[k])).join('')}</details></div>`;
+        (s.parts.theme ? `<p class="an-love small">✨ They love the ${esc(e.theme)} theme. Guests do too.</p>` : '') +
+        (s.note ? `<p class="an-note small">${esc(s.note)}</p>` : '') +
+        (s.extras.length ? s.extras.map(x => fixRow(x).replace('an-fix', 'an-fix an-extra')).join('') : '') +
+        `<details><summary class="small">All the details</summary>${DETAILS.filter(k => s.parts[k] != null).map(k => ui.bar(PART_NAMES[k], s.parts[k])).join('')}</details></div>`;
     });
-    html += '<div class="an-sp">' + ui.stat('Size', `${e.area} squares${e.water ? ` (${e.water} water)` : ''}`) + ui.bar('Food', st.food, 'food') + ui.bar('Cleanliness', cleanOf(e), 'clean') + (eg ? ui.stat('Eggs', eg) : '') + '</div>';
+    html += '<div class="an-sp">' + (kindText ? ui.stat('Kind', kindText + (e.theme ? ` · ${esc(e.theme)} theme` : '')) : e.theme ? ui.stat('Theme', esc(e.theme)) : '') +
+      ui.stat('Size', `${e.area} squares${e.water && kind !== 'tank' ? ` (${e.water} water)` : ''}`) + ui.bar('Food', st.food, 'food') + ui.bar('Cleanliness', cleanOf(e), 'clean') + (eg ? ui.stat('Eggs', eg) : '') + '</div>';
     if (res.length) html += `<p class="small an-h"><b>Who lives here</b></p><div class="an-list">${res.map(row).join('')}</div>`;
     html += '</div>';
     return {
-      title: e.name, sub: `${res.length} resident${res.length === 1 ? '' : 's'} · ${e.area} squares`, html,
+      title: e.name, sub: `${kindText ? kindText + ' · ' : ''}${res.length} resident${res.length === 1 ? '' : 's'} · ${e.area} squares`, html,
       actions: [res.length ? { label: 'Add an animal', fn: () => ui.openTray('animals') } : null,
         { label: 'Rename', fn: () => { const n = prompt('Name this enclosure', e.name); if (n != null) { W.renameEnclosure(e, n); ui.refreshPanel(); CC.save.soon(); } } }].filter(Boolean),
       wire: wireWrap,
@@ -1405,7 +1581,9 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
 .an-fbtns{flex:none;display:flex;flex-direction:column;gap:4px}.an-fbtns .btn{min-height:36px;white-space:nowrap}
 .an-fbtns.an-big{flex-direction:row;justify-content:center;margin:8px 0}.an-fbtns.an-big .btn{min-height:44px;padding-left:18px;padding-right:18px}
 .btn.an-off{opacity:.55}
-.an-love{color:#2f6b1a;margin:6px 0}.an-h{margin:10px 0 4px}
+.an-love{color:#2f6b1a;margin:6px 0}.an-note{color:#6b5434;margin:6px 0}.an-must{display:inline!important;font-size:13px!important;text-transform:none!important;letter-spacing:0!important;color:#8a2a16!important}
+.an-fix.an-extra{border-style:dashed;background:#f6f1ff;border-color:#b9a6e0}
+.an-gift{background:#e2f6d3;border:2px solid #5fb83a;border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}.an-h{margin:10px 0 4px}
 .an-list{display:flex;flex-direction:column;gap:4px;margin:6px 0}
 .an-row{display:flex;gap:8px;align-items:center;text-align:left;font:inherit;font-size:14px;background:#fffaf0;border:2px solid #d8c49a;border-radius:8px;padding:6px 8px;cursor:pointer;color:inherit;min-height:44px;width:100%;margin:3px 0}
 .an-list .an-row{margin:0}
@@ -1438,6 +1616,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       const mem = mm.get(enc.id), st = ad.encs[enc.id];
       if (mem && mem.length && st && st.food < .5)
         out.push({ key: 'feed:' + enc.id, type: 'feed', role: 'keeper', x: gate[0], z: gate[1], pri: st.food < .15 ? 3 : st.food < .3 ? 2 : 1, time: 1, enc: enc.id });
+      if (st && st.dung.length && kindOf(enc) === 'tank') { st.dung = []; dungDirty = true; }   // became a tank: the filter takes care of it
       if (st && st.dung.length) {
         const d = st.dung[0], dx = tileOf(d[0]), dz = tileOf(d[1]), okT = !T.flooded(dx, dz) && !W.blocked(dx, dz);
         const n = st.dung.length;
@@ -1453,7 +1632,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
         let x = tx, z = tz;
         if (!a.escaped) {
           const enc = W.encById.get(a.home), gate = enc && gateTile(enc); if (!gate) continue;
-          if (T.flooded(tx, tz) || W.blocked(tx, tz)) { x = gate[0]; z = gate[1]; }
+          if (kindOf(enc) === 'tank' || T.flooded(tx, tz) || W.blocked(tx, tz)) { x = gate[0]; z = gate[1]; }
         }
         out.push({ key: 'heal:' + a.id, type: 'heal', role: 'vet', x, z, pri: a.hp < .4 ? 3 : 2, time: 1.5, animal: a.id });
       }
@@ -1485,12 +1664,12 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       let enc = W.encById.get(a.home) || null;
       if (!enc) {
         let bd = 1e9;
-        for (const e of W.enclosures) { if (!hasRoom(e, sp)) continue; const d = (e.center.x - a.x) ** 2 + (e.center.z - a.z) ** 2; if (d < bd) { bd = d; enc = e; } }
+        for (const e of W.enclosures) { if (!hasRoom(e, sp) || /needs|cant/.test(kindProblem(sp, e))) continue; const d = (e.center.x - a.x) ** 2 + (e.center.z - a.z) ** 2; if (d < bd) { bd = d; enc = e; } }
       }
       if (!enc) { a.noRoom = hourNow() + 12; ui.toast(`No room for ${a.name} the ${sp.name}. Build an enclosure for it.`, 'bad'); return true; }
-      const t = W.randomTileIn(enc, !!sp.swim); if (!t) return true;
+      const t = W.randomTileIn(enc, canSwim(sp, enc)); if (!t) return true;
       a.x = t[0] + .5; a.z = t[1] + .5; a.path = null; a.then = null; a.st = 'idle'; a.wait = .5; a.run = false; a.wantOut = null;
-      a.escaped = 0; a.home = enc.id;
+      a.escaped = 0; a.home = enc.id; mark(a, enc);
       CC.news(`${a.name} the ${sp.name} is safely back in ${enc.name}.`, 'good', pos(a));
       return true;
     }
@@ -1511,7 +1690,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       const sp = spOf(a.sp); if (!sp) continue;
       const o = nearPool[k] || (nearPool[k] = {}); k++;
       o.a = a; o.sp = sp; o.happy = a.happy;
-      o.appeal = info(sp).appeal * (a.st === 'sleep' ? .5 : 1) * (a.baby ? 1.2 : 1) * (a.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1);
+      o.appeal = info(sp).appeal * (a.st === 'sleep' ? .5 : 1) * (a.baby ? 1.2 : 1) * (a.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1) * (a.themed ? 1.15 : 1);
       nearOut.push(o);
     }
     return nearOut;
@@ -1558,6 +1737,65 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
   };
   A.info = sp => info(sp);
 
+  /* ---------- v3: free adoptions, fossil gifts, show stars, species near a point ---------- */
+  /* Give the player a free adoption (expeditions, challenge rewards). It waits at the top of the Animals tab until placed.
+     why: a short reason shown on the tile, e.g. 'from your expedition'. quiet: skip the toast (the caller tells the player).
+     Returns true, or false for an unknown species or when no park is open. */
+  A.grant = (spId, why, quiet) => {
+    const sp = spOf(spId); if (!sp || !ad) return false;
+    ad.grants.push({ sp: spId, why: String(why || 'a gift for your zoo').slice(0, 60) });
+    if (!quiet && loaded) ui.toast(`A free ${low(sp)} is waiting in Build → Animals.`, 'good');
+    if (ui.refreshTray) ui.refreshTray();
+    CC.save.soon(); return true;
+  };
+  A.grants = () => ad ? ad.grants.slice() : [];
+  /* Add n fossils to the fossil lab's stock. Fossils are kept per dinosaur, so they go to spId if given, else the kind
+     the lab is digging for, else the cheapest dinosaur (kept until a lab is built). Returns { sp, n, have, need } or null. */
+  A.grantFossil = (n = 1, spId) => {
+    if (!ad) return null;
+    n = Math.max(1, Math.round(+n || 1));
+    const all = dinos(), pool = all.filter(dinoOK);
+    let sp = spId ? spOf(spId) : null; if (sp && sp.theme !== 'dino') sp = null;
+    if (!sp) sp = digFocus(pool.length ? pool : all);
+    if (!sp) return null;
+    const have = ad.fossils[sp.id] = (ad.fossils[sp.id] || 0) + n;
+    if (ui.refreshPanel && W.objectsOfType('fossil_lab').length) try { ui.refreshPanel(); } catch (e) { /* no panel open */ }
+    CC.save.soon();
+    return { sp: sp.id, n, have, need: fossilNeed(sp) };
+  };
+  /* Species in the park that can star in a show: clever or impressive ones (sp.show true/false overrides), with at
+     least one healthy grown-up at home in an enclosure. */
+  const showOK = sp => sp.show != null ? !!sp.show : info(sp).danger < 3 && (info(sp).toys || sp.habitat === 'aviary' || !!sp.legendary || info(sp).appeal >= 7);
+  A.showStars = () => {
+    const out = [];
+    for (const a of list) {
+      if (a.escaped || a.baby || a.sick || out.includes(a.sp)) continue;
+      const sp = spOf(a.sp); if (sp && showOK(sp)) out.push(a.sp);
+    }
+    return out;
+  };
+  A.canPerform = spId => { const sp = spOf(spId); return !!sp && showOK(sp); };
+  /* Species living in enclosures within r tiles of a point (rides, viewing towers). An enclosure counts when its edge is
+     roughly within reach, or one of its residents is. */
+  A.speciesNear = (x, z, r) => {
+    const out = [], rr = r * r, encOK = new Map();
+    for (const a of list) {
+      if (a.escaped || a.home == null || out.includes(a.sp)) continue;
+      const dx = a.x - x, dz = a.z - z; let ok = dx * dx + dz * dz <= rr;
+      if (!ok) {
+        ok = encOK.get(a.home);
+        if (ok === undefined) {
+          const e = W.encById.get(a.home), reach = e ? r + Math.sqrt(e.area) * .5 : 0;
+          ok = !!e && (e.center.x - x) ** 2 + (e.center.z - z) ** 2 <= reach * reach; encOK.set(a.home, ok);
+        }
+      }
+      if (ok) out.push(a.sp);
+    }
+    return out;
+  };
+  A.kindProblem = (spId, enc) => { const sp = spOf(spId); return sp ? kindProblem(sp, enc) : ''; };
+  A.themeOf = spId => { const sp = spOf(spId); return sp ? themeOf(sp) : null; };
+
   /* ---------- mood bubbles and alerts (checked about once a second) ---------- */
   function moodOf(a, sp) {   // one lasting bubble per animal, most urgent first
     if (a.sick) return '🤒';
@@ -1601,12 +1839,18 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
     for (const [id, mem] of membersMap()) {
       const enc = W.encById.get(id); if (!enc) continue;
       const st = ad.encs[id], open = () => { if (W.encById.get(id) === enc) ui.inspect('enclosure', enc); };
-      if (!gateTile(enc)) setAlert(seen, 'nogate:' + id, `${enc.name} has no gate, so keepers can't get in`, 'warn', enc.center, open);
+      if (!gateTile(enc)) setAlert(seen, 'nogate:' + id, kindOf(enc) === 'tank' ? `Keepers can't reach ${enc.name}. Clear a dry square beside it` : `${enc.name} has no gate, so keepers can't get in`, 'warn', enc.center, open);
       if (st && st.food <= .05) setAlert(seen, 'food:' + id, `${enc.name} is out of food`, 'warn', enc.center, open);
       let needF = 0, needSp = null;
-      for (const a of mem) { const sp = spOf(a.sp); if (sp && info(sp).fence > needF) { needF = info(sp).fence; needSp = sp; } }
+      let wrong = null;
+      for (const a of mem) { const sp = spOf(a.sp); if (!sp) continue; const f = fenceNeed(sp, enc); if (f > needF) { needF = f; needSp = sp; } if (!wrong && sp.habitat && kindOf(enc) !== sp.habitat) wrong = sp; }
+      if (wrong) setAlert(seen, 'home:' + id, `The ${plural(low(wrong))} in ${enc.name} need ${KIND_A[wrong.habitat] || 'a different home'}`, 'warn', enc.center, open);
       if (needSp && enc.weakest < needF) setAlert(seen, 'fence:' + id, `Fence too weak for the ${plural(low(needSp))} in ${enc.name}`, 'warn', enc.center, open);
       else if (brokenCount(enc)) setAlert(seen, 'fence:' + id, `A fence is broken in ${enc.name}`, 'warn', enc.center, open);
+    }
+    if (spreadNote) {
+      if (hourNow() > spreadNote.until || !CC.hard() || !list.some(a => a.sick)) spreadNote = null;
+      else setAlert(seen, 'spread', spreadNote.text, 'warn', spreadNote, null);
     }
     for (const k of [...alertText.keys()]) if (!seen.has(k)) { alertText.delete(k); CC.alerts.clear(k); }
   }
@@ -1618,9 +1862,10 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
   }
 
   /* ---------- lifecycle ---------- */
-  const blank = () => ({ next: 1, list: [], encs: {}, eggs: [], crates: [], fossils: {}, lab: { work: null, ready: [], gap: 0, found: 0, focus: null }, flags: {} });
+  const FLY_ST = () => CC.models && CC.models.hasFly ? 'fly' : 'run';   // models.js may add a 'fly' pose; until then flapping uses 'run'
+  const blank = () => ({ next: 1, list: [], encs: {}, eggs: [], crates: [], fossils: {}, lab: { work: null, ready: [], gap: 0, found: 0, focus: null }, flags: {}, grants: [] });
   function clearRuntime() {
-    clearSignals();
+    clearSignals(); spreadNote = null;
     for (const a of list) detach(a);
     for (const e of eggs) if (e.mesh) { CC.scene.remove(e.mesh); W.removeSelectable(e.mesh); }
     for (const c of crates) if (c.mesh) CC.scene.remove(c.mesh);
@@ -1634,6 +1879,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       clearRuntime();
       ad = p.animals = Object.assign(blank(), p.animals || {});
       ad.lab = Object.assign({ work: null, ready: [], gap: 0, found: 0, focus: null }, ad.lab || {}); if (!Array.isArray(ad.lab.ready)) ad.lab.ready = []; ad.fossils = ad.fossils || {}; ad.flags = ad.flags || {}; ad.encs = ad.encs || {};
+      ad.grants = (Array.isArray(ad.grants) ? ad.grants : []).filter(g => g && typeof g.sp === 'string');   // old saves have none; unknown species stay saved but hidden
       for (const k in ad.encs) { const s = ad.encs[k]; if (!Array.isArray(s.dung)) s.dung = []; if (typeof s.food !== 'number') s.food = 1; }
       let maxId = 0;
       for (const s of ad.list || []) {
@@ -1690,11 +1936,26 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
         a.t += k;
         let d = a.tyaw - a.yaw; d = ((d + Math.PI) % 6.283185 + 6.283185) % 6.283185 - Math.PI;
         a.yaw += d * Math.min(1, dt * 8);
-        const sp = spOf(a.sp), swimming = !!(sp && sp.swim && T.flooded(tileOf(a.x), tileOf(a.z)));
-        const y = swimming ? Math.max(T.heightAt(a.x, a.z), CC.WATER_Y - .12 * info(sp).size * (a.baby ? .5 : 1)) : T.heightAt(a.x, a.z);
+        const sp = spOf(a.sp), tank = a.hk === 'tank' && !a.escaped, wet = T.flooded(tileOf(a.x), tileOf(a.z));
+        const swimming = !!sp && (tank || (wet && (sp.swim || a.sw)));
+        const g = T.heightAt(a.x, a.z);
+        let y = g, flying = false;
+        if (swimming) {
+          const sz = info(sp).size * (a.baby ? .5 : 1), top = (tank && !wet ? a.wy : CC.WATER_Y) - .12 * sz;   // body low in the water
+          y = Math.max(g, top);
+          if (tank) {   // roam the whole depth of the tank, with a gentle bob
+            const deep = Math.max(0, top - g - .25 * sz);
+            y = Math.max(g, top - deep * (.5 + .5 * Math.sin(a.t * .23 + a.id * 1.7)) * (sp.habitat === 'tank' ? .85 : .25) + Math.sin(a.t * 1.3 + a.id) * .03);
+          }
+        } else if (a.fly && !a.escaped) {   // aviary: flutter up while crossing, hop when on the ground
+          const want = a.path ? a.alt : 0;
+          a.altNow += (want - a.altNow) * Math.min(1, dt * (want > a.altNow ? 1.6 : 2.4) * (k > 0 ? 1 : 0));
+          flying = a.altNow > .12;
+          y = g + a.altNow + (flying ? Math.sin(a.t * 6 + a.id) * .05 : a.path ? Math.abs(Math.sin(a.t * 7)) * .1 : 0);
+        } else if (a.altNow) a.altNow = 0;
         m.root.position.set(a.x, y, a.z); m.root.rotation.y = a.yaw;
-        const st = a.st === 'push' ? 'walk' : a.path ? (swimming ? 'swim' : a.run ? 'run' : 'walk') : swimming && a.st === 'idle' ? 'swim' : a.st;
-        try { m.anim(st, a.t, a.run ? 2 : 1); } catch (e) { /* model problem: keep going */ }
+        const st = a.st === 'push' ? 'walk' : flying ? FLY_ST() : a.path ? (swimming ? 'swim' : a.run ? 'run' : 'walk') : swimming && (a.st === 'idle' || (tank && a.st === 'sleep')) ? 'swim' : a.st;
+        try { m.anim(st, a.t, a.run || flying ? 2 : 1); } catch (e) { /* model problem: keep going */ }
       }
       if (dungDirty) rebuildDung();
       if (loaded && (moodT -= dt) <= 0) { moodT = 1; moodTick(); alertTick(); }

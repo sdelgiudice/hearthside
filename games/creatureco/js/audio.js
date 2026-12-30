@@ -2,6 +2,7 @@
    Everything is made live with the Web Audio API (no sound files).
    CC.audio.sfx(name, {x, z})   CC.audio.music(mapId | 'title' | null)
    CC.audio.setMusic(bool) / setSfx(bool), CC.audio.musicOn / sfxOn
+   CC.audio.ambience(rain 0–1, wind 0–1): soft weather loops (weather.js drives them; they follow the sound-effects switch)
    Settings live in localStorage['creatureco-audio']. */
 (function () {
   'use strict';
@@ -23,7 +24,8 @@
       if (!ctx) return;
       if (on) startSong(want); else stopSong();
     },
-    setSfx(on) { audio.sfxOn = cfg.sfx = !!on; saveCfg(); },
+    setSfx(on) { audio.sfxOn = cfg.sfx = !!on; saveCfg(); ambience(ambWant.rain, ambWant.wind); },
+    ambience,
   };
 
   /* ---------- context, unlock (iOS needs a user gesture), background suspend ---------- */
@@ -188,6 +190,20 @@
       for (const f of [175, 150, 128]) tone(o, t + Math.random() * .08, { type: 'sawtooth', f, f2: f * .85, dur: .75, a: .08, hold: .3, vol: .1, lp: 650, vib: .02, vibRate: 4 });
       return .85;
     },
+    /* weather (weather.js) */
+    thunder: (o, t) => {   // far away: a soft rolling rumble, never a crack
+      noise(o, t, { type: 'lowpass', f: 420, f2: 70, dur: 2.6, a: .25, hold: .5, vol: .5, am: [5 + Math.random() * 4, .5] });
+      noise(o, t + .5 + Math.random() * .4, { type: 'lowpass', f: 260, f2: 60, dur: 2, a: .3, hold: .3, vol: .32, am: [3.5, .6] });
+      tone(o, t, { f: 62, f2: 38, dur: 2.2, a: .2, hold: .4, vol: .3 });
+      return 3.1;
+    },
+    gust: (o, t) => { noise(o, t, { f: 420, f2: 760, q: 1.6, dur: 1.9, a: .8, hold: .2, vol: .22 }); return 2; },
+    birdsong: (o, t) => {
+      birdTrill(t, o);
+      if (Math.random() < .6) birdTrill(t + .35 + Math.random() * .5, o);
+      if (Math.random() < .3) tone(o, t + 1.1, { f: 3100, fpts: [[.07, 2500], [.16, 3300]], dur: .2, a: .01, vol: .04 });
+      return 1.5;
+    },
     /* animal calls */
     roar: (o, t) => {
       noise(o, t, { type: 'lowpass', f: 1100, f2: 280, dur: 1.1, a: .12, hold: .3, vol: .55, am: [28, .5] });
@@ -251,6 +267,7 @@
     if (recent.length >= (world ? 6 : 12)) return;
     if (voices >= MAX_VOICES) return;
     let vol = quiet ? .5 : 1, pan = 0;
+    if (opts && opts.vol > 0) vol *= Math.min(2, opts.vol);
     if (world) {
       const C = CC.cam; if (!C) return;
       const dx = opts.x - C.tx, dz = opts.z - C.tz, d = Math.sqrt(dx * dx + dz * dz), R = 45;
@@ -268,6 +285,48 @@
       const len = fn(g, t) || .3;
       voices++;
       setTimeout(() => { voices--; g.disconnect(); if (p) p.disconnect(); }, (len + .2) * 1000);
+    } catch (e) { /* never let sound break the game */ }
+  }
+
+  /* ---------- weather ambience: two soft loops made from the shared noise ----------
+     ambience(rain, wind): levels 0–1. Built the first time it is needed, faded smoothly, and taken apart again
+     a few seconds after both reach zero so nothing runs in the background on a clear day. */
+  const ambWant = { rain: 0, wind: 0 };
+  let amb = null, ambOff = null;
+  function ambBuild() {
+    const t = ctx.currentTime, a = { rain: -1, wind: -1, nodes: [], srcs: [] };
+    const mk = (kind, f, q) => { const n = ctx.createBiquadFilter(); n.type = kind; n.frequency.value = f; if (q) n.Q.value = q; a.nodes.push(n); return n; };
+    const gain = v => { const n = ctx.createGain(); n.gain.value = v; a.nodes.push(n); return n; };
+    const src = off => { const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.start(t, off); a.srcs.push(n); a.nodes.push(n); return n; };
+    const lfo = (rate, depth, param) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = rate; g.gain.value = depth; o.connect(g); g.connect(param); o.start(t); a.srcs.push(o); a.nodes.push(o, g); };
+    // rain: a bright hiss plus a little low patter
+    a.rainG = gain(0);
+    const r1 = src(.11), hp = mk('highpass', 1400), lp = mk('lowpass', 7500); r1.connect(hp); hp.connect(lp); lp.connect(a.rainG);
+    const bp = mk('bandpass', 520, .6), low = gain(.45); r1.connect(bp); bp.connect(low); low.connect(a.rainG);
+    lfo(.23, .12, low.gain);
+    // wind: a narrow band of noise that slowly rises and falls
+    a.windG = gain(0);
+    const w1 = src(.47), wb = mk('bandpass', 420, 1.5), swell = gain(.7); w1.connect(wb); wb.connect(swell); swell.connect(a.windG);
+    lfo(.11, 170, wb.frequency); lfo(.07, .3, swell.gain);
+    a.rainG.connect(sfxBus); a.windG.connect(sfxBus);
+    return a;
+  }
+  function ambKill() {
+    ambOff = null; const a = amb; amb = null; if (!a) return;
+    for (const n of a.srcs) { try { n.stop(); } catch (e) { /* ignore */ } }
+    for (const n of a.nodes) { try { n.disconnect(); } catch (e) { /* ignore */ } }
+  }
+  function ambience(rain, wind) {
+    ambWant.rain = CC.clamp(+rain || 0, 0, 1); ambWant.wind = CC.clamp(+wind || 0, 0, 1);
+    if (!live()) return;
+    const r = audio.sfxOn ? ambWant.rain : 0, w = audio.sfxOn ? ambWant.wind : 0;
+    try {
+      if (!amb) { if (r <= 0 && w <= 0) return; amb = ambBuild(); }
+      const t = ctx.currentTime;
+      if (r !== amb.rain) { amb.rain = r; amb.rainG.gain.setTargetAtTime(r * .2, t, .9); }
+      if (w !== amb.wind) { amb.wind = w; amb.windG.gain.setTargetAtTime(w * .26, t, 1.2); }
+      if (r <= 0 && w <= 0) { if (!ambOff) ambOff = setTimeout(ambKill, 6000); }
+      else if (ambOff) { clearTimeout(ambOff); ambOff = null; }
     } catch (e) { /* never let sound break the game */ }
   }
 
@@ -546,7 +605,7 @@
   CC.systems.push({
     name: 'audio',
     load(p) { music((CC.MAPS && CC.MAPS[p.map] && CC.MAPS[p.map].music) || p.map || 'savanna'); },
-    unload() { music('title'); },
+    unload() { music('title'); ambience(0, 0); },
   });
   if (CC.ui && CC.ui.addPauseButton) {
     CC.ui.addPauseButton({ id: 'au-music', label: () => 'Music: ' + (audio.musicOn ? 'on' : 'off'), fn: () => { unlock(); audio.setMusic(!audio.musicOn); } });

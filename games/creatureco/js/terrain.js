@@ -97,12 +97,55 @@
       const s = document.createElement('canvas'); s.width = s.height = CELL; s.getContext('2d').drawImage(cv, ox, oy, CELL, CELL, 0, 0, CELL, CELL);
       T.swatches[i] = s.toDataURL();
     });
-    T.atlasCanvas = cv;
-    const tex = new THREE.CanvasTexture(cv);
+    T.atlasCanvas = cv;                                   // the untouched ground art (menus and other files copy from it)
+    const live = T.liveCanvas = document.createElement('canvas'); live.width = cv.width; live.height = cv.height;
+    live.getContext('2d').drawImage(cv, 0, 0);            // what the park is drawn with: the art plus the season's tint
+    const tex = T.atlasTex = new THREE.CanvasTexture(live);
     tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapLinearFilter;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
+  /* ---------- seasons: a gentle tint painted over the ground art ----------
+     T.seasonLook(from, to, t, snow): seasons are 0 spring, 1 summer, 2 autumn, 3 winter. `t` (0–1) blends from
+     one season to the next, `snow` (0–1) is how snowy this map's winter is. T.seasonLook(null) puts the plain art back.
+     Only the small atlas picture is repainted (a few times a game day at most); the terrain mesh is not touched. */
+  const LOOK = [
+    { grass: ['#74d83c', .17], savanna: ['#a8c850', .14], mud: ['#5a8a34', .08], dirt: ['#6f8a3a', .05] },
+    { grass: ['#e0c63c', .16], savanna: ['#f0cc58', .14], dirt: ['#b08850', .06] },
+    { grass: ['#c8782a', .28], savanna: ['#b8702c', .2], dirt: ['#9a5424', .1], mud: ['#7a4a20', .1] },
+    { grass: ['#9a9a5c', .17], savanna: ['#a89868', .12] },   // a winter without snow: just a little duller
+  ];
+  const SNOWY = { grass: .52, savanna: .45, dirt: .34, rock: .3, sand: .16, mud: .24, ash: .06 };
+  let lookKey = 'plain';
+  function lookLayer(g, season, w, snow) {
+    if (w <= 0 || !LOOK[season]) return;
+    const dull = season === 3 ? 1 - snow : 1;
+    for (let i = 0; i < CC.TYPES.length; i++) {
+      const id = CC.TYPES[i].id, ox = (i % ATL_COLS) * CELL, oy = (i / ATL_COLS | 0) * CELL, L = LOOK[season][id];
+      if (L && L[1] * w * dull > .004) { g.globalAlpha = L[1] * w * dull; g.fillStyle = L[0]; g.fillRect(ox, oy, CELL, CELL); }
+      if (season !== 3 || snow <= 0) continue;
+      const a = (SNOWY[id] || 0) * snow * w; if (a <= .004) continue;
+      g.globalAlpha = a; g.fillStyle = '#f3f8fc'; g.fillRect(ox, oy, CELL, CELL);
+      const r = CC.rng(100 + i), n = Math.round(a * 110);                      // little drifts and sparkles
+      g.globalAlpha = Math.min(1, .45 + a);
+      for (let k = 0; k < n; k++) { const x = r() * 31 | 0, y = r() * 32 | 0; g.fillStyle = r() < .3 ? '#d5e4f0' : '#ffffff'; g.fillRect(ox + x, oy + y, r() < .4 ? 2 : 1, 1); }
+    }
+    g.globalAlpha = 1;
+  }
+  T.seasonLook = (from, to, t, snow) => {
+    if (!T.liveCanvas || !T.atlasTex) return;
+    const plain = from == null || to == null;
+    t = CC.clamp(+t || 0, 0, 1); snow = CC.clamp(+snow || 0, 0, 1);
+    if (from === to) t = 1;
+    const key = plain ? 'plain' : from + ':' + to + ':' + Math.round(t * 48) + ':' + Math.round(snow * 20);
+    if (key === lookKey) return;
+    lookKey = key;
+    const g = T.liveCanvas.getContext('2d');
+    g.globalAlpha = 1; g.drawImage(T.atlasCanvas, 0, 0);
+    if (!plain) { lookLayer(g, from, 1 - t, snow); lookLayer(g, to, t, snow); }
+    T.atlasTex.needsUpdate = true;
+  };
+
   function makeWaterTex() {
     const cv = document.createElement('canvas'); cv.width = cv.height = 32;
     const g = cv.getContext('2d'), r = CC.rng(3);

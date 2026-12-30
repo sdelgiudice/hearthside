@@ -56,11 +56,15 @@
         `<div class="gNow">${st.text}<button class="btn primary" data-a="go">${st.btn}</button></div><button class="gSkip" data-a="skip">Skip the guide</button></div>`;
     } else {
       let goals = null; try { goals = CC.park && CC.park.goals ? CC.park.goals() : null; } catch (e) {}
-      if (!goals || !goals.items || !goals.items.length) { el.classList.add('hide'); sig = ''; return; }
-      s2 = 'q' + min + busy + goals.title + goals.items.map(i => i.text + (i.done ? 1 : 0)).join('|');
-      html = `<h4 data-a="min"><span>${esc(goals.done ? 'All medals earned!' : 'Goal: ' + goals.title)}</span><small>${min ? '▸' : '▾'}</small></h4><div class="gBody">` +
+      let ch = null; try { ch = CC.challenges && CC.challenges.current ? CC.challenges.current() : null; } catch (e) {}
+      if (!goals || !goals.items || !goals.items.length) { if (!ch) { el.classList.add('hide'); sig = ''; return; } goals = { title: '', items: [], only: true }; }
+      s2 = 'q' + min + busy + goals.title + goals.items.map(i => i.text + (i.done ? 1 : 0)).join('|') + (ch ? '#' + ch.title + ch.cur + '/' + ch.need + ':' + ch.daysLeft : '');
+      html = `<h4 data-a="min"><span>${esc(goals.only ? 'Challenge' : goals.done ? 'All medals earned!' : 'Goal: ' + goals.title)}</span><small>${min ? '▸' : '▾'}</small></h4><div class="gBody">` +
         goals.items.map(i => `<div class="gStep${i.done ? ' done' : ' cur'}"><i>${i.done ? '✓' : '○'}</i><span>${esc(i.label)}${i.text ? ' <small class="dim">(' + esc(i.text) + ')</small>' : ''}</span></div>` +
-          (i.done || !i.need ? '' : `<div class="gBar"><em style="width:${Math.round(CC.clamp(i.cur / i.need, 0, 1) * 100)}%"></em></div>`)).join('') + '</div>';
+          (i.done || !i.need ? '' : `<div class="gBar"><em style="width:${Math.round(CC.clamp(i.cur / i.need, 0, 1) * 100)}%"></em></div>`)).join('') +
+        (ch ? `<div class="gChal"><b>⭐ Challenge: ${esc(ch.title)}</b><span>${esc(ch.text || '')}</span>` +
+          (ch.need ? `<div class="gBar"><em style="width:${Math.round(CC.clamp((ch.cur || 0) / ch.need, 0, 1) * 100)}%"></em></div>` : '') +
+          `<small class="dim">${ch.daysLeft != null ? esc(ch.daysLeft + (ch.daysLeft === 1 ? ' day left' : ' days left')) : ''}${ch.reward ? ' · Reward: ' + esc(ch.reward) : ''}</small></div>` : '') + '</div>';
     }
     el.classList.toggle('hide', busy || !S.playing);
     if (s2 === sig) return; sig = s2;

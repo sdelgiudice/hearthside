@@ -26,6 +26,7 @@
     const ch = [];
     for (let z = a.z0; z < a.z1; z++) for (let x = a.x0; x < a.x1; x++) {
       if (tools.stroke.done.has(z * N + x)) continue; tools.stroke.done.add(z * N + x);
+      if (CC.zones && CC.zones.locked(x, z)) continue;
       const ty = typeFor(x, z); if (ty != null && T.type(x, z) !== ty) ch.push([x, z, ty]);
     }
     if (!ch.length || !CC.econ.spend(ch.length * CC.COST.paint, 'construction')) return;
@@ -38,6 +39,7 @@
     for (let z = a.z0; z <= a.z1; z++) for (let x = a.x0; x <= a.x1; x++) {
       if (T.border(x, z) || tools.stroke.done.has(z * (N + 1) + x)) continue; tools.stroke.done.add(z * (N + 1) + x);
       if (CC.world && CC.world.cornerLocked(x, z)) continue;           // under a building
+      if (CC.zones && (CC.zones.locked(x, z) || CC.zones.locked(x - 1, z - 1))) continue;   // land that isn't unlocked yet
       const v = CC.clamp(targetFor(T.H(x, z)), CC.MINL, CC.MAXL); if (v !== T.H(x, z)) ch.push([x, z, v]);
     }
     if (!ch.length || !CC.econ.spend(ch.length * CC.COST.land, 'construction')) return;
@@ -47,6 +49,7 @@
   }
   function smoothOne(x, z, nv) {
     if (T.border(x, z) || (CC.world && CC.world.cornerLocked(x, z))) return;
+    if (CC.zones && (CC.zones.locked(x, z) || CC.zones.locked(x - 1, z - 1))) return;
     if (!CC.econ.spend(CC.COST.land, 'construction', true)) return;
     const k = z * (N + 1) + x; if (!tools.stroke.oldH.has(k)) tools.stroke.oldH.set(k, T.H(x, z));
     T.setH(x, z, nv); tools.stroke.cost += CC.COST.land; CC.world && CC.world.terrainChanged();
@@ -77,6 +80,7 @@
   /* ---------- stroke lifecycle (called by input.js) ---------- */
   tools.down = hit => {
     if (!tools.cur || !hit) return;
+    if (CC.zones && CC.zones.locked(hit.x, hit.z)) { CC.ui.toast(CC.zones.why ? CC.zones.why(hit.x, hit.z) : "This land isn't yours yet.", 'bad'); CC.sfx('error'); return; }
     const lv = Math.round((T.H(hit.x, hit.z) + T.H(hit.x + 1, hit.z) + T.H(hit.x + 1, hit.z + 1) + T.H(hit.x, hit.z + 1)) / 4);
     tools.stroke = { done: new Set(), level: lv, seed: Math.random() * 1e6 | 0, last: null, start: hit, hit, oldT: new Map(), oldH: new Map(), cost: 0, sm: new Map(), smK: 0 };
     const k = custom();
@@ -86,6 +90,7 @@
   tools.move = hit => {
     tools.hover(hit);
     if (!tools.stroke || !hit) return;
+    if (CC.zones && CC.zones.locked(hit.x, hit.z)) return;
     const k = custom();
     if (k) { tools.stroke.hit = hit; k.move && k.move(hit, tools.cur, tools.stroke); return; }
     const key = hit.x + ',' + hit.z; if (key === tools.stroke.last) return; tools.stroke.last = key;

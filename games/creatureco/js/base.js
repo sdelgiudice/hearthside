@@ -15,10 +15,10 @@
   };
 
   /* ---------- money ---------- */
-  const CATS = ['admissions', 'shops', 'donations', 'animals', 'construction', 'staff', 'research', 'upkeep', 'loan', 'other'];
+  const CATS = ['admissions', 'shops', 'rides', 'shows', 'donations', 'animals', 'construction', 'staff', 'research', 'expeditions', 'upkeep', 'loan', 'other'];
   const econ = CC.econ = {
     CATS,
-    CAT_NAMES: { admissions: 'Admissions', shops: 'Shops and food', donations: 'Donations', animals: 'Animals', construction: 'Construction', staff: 'Staff wages', research: 'Research', upkeep: 'Upkeep', loan: 'Loan', other: 'Other' },
+    CAT_NAMES: { admissions: 'Admissions', shops: 'Shops and food', rides: 'Rides', shows: 'Shows', expeditions: 'Expeditions', donations: 'Donations', animals: 'Animals', construction: 'Construction', staff: 'Staff wages', research: 'Research', upkeep: 'Upkeep', loan: 'Loan', other: 'Other' },
     sandbox: () => !!S.park && S.park.mode === 'sandbox',
     money: () => S.park ? S.park.money : 0,
     /* Could the player afford this right now? */
@@ -95,6 +95,17 @@
     unload() { alertMap.clear(); undoStack.length = 0; },
     hour() { if (!S.park) return; const now = S.park.day * 24 + S.park.hour; while (undoStack.length && now - undoStack[0].at > 3) undoStack.shift(); CC.ui.undoChanged(); },
   });
+
+  /* ---------- v3: hardcore, attractions (rides, shows, viewing spots) ---------- */
+  CC.hard = () => !!(S.park && S.park.hard);
+  const attr = new Map();
+  CC.attractions = {
+    add(a) { a.busy = a.busy || 0; attr.set(a.id, a); return a; },
+    remove(id) { attr.delete(id); },
+    get: id => attr.get(id) || null,
+    list: () => [...attr.values()],
+  };
+  CC.systems.push({ name: 'attractions', unload() { attr.clear(); } });
 
   /* ---------- news: toast + a log the player can read later ----------
      CC.news(text, kind, focus)  kind: 'good' | 'bad' | 'info';  focus: {x, z} to fly the camera there */

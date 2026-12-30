@@ -218,3 +218,7 @@ body:not(.port):not(.desk) #tray .tabs{flex:none;flex-wrap:nowrap;overflow-x:aut
 body:not(.port):not(.desk) #tray .tabs button{min-height:30px;white-space:nowrap}
 body:not(.port):not(.desk) #bDoze{margin-top:5px;min-height:32px}
 body:not(.port):not(.desk) .trayFoot{margin-top:5px}
+
+/* v3: active challenge inside the goals tracker */
+.gChal{margin-top:8px;padding:6px 8px;border:2px dashed var(--orange);border-radius:8px;background:#fff0c8;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.gChal b{font-size:13.5px}

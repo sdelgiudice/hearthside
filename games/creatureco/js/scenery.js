@@ -54,11 +54,56 @@
     return t;
   }
 
+  /* ---------- seasons: the countryside follows the park's season ----------
+     S.seasonLook(from, to, t, snow), same meaning as CC.terrain.seasonLook (call that one first: the fields copy
+     its grass). S.seasonLook(null) puts the plain look back. The fields share one small picture; tree leaves are
+     recoloured in the three shared tree shapes (a few hundred corners), so nothing is rebuilt and no draw calls are added. */
+  const fieldTex = [], treeLook = [];
+  let fieldCanvas = null, lookKey = 'plain';
+  const LEAF = {
+    spring: new THREE.Color('#6fcf3a'), summer: new THREE.Color('#8a9a30'), dull: new THREE.Color('#6f7848'), snow: new THREE.Color('#eef4f8'),
+    autumn: [new THREE.Color('#d9822b'), new THREE.Color('#c8502a'), new THREE.Color('#e0b030'), new THREE.Color('#a8642a')],
+  };
+  const leafA = new THREE.Color(), leafB = new THREE.Color();
+  function leafColor(out, base, i, season, tri, ny, snow, k) {
+    out.setRGB(base[i], base[i + 1], base[i + 2]);
+    if (season === 0) out.lerp(LEAF.spring, .38);
+    else if (season === 1) out.lerp(LEAF.summer, .22);
+    else if (season === 2) out.lerp(LEAF.autumn[(CC.hash(tri, k, 5) * 4) | 0], .55 + CC.hash(tri, k, 6) * .3);
+    else if (season === 3) { out.lerp(LEAF.dull, .35); if (snow > 0) out.lerp(LEAF.snow, snow * (.2 + .65 * Math.max(0, ny))); }
+    return out;
+  }
+  S.seasonLook = (from, to, t, snow) => {
+    const plain = from == null || to == null;
+    t = CC.clamp(+t || 0, 0, 1); snow = CC.clamp(+snow || 0, 0, 1);
+    if (from === to) t = 1;
+    const key = plain ? 'plain' : from + ':' + to + ':' + Math.round(t * 48) + ':' + Math.round(snow * 20);
+    if (key === lookKey) return;
+    lookKey = key;
+    if (fieldCanvas && CC.terrain) {
+      const src = (!plain && CC.terrain.liveCanvas) || CC.terrain.atlasCanvas, gi = CC.T.grass;
+      if (src) { fieldCanvas.getContext('2d').drawImage(src, (gi % 4) * 32, (gi / 4 | 0) * 32, 32, 32, 0, 0, 32, 32); for (const tx of fieldTex) tx.needsUpdate = true; }
+    }
+    for (let k = 0; k < treeLook.length; k++) {
+      const L = treeLook[k], col = L.attr.array, base = L.base, nor = L.nor;
+      for (let i = 0; i < col.length; i += 3) {
+        if (plain || !L.leaf[i / 3]) { col[i] = base[i]; col[i + 1] = base[i + 1]; col[i + 2] = base[i + 2]; continue; }
+        const tri = i / 9 | 0, ny = nor ? nor[i + 1] : 0;
+        leafColor(leafB, base, i, to, tri, ny, snow, k);
+        if (t < 1) leafB.lerp(leafColor(leafA, base, i, from, tri, ny, snow, k), 1 - t);
+        col[i] = leafB.r; col[i + 1] = leafB.g; col[i + 2] = leafB.b;
+      }
+      L.attr.needsUpdate = true;
+    }
+  };
+
   S.build = scene => {
     const R = 170, grassMat = new THREE.MeshLambertMaterial({ map: tileTexture(CC.T.grass, [1, 1]), color: 0xb8c8a8 });
+    fieldCanvas = grassMat.map.image;
     const fields = [[-R / 2, N / 2, R, N + 2 * R], [N + R / 2, N / 2, R, N + 2 * R], [N / 2, -R / 2, N, R], [N / 2, N + R / 2, N, R]];
     for (const [x, z, w, d] of fields) {
       const m = grassMat.clone(); m.map = grassMat.map.clone(); m.map.repeat.set(w / 2, d / 2); m.map.needsUpdate = true;
+      fieldTex.push(m.map);
       scene.add(flat(w, d, x, z, m));
     }
     // the road in
@@ -71,6 +116,11 @@
       if (x > -2 && x < N + 2 && z > -2 && z < N + 2) continue;            // not inside the park
       if (Math.abs(x - N / 2) < 6 && z > N) continue;                       // keep the road clear
       const k = r() < .45 ? 0 : r() < .5 ? 1 : 2; spots.push([x, z, k, .8 + r() * .7, r() * 6.3]); counts[k]++;
+    }
+    for (const g of geos) {   // remember each tree's own colours, and which corners are leaves (greener than they are red)
+      const attr = g.attributes.color, base = new Float32Array(attr.array), leaf = new Uint8Array(attr.count);
+      for (let i = 0; i < attr.count; i++) leaf[i] = base[i * 3 + 1] > base[i * 3] * 1.05 ? 1 : 0;
+      treeLook.push({ attr, base, leaf, nor: g.attributes.normal ? g.attributes.normal.array : null });
     }
     const inst = geos.map((g, k) => { const m = new THREE.InstancedMesh(g, CC.lowpoly.mat, counts[k]); m.count = 0; scene.add(m); return m; });
     const o = new THREE.Object3D();

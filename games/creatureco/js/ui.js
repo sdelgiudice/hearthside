@@ -30,7 +30,8 @@
     const p = S.park; if (!p) return;
     const d = p.day - 1, yr = Math.floor(d / (SEASON_DAYS * 4)) + 1, h = Math.floor(p.hour);
     const clock = ((h + 11) % 12 + 1) + (h < 12 ? ' am' : ' pm');
-    $('parkDate').textContent = `${ui.season(p)} ${d % SEASON_DAYS + 1} · Year ${yr} · ${clock}`;
+    let wx = ''; try { wx = CC.weather && CC.weather.icon ? CC.weather.icon() + ' ' : ''; } catch (e) {}
+    $('parkDate').textContent = `${wx}${ui.season(p)} ${d % SEASON_DAYS + 1} · Year ${yr} · ${clock}`;
   };
   ui.setRating = stars => { $('hudRating').textContent = '★ ' + (Math.round(stars * 10) / 10).toFixed(1); };
   ui.setGuests = n => { $('hudGuests').textContent = '☺ ' + n; };
@@ -59,6 +60,16 @@
   $('bResume').onclick = () => ui.togglePause(false);
   $('bSpeed').onclick = ui.cycleSpeed;
   $('bQuit').onclick = () => { overlay('ovMenu', false); CC.main.closePark(); };
+  /* Send feedback: the hub draws the form. Hidden when the hub can't do it (older hub, or playing with no hub). */
+  const canFeedback = () => !!(window.Hub && typeof window.Hub.openFeedback === 'function');
+  for (const b of ['bFb1', 'bFb2']) {
+    $(b).classList.toggle('hide', !canFeedback());
+    $(b).onclick = async () => {
+      if (!canFeedback()) return;
+      if (S.park) CC.save.write();
+      try { const sent = await window.Hub.openFeedback('creatureco'); if (sent) ui.toast('Thanks! Your feedback was sent.', 'good'); } catch (e) { console.error(e); }
+    };
+  }
   for (const b of ['bHub1', 'bHub2']) $(b).onclick = () => { if (S.park) CC.save.write(); if (window.ONLINE) ONLINE.exit(); };
   $('bHelp').onclick = () => { overlay('ovHelp'); };
   $('bHelpOk').onclick = () => overlay('ovHelp', false);
@@ -71,12 +82,12 @@
   /* Five big categories, each holding a few tabs. */
   const CATS = [
     { id: 'land', name: 'Land', icon: '⛰️', tabs: ['ground', 'land', 'biomes'] },
-    { id: 'pens', name: 'Enclosures', short: 'Pens', icon: '🚧', tabs: ['fences', 'habitat', 'scenery'] },
+    { id: 'pens', name: 'Enclosures', short: 'Pens', icon: '🚧', tabs: ['fences', 'exhibits', 'habitat', 'scenery'] },
     { id: 'animals', name: 'Animals', icon: '🦁', tabs: ['animals'] },
-    { id: 'guests', name: 'Guests', icon: '🍔', tabs: ['paths', 'buildings'] },
+    { id: 'guests', name: 'Guests', icon: '🍔', tabs: ['paths', 'buildings', 'attractions'] },
     { id: 'staff', name: 'Staff', icon: '👷', tabs: ['staff'] },
   ];
-  const TAB_NAMES = { habitat: 'Shelters and toys', scenery: 'Plants and rocks', fences: 'Fences', buildings: 'Shops', paths: 'Paths', ground: 'Ground', land: 'Shape land', biomes: 'Biome stamps' };
+  const TAB_NAMES = { exhibits: 'Special exhibits', attractions: 'Rides and shows', habitat: 'Shelters and toys', scenery: 'Plants and rocks', fences: 'Fences', buildings: 'Shops', paths: 'Paths', ground: 'Ground', land: 'Shape land', biomes: 'Biome stamps' };
   const catOf = id => CATS.find(c => c.tabs.includes(id)) || CATS[0];
   const lastTab = {};
   const TABS = [];
@@ -274,7 +285,7 @@
     }).join('');
     show('newMapsWrap', maps.length > 0);
     if (!nameTouched) { const m = (CC.MAPS || {})[newMap]; $('newName').value = newMode === 'campaign' && m ? m.name : $('newName').value || 'My Zoo'; }
-    $('newModeNote').textContent = { campaign: 'Reach the goals to earn bronze, silver and gold, and unlock the next map.', freeform: 'Build what you like with $50,000 to start.', sandbox: 'Unlimited money, everything unlocked. Sandbox parks never post scores.' }[newMode];
+    $('newModeNote').textContent = { campaign: 'Two ways to play: the Map tour (beat a map to unlock the next) or the Grand Zoo (one zoo that grows as you reach goals).', freeform: 'Build what you like with $50,000 to start.', sandbox: 'Unlimited money, everything unlocked. Sandbox parks never post scores.' }[newMode];
   }
   $('newName').oninput = () => { nameTouched = true; };
   $('bNew').onclick = () => { overlay('ovTitle', false); nameTouched = false; renderNew(); overlay('ovNew'); };
@@ -295,7 +306,7 @@
   const MODE_NAMES = { campaign: 'Campaign', freeform: 'Freeform', sandbox: 'Sandbox' };
   function renderParks() {
     const parks = CC.save.list();
-    $('parkList').innerHTML = parks.map(p => `<div class="parkRow"><button class="btn open" data-id="${p.id}"><b>${esc(p.name)}</b><small>${MODE_NAMES[p.mode] || ''}${p.mode !== 'sandbox' ? ' · ' + CC.fmtMoney(p.money) : ''} · day ${p.day}${p.rating ? ' · ★ ' + p.rating.toFixed(1) : ''}</small></button><button class="btn sm del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">🗑</button></div>`).join('') || '<p class="dim">No parks yet.</p>';
+    $('parkList').innerHTML = parks.map(p => `<div class="parkRow"><button class="btn open" data-id="${p.id}"><b>${esc(p.name)}</b><small>${p.mode === 'campaign' && p.map === 'grand' ? 'Grand Zoo' : MODE_NAMES[p.mode] || ''}${p.hard ? ' · Hardcore' : ''}${p.mode !== 'sandbox' ? ' · ' + CC.fmtMoney(p.money) : ''} · day ${p.day}${p.rating ? ' · ★ ' + p.rating.toFixed(1) : ''}</small></button><button class="btn sm del" data-del="${p.id}" aria-label="Delete ${esc(p.name)}">🗑</button></div>`).join('') || '<p class="dim">No parks yet.</p>';
   }
   $('parkList').onclick = e => {
     const o = e.target.closest('[data-id]'), d = e.target.closest('[data-del]');

@@ -1,6 +1,9 @@
 /* ============ Park: research, star rating and fame, money window, maps, goals and medals, hub scores ============
    Owns park.parkd = { research: { done: [ids], cur: id|null, prog: {id: days} }, fame, medal, star (best whole stars so far), guestsTotal }
    and park.rating (top level, shown in the park list). See docs/API.md.
+   v3: park.hard (hardcore on right now) and park.hardTag (hardcore since day 1 and never switched off; this is
+   what leaderboards get). The Grand Zoo map (expanding zoo) and its zones live in zones.js; this file gives it
+   the map tools (CC.park.mapgen) and the goal helpers, and asks CC.zones for that park's goals.
 
    Rating (v2): seven parts, each 0–1: Animals 25% (average animal happiness), Guests 20% (average guest happiness),
    Variety 20% (species ÷ 14, + 0.1 per extra theme, + 0.1 for a legendary), Cleanliness 10%, Looks 10%, Staffing 7%,
@@ -54,12 +57,13 @@
 .pk-head b{font-size:15px}.pk-head.good{background:#e3f5d6}.pk-head.bad{background:#fde0d6}
 .pk-part{display:flex;align-items:center;gap:6px}.pk-part .bar{flex:1}
 .pk-feel{text-align:center;font-weight:800;margin:2px 0}
+.pk-hard{display:inline-block;padding:0 7px;border-radius:9px;background:#c8401a;color:#fff;font-size:12px;font-weight:800}
 `;
     document.head.appendChild(s);
   }
 
   /* ================= Research ================= */
-  const GROUPS = ['Fences', 'Habitats', 'Food and shops', 'Creatures', 'Dinosaurs', 'Staff'];
+  const GROUPS = ['Fences', 'Habitats', 'Exhibits', 'Food and shops', 'Rides and shows', 'Creatures', 'Dinosaurs', 'Expeditions', 'Staff'];
   const RS = [
     { id: 'fence_chain',     group: 'Fences',         name: 'Chain-link fences',    cost: 200, days: 3, req: [], desc: 'Tougher fences that hold big cats and bears.' },
     { id: 'fence_stone',     group: 'Fences',         name: 'Stone walls',          cost: 400, days: 4, req: ['fence_chain'], desc: 'Very strong walls for heavy, pushy animals.' },
@@ -75,6 +79,16 @@
     { id: 'paleo_big',       group: 'Dinosaurs',      name: 'Giant dinosaurs',      cost: 1200, days: 6, req: ['paleo', 'fence_electric'], desc: 'Hatch the biggest and fiercest dinosaurs.' },
     { id: 'vet_med',         group: 'Staff',          name: 'Better medicine',      cost: 300, days: 3, req: [], desc: 'Vets heal sick animals faster.', perk: 'Vets work 40% faster' },
     { id: 'staff_training',  group: 'Staff',          name: 'Staff training',       cost: 400, days: 4, req: [], desc: 'All staff work faster and better.', perk: 'All staff work 25% faster' },
+    // v3
+    { id: 'exhibit_tank',    group: 'Exhibits',        name: 'Aquarium tanks',       cost: 400, days: 4, req: [], desc: 'Glass tanks full of water for swimmers and sea life.' },
+    { id: 'exhibit_aviary',  group: 'Exhibits',        name: 'Aviaries',             cost: 400, days: 4, req: [], desc: 'Big netted homes for birds and other flyers.' },
+    { id: 'exhibit_themes',  group: 'Exhibits',        name: 'Themed creature biomes', cost: 600, days: 5, req: ['creature_lore'], desc: 'Special centerpieces, like a volcano vent or a crystal cave, that creatures love.' },
+    { id: 'viewing',         group: 'Exhibits',        name: 'Viewing towers and glass walls', cost: 350, days: 4, req: [], desc: 'Give guests a much better look at your animals.' },
+    { id: 'rides_jeep',      group: 'Rides and shows', name: 'Jeep safari',          cost: 500, days: 4, req: [], desc: 'A bumpy jeep tour past your enclosures. Guests pay to ride.' },
+    { id: 'rides_monorail',  group: 'Rides and shows', name: 'Monorail',             cost: 800, days: 5, req: ['rides_jeep'], desc: 'A smooth train on a rail above the zoo.' },
+    { id: 'rides_sky',       group: 'Rides and shows', name: 'Skyride',              cost: 900, days: 5, req: ['rides_jeep'], desc: 'Cable cars that float over the park.' },
+    { id: 'shows',           group: 'Rides and shows', name: 'Show arena and trainers', cost: 600, days: 5, req: [], desc: 'Build an arena and hire trainers to put on animal shows.', perk: 'Hire trainers' },
+    { id: 'expeditions',     group: 'Expeditions',     name: 'Expeditions',          cost: 500, days: 4, req: [], desc: 'Send explorers out to find wild animals and fossils.', perk: 'Hire explorers' },
   ];
   const RSD = {}; RS.forEach(r => RSD[r.id] = r);
   let done = new Set();
@@ -118,6 +132,14 @@
       CC.ui.refreshTray(); if (CC.ui.panelOpen()) CC.ui.refreshPanel();
     },
     unlocks: id => unlocks(id),
+    /* A free gift of a finished project (zone rewards). Returns true if it was new. */
+    grant(id) {
+      const d = rd(); if (!d || !RSD[id] || done.has(id)) return false;
+      if (!d.done.includes(id)) d.done.push(id); done.add(id);
+      if (d.cur === id) d.cur = null; if (d.prog) delete d.prog[id];
+      try { CC.ui.refreshTray(); } catch (e) {}
+      return true;
+    },
   };
   /* What a project gives you: [{ name, icon (picture URL or '') }]. Looked up from what the other files define. */
   const unlockCache = {};
@@ -324,6 +346,26 @@
     guestsTotal,
     fairFee: () => { try { if (CC.guests && CC.guests.fairFee) return Math.max(1, Math.round(CC.guests.fairFee())); } catch (e) {} return Math.round(12 + park.rating * 5); },
     openPark: () => openPark(), openMoney: () => openMoney(), openResearch: () => openResearch(),
+    /* v3 helpers for zones.js and challenges.js */
+    info: () => ({ animals: animalInfo(), guests: guestInfo(), staff: staffInfo() }),
+    dexTotal: () => dexTotal(),
+    goalValue: k => goalValue(k),
+    goalItem: (k, need, a) => goalItem(k, need, a),
+    goalLabel: (k, need) => (GOAL_LABEL[k] || (v => k + ' ' + v))(need),
+    goalsChanged() { goalCache = null; },
+    postScores: () => postScores(),
+    /* Record a medal level (0–3) for this park's map. Returns true when it beats the player's best on that map. */
+    setMedal(mapId, tier) {
+      const p = S.park; if (!p || !p.parkd || p.mode === 'sandbox') return false;
+      tier = CC.clamp(tier | 0, 0, 3);
+      if (tier > num(p.parkd.medal)) p.parkd.medal = park.medal = tier;
+      CC.save.data.medals = CC.save.data.medals || {};
+      const was = CC.save.data.medals[mapId] || 0;
+      if (tier > was) CC.save.data.medals[mapId] = tier;
+      goalCache = null;
+      return tier > was;
+    },
+    setHard: on => setHard(on),
     addFame(n, reason) {
       park.fame = CC.clamp(park.fame + num(n), 0, 100);
       if (S.park && S.park.parkd) S.park.parkd.fame = park.fame;
@@ -510,6 +552,14 @@
       generate: genVolcano, decorate: seed => decorate(seed, ['palm', 'fern'], ['deadtree', 'rocks', 'boulder', 'crystal']),
       goals: { bronze: { stars: 3, species: 8, dinos: 1 }, silver: { stars: 4, guestsTotal: 1000, dinos: 3, creatures: 4 }, gold: { stars: 4.5, guestsTotal: 2500, species: 20, dinos: 6, money: 150000 } } },
   ];
+  /* Which mode the new-park screen is showing right now ('' when it can't be told). The map list there is
+     drawn from these definitions, so the blurbs say which campaign style a map belongs to. */
+  const newParkMode = () => { try { const b = document.querySelector('#newMode .on'); return (b && b.dataset.m) || ''; } catch (e) { return ''; } };
+  const TOUR = maps.filter(m => m.campaign);
+  TOUR.forEach((m, i) => {
+    const text = m.blurb;
+    Object.defineProperty(m, 'blurb', { enumerable: true, configurable: true, get: () => newParkMode() === 'campaign' ? `Map tour ${i + 1} of ${TOUR.length} · ${text}` : text });
+  });
   CC.MAPS = {};
   for (const m of maps) {
     if (m.campaign) {
@@ -520,6 +570,8 @@
     CC.MAPS[m.id] = m;
   }
   CC.MAP_ORDER = maps.filter(m => m.campaign).map(m => m.id);
+  /* Map-making tools for zones.js (the Grand Zoo map). */
+  park.mapgen = { shape, lineDist, valueNoise, entDist, newParkMode };
 
   /* ================= Goals and medals ================= */
   const GOAL_TEXT = {
@@ -550,7 +602,7 @@
     const cur = goalValue(k, a), fmt = v => k === 'money' ? CC.fmtMoney(v) : k === 'stars' ? String(Math.round(v * 10) / 10) : Math.round(v).toLocaleString();
     return { key: k, label: (GOAL_LABEL[k] || (v => k + ' ' + v))(need), cur, need, done: cur >= need, text: `${fmt(cur)} / ${fmt(need)}` };
   }
-  const NEXT_SPECIES = [2, 4, 6, 8, 10, 14, 18, 24, 30, 40], NEXT_VISITORS = [100, 300, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+  const NEXT_SPECIES = [2, 4, 6, 8, 10, 14, 18, 24, 30, 40, 50, 60, 70, 80, 100, 120, 150], NEXT_VISITORS = [100, 300, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
   const nextOf = (list, cur) => { for (const v of list) if (cur < v) return v; return 0; };
   /* Goals for the on-screen tracker (see docs/API.md). Cached for a moment because the tracker asks often. */
   let goalCache = null, goalAt = 0;
@@ -559,8 +611,10 @@
     const now = Date.now();
     if (goalCache && goalCache.park === p && now - goalAt < 900) return goalCache.out;
     const a = animalInfo(), m = campaignMap();
-    let out;
-    if (m) {
+    let out, zg = null;
+    if (CC.zones && CC.zones.active && CC.zones.goals) { try { zg = CC.zones.active() ? CC.zones.goals() : null; } catch (e) { zg = null; } }
+    if (zg) out = zg;                                  // Grand Zoo: the goals of the next land
+    else if (m) {
       const medal = p.parkd.medal || 0, i = Math.min(medal, 2), t = MEDAL_NAMES[i + 1], g = m.goals[t];
       out = { title: t[0].toUpperCase() + t.slice(1) + ' medal', tier: t, done: medal >= 3, map: m.name, items: Object.keys(g).map(k => goalItem(k, g[k], a)) };
       if (out.done) for (const it of out.items) it.done = true;
@@ -568,7 +622,7 @@
       const items = [];
       const star = Math.min(5, Math.max(Math.floor(park.rating + .001), num(p.parkd.star)) + 1);
       if (Math.max(Math.floor(park.rating + .001), num(p.parkd.star)) < 5) items.push(goalItem('stars', star, a));
-      const ns = nextOf(NEXT_SPECIES, a.species); if (ns) items.push(goalItem('species', ns, a));
+      const ns = nextOf(NEXT_SPECIES.filter(v => v <= dexTotal()), a.species); if (ns) items.push(goalItem('species', ns, a));
       const nv = nextOf(NEXT_VISITORS, guestsTotal()); if (nv) items.push(goalItem('guestsTotal', nv, a));
       out = items.length ? { title: 'Grow your zoo', tier: '', done: false, items } : null;
     }
@@ -606,8 +660,10 @@
   /* ================= Hub scores ================= */
   function postScores() {
     const p = S.park; if (!p || p.mode === 'sandbox') return;
-    const medals = Object.values(CC.save.data.medals || {}).reduce((s, v) => s + (v || 0), 0);
-    CC.hub.scores({ rating: Math.round(park.rating * 10), value: zooValue(), dex: (CC.save.data.dex || []).length, medals });
+    // Medals board: every map counts 0–3 (bronze, silver, gold). The Grand Zoo counts as one map too
+    // (1 land opened = bronze, 3 = silver, all 5 = gold; see zones.js), so no single park can run away with it.
+    const medals = Object.values(CC.save.data.medals || {}).reduce((s, v) => s + CC.clamp(num(v), 0, 3), 0);
+    CC.hub.scores({ hard: !!p.hardTag, rating: Math.round(park.rating * 10), value: zooValue(), dex: (CC.save.data.dex || []).length, medals });
   }
 
   /* ================= Windows ================= */
@@ -628,7 +684,14 @@
       : '<p class="dim small">Everything looks great. Keep it up!</p>';
   };
   const capHtml = b => b.capped ? `<p class="dim small">A zoo with ${animalInfo().species} species can earn ${b.cap.toFixed(1).replace('.0', '')} stars at most. More kinds of animals raise the limit.</p>` : '';
+  const MODE_WORDS = { campaign: 'Campaign', freeform: 'Freeform', sandbox: 'Sandbox' };
+  function modeText() {
+    const p = S.park; if (!p) return '';
+    const grand = CC.zones && CC.zones.active && CC.zones.active();
+    return (grand ? 'Grand Zoo' : p.mode === 'campaign' ? 'Map tour' : MODE_WORDS[p.mode] || '') + (p.hard ? ' · <span class="pk-hard">Hardcore</span>' : '');
+  }
   function goalsHtml() {
+    if (CC.zones && CC.zones.active && CC.zones.html) { try { if (CC.zones.active()) return CC.zones.html(); } catch (e) {} }
     const m = campaignMap(); if (!m) return '';
     const a = animalInfo(), medal = S.park.parkd.medal || 0;
     return `<div class="pk-h">Goals on ${esc(m.name)}</div>` + ['bronze', 'silver', 'gold'].map((t, i) => {
@@ -643,7 +706,7 @@
       if (!S.park) return null;
       const b = breakdown(), g = guestInfo();
       return {
-        title: 'Your park', sub: S.park.name, wide: true,
+        title: 'Your park', sub: S.park.name + (S.park.hard ? ' · Hardcore' : ''), wide: true,
         html: `<div class="pk-stars" data-live="pk-st">${starText(park.rating)} <small>${park.rating.toFixed(1)}</small></div>` +
           b.parts.map(pt => CC.ui.bar(pt.name, pt.v, 'pk-b-' + pt.id)).join('') +
           `<div data-live="pk-cap">${capHtml(b)}</div>` +
@@ -655,6 +718,7 @@
           `<div class="pk-h">Your zoo</div>` +
           CC.ui.stat('Zoo value', CC.fmtMoney(zooValue()), 'pk-val') + CC.ui.stat('Fame', Math.round(park.fame) + ' / 100', 'pk-fame') +
           CC.ui.stat('Zoodex', `${(CC.save.data.dex || []).length} / ${dexTotal()}`, 'pk-dex') +
+          CC.ui.stat('Park type', modeText(), 'pk-mode') +
           `<div data-live="pk-goals">${goalsHtml()}</div>`,
         wire(root) {
           root.onclick = ev => {
@@ -669,7 +733,7 @@
           for (const pt of b2.parts) CC.ui.liveBar(root, 'pk-b-' + pt.id, pt.v);
           L('pk-tips', tipsHtml(b2)); L('pk-cap', capHtml(b2)); L('pk-gn', g2.count); L('pk-gt', g2.today); L('pk-ga', guestsTotal().toLocaleString());
           L('pk-th', thoughtsHtml()); L('pk-gh', happyWord(g2.happy)); L('pk-val', CC.fmtMoney(zooValue())); L('pk-fame', Math.round(park.fame) + ' / 100');
-          L('pk-dex', `${(CC.save.data.dex || []).length} / ${dexTotal()}`); L('pk-goals', goalsHtml());
+          L('pk-dex', `${(CC.save.data.dex || []).length} / ${dexTotal()}`); L('pk-mode', modeText()); L('pk-goals', goalsHtml());
         },
       };
     }, 'pk-park');
@@ -832,6 +896,37 @@
     }, 'pk-research');
   }
 
+  /* ================= Hardcore switch (pause menu) =================
+     park.hard    = hardcore is on right now (CC.hard() reads it).
+     park.hardTag = on since the park's first day and never switched off. Only this earns the leaderboard tag. */
+  function setHard(on) {
+    const p = S.park; if (!p) return false;
+    on = !!on; if (!!p.hard === on) return on;
+    p.hard = on;
+    p.hardTag = on && num(p.day) <= 1;
+    CC.news(on ? 'Hardcore is on. Keep those fences strong!' : 'Hardcore is off. Back to the classic rules.', 'info');
+    try { CC.run('hardcore', on); } catch (e) {}
+    try { if (CC.ui.panelOpen()) CC.ui.refreshPanel(); } catch (e) {}
+    if (CC.save.soon) CC.save.soon();
+    return on;
+  }
+  CC.ui.addPauseButton({
+    id: 'pk-hard',
+    label: () => 'Hardcore: ' + (S.park && S.park.hard ? 'on' : 'off'),
+    fn() {
+      const p = S.park; if (!p) return;
+      if (!p.hard) {
+        const first = num(p.day) <= 1, sb = p.mode === 'sandbox';
+        const board = sb ? '' : first ? '\n\nKeep it on from today and this park gets a Hardcore tag on the leaderboards.'
+          : '\n\nThis park will not get the Hardcore tag on the leaderboards. That is only for parks that are Hardcore from day 1.';
+        if (confirm('Turn on Hardcore?\n\n• Dangerous animals that escape can hurt guests.\n• Sickness can spread from one enclosure to the next.' + board + '\n\nYou can switch it off again any time.')) setHard(true);
+      } else {
+        const tag = p.hardTag && p.mode !== 'sandbox' ? '\n\nThis park will lose its Hardcore tag on the leaderboards for good.' : '';
+        if (confirm('Turn off Hardcore?\n\nEscaped animals will no longer hurt guests, and sickness will stay inside one enclosure.' + tag)) setHard(false);
+      }
+    },
+  });
+
   CC.ui.addManage({ id: 'park', name: 'Park', icon: '★', order: 10, open: openPark });
   CC.ui.addManage({ id: 'money', name: 'Money', icon: '💰', order: 20, open: openMoney });
   CC.ui.addManage({ id: 'research', name: 'Research', icon: '🔬', order: 30, open: openResearch });
@@ -847,6 +942,7 @@
     },
     load(p) {
       const d = p.parkd = Object.assign(defaults(), p.parkd);
+      p.hard = !!p.hard; p.hardTag = !!(p.hard && p.hardTag);   // older saves: classic, no tag
       d.research = Object.assign({ done: [], cur: null, prog: {} }, d.research);
       done = new Set(d.research.done);
       delete d.tips;                                  // old timed tip queue: the on-screen guide replaced it

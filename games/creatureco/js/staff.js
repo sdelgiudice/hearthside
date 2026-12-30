@@ -1,6 +1,10 @@
-/* ============ Staff: keepers, maintenance workers, vets ============
-   Owns park.staff = { v: 2, next, tip, list: [{ i, r, n, w, zn, x, z, u }] }
-     i id, r role, n name, w wage per day, zn zone (null | enclosure id | [x0,z0,x1,z1]), x/z position, u days underpaid.
+/* ============ Staff: keepers, maintenance workers, vets, trainers, explorers ============
+   Owns park.staff = { v: 2, next, tip, list: [{ i, r, n, w, zn, x, z, u, aw? }] }
+     i id, r role, n name, w wage per day, zn zone (null | enclosure id | [x0,z0,x1,z1]), x/z position, u days underpaid,
+     aw (only while away on an expedition) the park day they come back.
+   v3: trainers (research "shows"; needed for shows, wait by the show arena) and explorers (research "expeditions";
+   lead expeditions, see expeditions.js). An explorer who is away has no figure in the park, takes no jobs, is still
+   paid, and cannot be fired or quit until they are back. Staff bring themselves back on the morning of day `aw`.
    Staff pick jobs from CC.world / CC.animals / CC.guests (see docs/API.md "Jobs"), claim them so two workers
    never take the same one, walk there, work for job.time game hours, then call provider.doJob(job, worker).
 
@@ -18,8 +22,11 @@
     keeper:      { id: 'keeper',      name: 'Keeper',             wage: 160, glyph: '🧺', desc: 'Feeds animals, cleans enclosures and catches escapees.' },
     maintenance: { id: 'maintenance', name: 'Maintenance worker', wage: 110, glyph: '🧹', desc: 'Sweeps litter, empties bins, fixes things and repairs fences.' },
     vet:         { id: 'vet',         name: 'Vet',                wage: 220, glyph: '✚', desc: 'Treats sick and hurt animals.' },
+    trainer:     { id: 'trainer',     name: 'Trainer',            wage: 190, glyph: '🎪', desc: 'Runs the animal shows. A show arena needs one.', research: 'shows' },
+    explorer:    { id: 'explorer',    name: 'Explorer',           wage: 180, glyph: '🧭', desc: 'Leads expeditions to find new animals, creatures and fossils.', research: 'expeditions' },
   };
-  const ROLE_IDS = ['keeper', 'maintenance', 'vet'];
+  const ROLE_IDS = ['keeper', 'maintenance', 'vet', 'trainer', 'explorer'];
+  const JOB_ROLES = ['keeper', 'maintenance', 'vet'];   // roles whose work comes as jobs (used for the "can't keep up" alerts)
   const OLD_WAGE = { keeper: 45, maintenance: 35, vet: 70 };   // v1 standard pay, for upgrading old saves
   const MAX_STAFF = 30, WALK = 1.8, UNREACH_SECS = 20;
   const NAMES = ['Rosa', 'Milo', 'Juniper', 'Otis', 'Hazel', 'Gus', 'Mabel', 'Felix', 'Ivy', 'Rufus', 'Nell', 'Arlo', 'Pearl', 'Teddy', 'Wren', 'Bo', 'Dot', 'Ezra', 'Fern', 'Hank',
@@ -29,14 +36,14 @@
   /* ---------- runtime state ---------- */
   let list = [];                       // staff members (runtime objects)
   const claims = new Map();            // claim key → worker
-  const cache = { keeper: [], maintenance: [], vet: [] };   // [{ job, prov, ck, score }]
+  const cache = { keeper: [], maintenance: [], vet: [], trainer: [], explorer: [] };   // [{ job, prov, ck, score }]
   const byCk = new Map();              // claim key → cache entry
   const cand = [];                     // scratch list for picking jobs
   let refreshT = 0, simT = 0, fireArm = null, alertT = 0, floatT = -9;
   const over = { keeper: 0, maintenance: 0, vet: 0 };   // game hours each role has been swamped
 
   /* ---------- job providers ---------- */
-  const PROVIDERS = [['animals', () => CC.animals], ['guests', () => CC.guests], ['world', () => CC.world]];
+  const PROVIDERS = [['animals', () => CC.animals], ['guests', () => CC.guests], ['world', () => CC.world], ['shows', () => CC.shows]];
   function refreshJobs() {
     for (const r of ROLE_IDS) cache[r].length = 0;
     byCk.clear();
@@ -63,6 +70,17 @@
     return r < 1 ? CC.clamp(.5 + .5 * r, .5, 1) : Math.min(1.3, 1 + .4 * (r - 1));
   }
   const speedOf = s => payFactor(s) * (has('staff_training') ? 1.25 : 1);
+  /* '' when the role can be hired, or the reason it can't yet. */
+  const lockOf = role => { const R = ROLES[role]; return R && R.research && !has(R.research) ? 'Needs research' : ''; };
+  const lockToast = role => { CC.ui.toast(`${ROLES[role].name}s need research first. See Manage → Research.`, 'bad'); CC.sfx('error'); };
+  const isAway = s => !!(s && s.away);
+  function awayText(s) {
+    const d = s.away - ((S.park && S.park.day) || 0);
+    return 'Away on an expedition, back ' + (d <= 0 ? 'any moment now' : d === 1 ? 'tomorrow' : `in ${d} days`);
+  }
+  function arenas() {
+    try { return (W.objectsWithTag && W.objectsWithTag('arena')) || []; } catch (e) { return []; }
+  }
   const workSpeed = s => speedOf(s) * (s.role === 'vet' && has('vet_med') ? 1.4 : 1);
   function inZone(s, job) {
     const z = s.zone; if (z == null) return true;
@@ -90,9 +108,12 @@
     return where && (job.type === 'feed' || job.type === 'clean') ? `${base} in ${where}` : base;
   }
   function taskText(s) {
+    if (s.away) return awayText(s);
     if (s.state === 'work' && s.job) return jobText(s.job);
     if (s.state === 'walk' && s.job) { if (s.job.type === 'recapture' && !s.job.label) return 'Chasing an escaped animal'; const w = jobPlace(s.job); return w ? `Walking to ${w}` : 'On the way: ' + jobText(s.job).toLowerCase(); }
     if (s.role === 'keeper') return s.zone != null ? `All done in ${encName(s.zone) || 'their area'}. Keeping watch` : 'All caught up. Checking on the animals';
+    if (s.role === 'trainer') return arenas().length ? 'Getting ready for the next show' : 'Waiting for a show arena to be built';
+    if (s.role === 'explorer') return 'Ready to lead an expedition';
     return s.role === 'vet' ? 'No patients. On call' : 'All tidy. Walking the paths';
   }
   function zoneText(s) {
@@ -103,7 +124,7 @@
 
   /* ---------- models ---------- */
   const fallbackGeo = {};
-  const ROLE_COLOR = { keeper: '#4f8a3a', maintenance: '#e08a2a', vet: '#e8eef2' };
+  const ROLE_COLOR = { keeper: '#4f8a3a', maintenance: '#e08a2a', vet: '#e8eef2', trainer: '#c8324a', explorer: '#b89a5a' };
   function fallbackModel(role) {
     if (!fallbackGeo[role]) {
       const P = CC.lowpoly.part;
@@ -145,13 +166,14 @@
     if (Array.isArray(zone)) zone = { x0: zone[0], z0: zone[1], x1: zone[2], z1: zone[3] };
     const x = CC.clamp(+d.x || W.ENTRANCE.x + .5, .5, N - .5), z = CC.clamp(+d.z || W.ENTRANCE.z + .5, .5, N - .5);
     return {
-      id: d.i, role, name: d.n || randomName(), wage: d.w || ROLES[role].wage, zone, under: d.u || 0, seed: d.i * 7919,
+      id: d.i, role, name: d.n || randomName(), wage: d.w || ROLES[role].wage, zone, under: d.u || 0, away: +d.aw || 0, seed: d.i * 7919,
       px: x, pz: z, x: Math.floor(x), z: Math.floor(z), ry: Math.PI, state: 'idle', job: null, ck: null,
       fpos: { x, z }, path: null, pi: 0, gx: 0, gz: 0, left: 0, think: Math.random(), retarget: 0, animT: Math.random() * 10, unreach: new Map(), model: null,
     };
   }
   function hire(role, x, z, pay = true) {
     const p = S.park; if (!p || !ROLES[role]) return null;
+    if (pay && lockOf(role)) { lockToast(role); return null; }
     if (list.length >= MAX_STAFF) { CC.ui.toast(`Your park can manage up to ${MAX_STAFF} staff.`, 'bad'); CC.sfx('error'); return null; }
     if (pay && !CC.econ.spend(ROLES[role].wage, 'staff')) return null;
     const st = p.staff, s = member({ i: st.next++, r: role, x: x + .5, z: z + .5 });
@@ -177,6 +199,26 @@
     CC.ui.inspectClosed('staff', s);
     CC.save.soon();
   }
+  /* Send a member away until the morning of park day `untilDay` (their figure leaves the park), or bring them back
+     early with 0. Takes an id or the member itself. Returns false if there is no such member. */
+  function setAway(who, untilDay) {
+    const s = who && typeof who === 'object' ? who : list.find(q => q.id === who);
+    if (!s || !list.includes(s)) return false;
+    const until = Math.max(0, Math.floor(+untilDay || 0));
+    if (until > 0) {
+      if (!s.away) { idle(s); dropModel(s); }
+      s.away = until;
+    } else if (s.away) {
+      s.away = 0;
+      const E = W.ENTRANCE || { x: N / 2, z: N - 1 };
+      s.px = E.x + .5; s.pz = E.z + .5; s.x = E.x; s.z = E.z; s.fpos.x = s.px; s.fpos.z = s.pz; s.ry = Math.PI;
+      idle(s, 1);
+      if (!s.model) try { makeModel(s); } catch (e) { console.error('[staff] back', e); }
+    }
+    if (CC.ui.panelOpen && CC.ui.panelOpen()) CC.ui.refreshPanel();
+    CC.save.soon();
+    return true;
+  }
 
   /* ---------- alerts ---------- */
   function animalCount() {
@@ -197,7 +239,13 @@
     const E = W.ENTRANCE || { x: N / 2, z: N - 1 };
     if (!st.byRole.keeper && animalCount() > 0) AL.set('nokeeper', { text: 'Your animals have no keeper. Hire one to feed them and clean up.', kind: 'bad', focus: { x: E.x + .5, z: E.z + .5 }, open: openStaffTab });
     else AL.clear('nokeeper');
-    for (const r of ROLE_IDS) {
+    if (!st.byRole.trainer && arenas().length) {
+      const a = arenas()[0];
+      AL.set('notrainer', lockOf('trainer')
+        ? { text: 'Your show arena needs a trainer. Research "Show arena and trainers" first.', kind: 'warn', focus: { x: a.x + .5, z: a.z + .5 }, open: () => { if (CC.park && CC.park.openResearch) CC.park.openResearch(); } }
+        : { text: 'Your show arena needs a trainer. Hire one to start the shows.', kind: 'warn', focus: { x: a.x + .5, z: a.z + .5 }, open: openStaffTab });
+    } else AL.clear('notrainer');
+    for (const r of JOB_ROLES) {
       const jobs = st.openJobs[r], have = st.byRole[r];
       const swamped = r === 'keeper' && !have ? false : have ? jobs > have * 3 : jobs > 3 || (r === 'vet' && jobs > 0);
       if (!swamped) { over[r] = 0; AL.clear('understaffed:' + r); continue; }
@@ -253,13 +301,22 @@
   }
   function wander(s) {
     let tx, tz;
-    if (s.role === 'keeper' && s.zone != null && W.encById.get(s.zone)) { const t = W.randomTileIn(W.encById.get(s.zone)); if (t) { tx = t[0]; tz = t[1]; } }
+    if (s.role === 'trainer' || s.role === 'explorer') {
+      // trainers wait by the show arena, explorers by the front gate (both fall back to strolling the paths)
+      let cx = null, cz = null, spread = 4;
+      if (s.role === 'trainer') { const as = arenas(); if (as.length) { const a = as[Math.random() * as.length | 0]; cx = a.x; cz = a.z; } }
+      else { const E = W.ENTRANCE; if (E) { cx = E.x; cz = E.z - 3; spread = 5; } }
+      for (let k = 0; cx != null && k < 10 && tx == null; k++) {
+        const x = CC.clamp(Math.round(cx + (Math.random() * 2 - 1) * spread), 0, N - 1), z = CC.clamp(Math.round(cz + (Math.random() * 2 - 1) * spread), 0, N - 1);
+        if (W.inPark(x, z) && (W.path(x, z) || (k > 5 && W.walkable(x, z, 'staff')))) { tx = x; tz = z; }
+      }
+    } else if (s.role === 'keeper' && s.zone != null && W.encById.get(s.zone)) { const t = W.randomTileIn(W.encById.get(s.zone)); if (t) { tx = t[0]; tz = t[1]; } }
     else if (s.zone && typeof s.zone === 'object') {
       for (let k = 0; k < 8 && tx == null; k++) {
         const x = s.zone.x0 + (Math.random() * (s.zone.x1 - s.zone.x0) | 0), z = s.zone.z0 + (Math.random() * (s.zone.z1 - s.zone.z0) | 0);
         if (W.path(x, z) || (k > 5 && W.walkable(x, z, 'staff'))) { tx = x; tz = z; }
       }
-    } else if (s.role !== 'maintenance' && W.enclosures.length) {
+    } else if ((s.role === 'keeper' || s.role === 'vet') && W.enclosures.length) {
       // an enclosure close by, so keepers and vets hang around the animals instead of drifting off
       let best = null, bd = 1e9;
       for (const e of W.enclosures) {
@@ -398,16 +455,16 @@
     return `<i class="gly">${ROLES[role].glyph}</i>`;
   }
   CC.ui.addBuildTab({ id: 'staff', name: 'Staff', order: 60, items: () => ROLE_IDS.map(r => ({
-    tool: { kind: 'hire', role: r }, name: ROLES[r].name, icon: roleIcon(r), sub: CC.fmtMoney(ROLES[r].wage) + '/day',
+    tool: { kind: 'hire', role: r }, name: ROLES[r].name, icon: roleIcon(r), sub: CC.fmtMoney(ROLES[r].wage) + '/day', locked: lockOf(r), desc: ROLES[r].desc,
   })) });
 
   /* ---------- stats and "what needs doing" ---------- */
   function stats() {
-    const byRole = { keeper: 0, maintenance: 0, vet: 0 }, openJobs = { keeper: 0, maintenance: 0, vet: 0 };
-    let wages = 0;
-    for (const s of list) { byRole[s.role]++; wages += s.wage; }
+    const byRole = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 }, openJobs = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 };
+    let wages = 0, away = 0;
+    for (const s of list) { byRole[s.role]++; wages += s.wage; if (s.away) away++; }
     for (const r of ROLE_IDS) for (const e of cache[r]) if (!e.job.blocked) openJobs[r]++;
-    return { count: list.length, byRole, wages, openJobs };
+    return { count: list.length, byRole, wages, openJobs, away };
   }
   const NEEDS = {
     feed: n => `${n} ${n === 1 ? 'enclosure needs' : 'enclosures need'} feeding`,
@@ -420,12 +477,12 @@
     repair: n => `${n} ${n === 1 ? 'fence needs' : 'fences need'} repair`,
   };
   function summaryHtml() {
-    const counts = {}, other = { keeper: 0, maintenance: 0, vet: 0 }; let blocked = 0, stuck = 0;
+    const counts = {}, other = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 }; let blocked = 0, stuck = 0;
     const st = stats();
     for (const r of ROLE_IDS) for (const e of cache[r]) {
       if (e.job.blocked) { blocked++; continue; }
       if (NEEDS[e.job.type]) counts[e.job.type] = (counts[e.job.type] || 0) + 1; else other[r]++;
-      const ws = list.filter(s => s.role === r);
+      const ws = list.filter(s => s.role === r && !s.away);
       if (ws.length && ws.every(s => { const u = s.unreach.get(e.ck); return u !== undefined && u > simT; })) stuck++;
     }
     const lines = Object.keys(NEEDS).filter(k => counts[k]).map(k => NEEDS[k](counts[k]));
@@ -444,26 +501,33 @@
 
   /* ---------- Manage → Staff ---------- */
   function hireAtEntrance(role) {
-    const E = W.ENTRANCE; if (hire(role, E.x, E.z)) CC.ui.refreshPanel();
+    const E = W.ENTRANCE, s = hire(role, E.x, E.z);
+    if (s) CC.ui.refreshPanel();
+    return s;
   }
+  const expedBtn = () => CC.expeditions && typeof CC.expeditions.open === 'function';
   const managePanel = () => {
     const st = stats();
     const rows = ROLE_IDS.map(r => {
       const ms = list.filter(s => s.role === r);
       return `<h4 class="st-h">${CC.ui.esc(ROLES[r].name)}s (${ms.length})</h4>` + (ms.map(s =>
-        `<button class="st-row" data-sid="${s.id}"><b>${CC.ui.esc(s.name)}</b><small data-live="st-t-${s.id}">${CC.ui.esc(taskText(s))}</small></button>`).join('') || '<p class="dim small">None hired.</p>');
+        `<button class="st-row${s.away ? ' st-away' : ''}" data-sid="${s.id}"><b>${CC.ui.esc(s.name)}</b><small data-live="st-t-${s.id}">${CC.ui.esc(taskText(s))}</small></button>`).join('')
+        || `<p class="dim small">${lockOf(r) ? '🔒 Needs research first (Manage → Research). ' + CC.ui.esc(ROLES[r].desc) : 'None hired. ' + CC.ui.esc(ROLES[r].desc)}</p>`);
     }).join('');
     return {
       title: 'Staff', sub: `${st.count} staff · ${CC.fmtMoney(st.wages)} a day in wages`, wide: true,
       html: `<h4 class="st-h">What needs doing</h4><div data-live="st-sum">${summaryHtml()}</div>`
-        + `<div class="st-hire">${ROLE_IDS.map(r => `<button class="btn sm" data-hire="${r}">Hire ${CC.ui.esc(ROLES[r].name.toLowerCase())} (${CC.fmtMoney(ROLES[r].wage)})</button>`).join('')}</div>`
-        + `<p class="dim small">New staff start at the entrance. You can also hire from Build → Staff and tap where they should start.</p>` + rows,
+        + `<div class="st-hire">${ROLE_IDS.map(r => `<button class="btn sm${lockOf(r) ? ' st-lock' : ''}" data-hire="${r}">${lockOf(r) ? '🔒 ' : 'Hire '}${CC.ui.esc(ROLES[r].name.toLowerCase())} (${CC.fmtMoney(ROLES[r].wage)})</button>`).join('')}</div>`
+        + `<p class="dim small">New staff start at the entrance. You can also hire from Build → Staff and tap where they should start.</p>`
+        + (st.byRole.explorer && expedBtn() ? '<div class="st-hire"><button class="btn sm" data-exped="1">🧭 Plan an expedition</button></div>' : '') + rows,
       wire(root) {
         root.querySelectorAll('[data-hire]').forEach(b => { b.onclick = () => { CC.sfx('click'); hireAtEntrance(b.dataset.hire); }; });
         root.querySelectorAll('[data-sid]').forEach(b => { b.onclick = () => {
           const s = list.find(q => q.id === +b.dataset.sid); if (!s) return;
-          CC.cam.set({ tx: s.px, tz: s.pz }); CC.ui.inspect('staff', s);
+          if (!s.away) CC.cam.set({ tx: s.px, tz: s.pz });
+          CC.ui.inspect('staff', s);
         }; });
+        const xb = root.querySelector('[data-exped]'); if (xb) xb.onclick = () => { CC.sfx('click'); CC.expeditions.open(); };
       },
       update(root) {
         CC.ui.live(root, 'st-sum', summaryHtml());
@@ -492,18 +556,23 @@
   CC.inspectors.staff = s => {
     if (!list.includes(s)) return null;
     const R = ROLES[s.role], armed = fireArm && fireArm.s === s && performance.now() - fireArm.t < 4000;
+    const zoned = s.role === 'keeper' || s.role === 'maintenance', away = !!s.away;
     const panel = {
       title: s.name, sub: R.name + ' · ' + R.desc,
       html: CC.ui.stat('Doing', CC.ui.esc(taskText(s)), 'st-task')
         + `<div class="stat"><span>Wage</span><b><button class="btn sm st-w" data-w="-10" aria-label="Lower wage">−</button> <span data-live="st-wage">${CC.fmtMoney(s.wage)}/day</span> <button class="btn sm st-w" data-w="10" aria-label="Raise wage">+</button></b></div>`
         + CC.ui.stat('Mood', moodText(s), 'st-mood')
         + CC.ui.stat('Work speed', Math.round(workSpeed(s) * 100) + '%', 'st-speed')
-        + (s.role !== 'vet' ? CC.ui.stat('Works', CC.ui.esc(zoneText(s)), 'st-zone') : '')
-        + `<p class="dim small">Standard pay is ${CC.fmtMoney(R.wage)} a day. Underpaid staff work slower and may quit.</p>`,
+        + (zoned ? CC.ui.stat('Works', CC.ui.esc(zoneText(s)), 'st-zone') : '')
+        + `<p class="dim small">Standard pay is ${CC.fmtMoney(R.wage)} a day. Underpaid staff work slower and may quit.</p>`
+        + (s.role === 'trainer' ? '<p class="dim small">Trainers run the shows at your show arena. Slow trainers put on weaker shows.</p>' : '')
+        + (s.role === 'explorer' ? `<p class="dim small">${away ? 'Explorers are still paid while they are away.' : 'Send explorers out from Manage → Expeditions. Faster explorers get home sooner.'}</p>` : ''),
       actions: [
-        { label: 'Follow', primary: true, fn: () => { CC.cam.set({ tx: s.px, tz: s.pz }); if (CC.cam.follow) CC.cam.follow(() => list.includes(s) ? s.fpos : null); } },
-        s.role !== 'vet' ? { label: s.role === 'keeper' ? (s.zone == null ? 'Pick one enclosure' : 'Next enclosure') : (s.zone ? 'Work everywhere' : 'Only work near here'), fn: () => cycleZone(s) } : null,
+        away ? null : { label: 'Follow', primary: true, fn: () => { CC.cam.set({ tx: s.px, tz: s.pz }); if (CC.cam.follow) CC.cam.follow(() => list.includes(s) && !s.away ? s.fpos : null); } },
+        s.role === 'explorer' && expedBtn() ? { label: 'Expeditions', primary: away, fn: () => CC.expeditions.open() } : null,
+        zoned ? { label: s.role === 'keeper' ? (s.zone == null ? 'Pick one enclosure' : 'Next enclosure') : (s.zone ? 'Work everywhere' : 'Only work near here'), fn: () => cycleZone(s) } : null,
         { label: armed ? 'Tap again to fire' : 'Fire', fn: () => {
+          if (s.away) { CC.ui.toast(`${s.name} is away on an expedition. You can let them go once they are back.`, 'bad'); CC.sfx('error'); return; }
           if (armed) { fireArm = null; const nm = s.name; fire(s); checkAlerts(); CC.ui.toast(`${nm} has left the park.`); return; }
           fireArm = { s, t: performance.now() }; CC.ui.refreshPanel();
         } },
@@ -522,7 +591,7 @@
         CC.ui.live(root, 'st-wage', CC.fmtMoney(s.wage) + '/day');
         CC.ui.live(root, 'st-mood', moodText(s));
         CC.ui.live(root, 'st-speed', Math.round(workSpeed(s) * 100) + '%');
-        if (s.role !== 'vet') CC.ui.live(root, 'st-zone', CC.ui.esc(zoneText(s)));
+        if (zoned) CC.ui.live(root, 'st-zone', CC.ui.esc(zoneText(s)));
     }
     return panel;
   };
@@ -530,7 +599,7 @@
   /* ---------- styles ---------- */
   const css = document.createElement('style');
   css.textContent = `.st-h{margin:10px 0 4px;font-size:15px}.st-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:6px 8px;margin:2px 0;border:2px solid #d8c49a;border-radius:6px;background:#fff8e6;font:inherit;text-align:left;cursor:pointer}
-.st-row small{color:#6b5434;text-align:right}.st-sum{margin:2px 0 6px;padding-left:18px}.st-sum li{margin:2px 0}.st-adv{margin:4px 0;color:#a0402a;font-weight:800}.st-hire{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}`;
+.st-row small{color:#6b5434;text-align:right}.st-sum{margin:2px 0 6px;padding-left:18px}.st-sum li{margin:2px 0}.st-adv{margin:4px 0;color:#a0402a;font-weight:800}.st-hire{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.st-row.st-away{background:#eee6d2;border-style:dashed}.btn.st-lock{opacity:.6}`;
   document.head.appendChild(css);
 
   /* ---------- the system ---------- */
@@ -546,7 +615,7 @@
       }
       list = []; claims.clear(); simT = 0; refreshT = 0; alertT = 1; floatT = -9; over.keeper = over.maintenance = over.vet = 0;
       for (const d of st.list) { if (!d || d.i == null) continue; const s = member(d); list.push(s); st.next = Math.max(st.next, s.id + 1); }
-      for (const s of list) makeModel(s);
+      for (const s of list) if (!s.away) makeModel(s);
       refreshJobs();
     },
     save(p) {
@@ -555,7 +624,7 @@
         i: s.id, r: s.role, n: s.name, w: s.wage,
         zn: s.zone == null ? null : typeof s.zone === 'object' ? [s.zone.x0, s.zone.z0, s.zone.x1, s.zone.z1] : s.zone,
         x: Math.round(s.px * 10) / 10, z: Math.round(s.pz * 10) / 10, u: s.under || 0,
-      }));
+      })).map((d, i) => { if (list[i].away) d.aw = list[i].away; return d; });
     },
     unload() {
       for (const s of list) { release(s); dropModel(s); }
@@ -565,7 +634,7 @@
       simT += sdt;
       if ((refreshT -= sdt) <= 0) { refreshT = .5; refreshJobs(); }
       if ((alertT -= sdt) <= 0) { alertT = 2; checkAlerts(2 / (CC.HOUR_SECONDS || 6)); }
-      for (let i = 0; i < list.length; i++) update(list[i], sdt, hrs);
+      for (let i = 0; i < list.length; i++) if (!list[i].away) update(list[i], sdt, hrs);
     },
     frame(dt) {
       const paused = S.paused;
@@ -584,6 +653,11 @@
       for (const s of list.slice()) {
         total += s.wage;
         const std = ROLES[s.role].wage;
+        if (s.away) {   // away on an expedition: still paid, never quits out there, and walks back in on the day
+          if (d >= s.away) setAway(s, 0);
+          if (s.wage < std) s.under = (s.under || 0) + 1;
+          continue;
+        }
         if (s.wage < std) {
           s.under = (s.under || 0) + 1;
           if (s.under === 3) CC.news(`${s.name} the ${ROLES[s.role].name.toLowerCase()} is unhappy with their pay.`, 'bad', { x: s.px, z: s.pz });
@@ -605,5 +679,16 @@
     fire,
     member: id => list.find(s => s.id === id) || null,
     taskText,
+    /* v3 */
+    locked: lockOf,                        // locked(role) → '' | 'Needs research'
+    hireAtEntrance,                        // hireAtEntrance(role) → member | null (pays one day's wage, shows its own toasts)
+    explorers: free => list.filter(s => s.role === 'explorer' && (!free || !s.away)),   // explorers(onlyAvailable = false)
+    trainers: () => list.filter(s => s.role === 'trainer'),
+    setAway,                               // setAway(idOrMember, untilDay) → bool; untilDay 0 brings them back now
+    isAway,                                // isAway(member) → bool
+    speed: s => (s && ROLES[s.role] ? speedOf(s) : 1),   // speed(member) → 0.5 … 1.6 (pay and Staff training); 1 is normal
+    roleSpeed(role) {                      // roleSpeed(role) → best speed among staff of that role who are in the park, 0 if none
+      let best = 0; for (const s of list) if (s.role === role && !s.away) best = Math.max(best, speedOf(s)); return best;
+    },
   };
 })();

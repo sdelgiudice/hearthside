@@ -17,7 +17,17 @@
     { id: 'chain',    name: 'Chain-link fence', cost: 55, hp: 180, strength: 2, h: 1.6, research: 'fence_chain',    desc: 'Tougher. Holds most big cats and bears.' },
     { id: 'stone',    name: 'Stone wall',      cost: 90,  hp: 320, strength: 3, h: 1.4, research: 'fence_stone',    desc: 'Very strong. Good for heavy animals.' },
     { id: 'electric', name: 'Electric fence',  cost: 150, hp: 260, strength: 4, h: 2.0, research: 'fence_electric', desc: 'Shocks anything that pushes on it. Built for dinosaurs.', shock: true },
+    /* v3 special exhibits. Saved parks store the index, so only ever add to the end.
+       exhibit: an enclosure fenced only with this type becomes that kind (enc.kind). view: how well guests see through (default 1).
+       penName: what the one-drag enclosure is called. door: its keeper gate is a full-height door. */
+    { id: 'tank',   name: 'Tank glass',     penName: 'Aquarium tank', cost: 160, hp: 300, strength: 4, h: 2.2, research: 'exhibit_tank',   exhibit: 'tank',   view: 1.3, desc: 'Thick glass that holds water. For fish and other swimmers.' },
+    { id: 'aviary', name: 'Aviary netting', penName: 'Aviary',        cost: 95,  hp: 180, strength: 3, h: 3.2, research: 'exhibit_aviary', exhibit: 'aviary', desc: 'Tall steel netting with a net roof. Nothing flies away.' },
+    { id: 'glass',  name: 'Glass wall',     penName: 'Glass enclosure', cost: 110, hp: 240, strength: 3, h: 1.7, research: 'viewing', view: 1.3, desc: 'Strong and see-through. Guests get a much better look.' },
   ];
+  W.KIND_NAMES = { open: 'Enclosure', tank: 'Aquarium tank', aviary: 'Aviary' };
+  W.THEMES = ['volcano', 'lagoon', 'garden', 'storm', 'glacier', 'crystal', 'grove'];
+  W.penName = t => { const f = W.FENCES[t]; return f ? f.penName || f.name.replace(/ fence| wall/, '') + ' enclosure' : 'Enclosure'; };
+  W.fenceIndex = id => W.FENCES.findIndex(f => f.id === id || f.exhibit === id);
   W.GATE_COST = 40;
   W.PATHS = [null, { id: 'dirt', name: 'Dirt path', cost: 8 }, { id: 'paved', name: 'Paved path', cost: 16, nicer: true }];
   W.ENTRANCE = { x: N / 2, z: N - 1 };           // first path tile inside the gate
@@ -149,11 +159,30 @@
     if (type === 'stone') { parts.push(part(B(1.04, 1.3, .38), '#9a8f7e', 0, .65), part(B(1.1, .16, .46), '#7d7366', 0, 1.36)); for (let i = 0; i < 3; i++) parts.push(part(B(.3, .2, .4), '#b0a592', -.3 + i * .3, .3 + (i % 2) * .45)); }
     if (type === 'electric') { post('#3a3d42', 2.0, .16); parts.push(part(B(.12, 2, .12), '#3a3d42', 0, 1)); for (const y of [.5, 1.0, 1.5, 1.9]) parts.push(part(B(1, .04, .04), '#ffd23a', 0, y)); parts.push(part(B(.2, .2, .05), '#ffd23a', 0, 1.25, .08)); }
     if (type === 'gate') { post('#5a3a1c', 1.5, .18); parts.push(part(B(.9, .12, .08), '#d9822b', 0, 1.2), part(B(.9, .12, .08), '#d9822b', 0, .35), part(B(.08, .9, .08), '#d9822b', 0, .78)); for (const x of [-.3, .3]) parts.push(part(B(.06, .85, .06), '#e8a24a', x, .78)); }
+    if (type === 'tank') { post('#3d5a6a', 2.2, .16); parts.push(part(B(1, .24, .22), '#6f7a82', 0, .12), part(B(1, .12, .16), '#3d5a6a', 0, 2.14), part(B(.9, .05, .1), '#e2cc8e', 0, .26)); }
+    if (type === 'aviary') { post('#4f6a4a', 3.2, .12); parts.push(part(B(1, .08, .08), '#4f6a4a', 0, 3.16), part(B(1, .06, .06), '#4f6a4a', 0, 1.6), part(B(1, .08, .08), '#4f6a4a', 0, .06));
+      for (let i = 1; i < 4; i++) parts.push(part(B(.02, 3.1, .02), '#d5dccb', -.5 + i / 4, 1.6)); for (const y of [.8, 2.4]) parts.push(part(B(1, .02, .02), '#d5dccb', 0, y)); }
+    if (type === 'glass') { post('#e8e2d0', 1.7, .12); parts.push(part(B(1, .32, .2), '#9a8f7e', 0, .16), part(B(1, .07, .1), '#e8e2d0', 0, 1.66)); }
+    if (type === 'tankgate') { post('#3d5a6a', 2.2, .16); parts.push(part(B(1, .24, .22), '#6f7a82', 0, .12), part(B(1, .12, .16), '#3d5a6a', 0, 2.14), part(B(.86, 1.84, .12), '#d9822b', 0, 1.16), part(B(.3, .3, .16), '#9ad8ff', 0, 1.6), part(B(.08, .14, .2), '#f4c430', .28, 1.1)); }
+    if (type === 'aviarygate') { post('#4f6a4a', 3.2, .12); parts.push(part(B(1, .08, .08), '#4f6a4a', 0, 3.16), part(B(1, .06, .06), '#4f6a4a', 0, 1.9), part(B(.8, .1, .08), '#d9822b', 0, 1.82), part(B(.8, .1, .08), '#d9822b', 0, .1));
+      for (const x of [-.4, .4]) parts.push(part(B(.08, 1.8, .08), '#d9822b', x, .95)); for (const x of [-.2, 0, .2]) parts.push(part(B(.03, 1.7, .03), '#e8a24a', x, .95));
+      for (let i = 1; i < 4; i++) parts.push(part(B(.02, 1.2, .02), '#d5dccb', -.5 + i / 4, 2.55)); }
     if (type === 'broken') { parts.push(part(B(.16, .35, .16), '#6b6258', -.5, .17), part(B(.16, .25, .16), '#6b6258', .5, .12), part(B(.5, .08, .1), '#6b6258', -.1, .05, .2)); }
     return merge(parts);
   }
-  const FENCE_KINDS = ['wood', 'chain', 'stone', 'electric', 'gate', 'broken'];
+  const FENCE_KINDS = ['wood', 'chain', 'stone', 'electric', 'gate', 'broken', 'tank', 'aviary', 'glass', 'tankgate', 'aviarygate'];
   let fenceGeos = null;
+  /* See-through panes that go with a fence kind: [width, height, centre y, material]. Drawn as a second instanced mesh. */
+  W.glassMat = new THREE.MeshLambertMaterial({ color: 0x9fe0f5, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide });
+  W.netMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: .13, depthWrite: false, side: THREE.DoubleSide });
+  const PANES = { tank: [.98, 1.8, 1.16, W.glassMat], glass: [.98, 1.3, .97, W.glassMat], aviary: [.98, 3.05, 1.6, W.netMat], aviarygate: [.98, 1.2, 2.55, W.netMat] };
+  const paneGeos = {};
+  const paneGeo = kind => paneGeos[kind] || (paneGeos[kind] = new THREE.PlaneGeometry(PANES[kind][0], PANES[kind][1]).translate(0, PANES[kind][2], 0));
+  const getFenceGeo = kind => { if (!fenceGeos) fenceGeos = {}; return fenceGeos[kind] || (fenceGeos[kind] = fenceGeo(kind)); };
+  /* Which look a fence section has right now. */
+  const fenceLook = f => { if (f.broken) return 'broken'; const ft = W.FENCES[f.t] || W.FENCES[0]; return f.gate ? (ft.exhibit ? ft.exhibit + 'gate' : 'gate') : ft.id; };
+  /* One fence section as a small group (frame + pane), for thumbnails. */
+  function fencePiece(kind) { const g = new THREE.Group(); g.add(new THREE.Mesh(getFenceGeo(kind), CC.lowpoly.mat)); if (PANES[kind]) g.add(new THREE.Mesh(paneGeo(kind), PANES[kind][3])); return g; }
   const tmpM = new THREE.Matrix4(), tmpSh = new THREE.Matrix4(), tmpR = new THREE.Matrix4(), tmpT = new THREE.Matrix4();
   function edgeMatrix(d, x, z) {
     const a = d === 0 ? [x, z, x + 1, z] : [x, z, x, z + 1];
@@ -164,16 +193,17 @@
     return tmpM.copy(tmpT).multiply(tmpR).multiply(tmpSh);
   }
   function rebuildFences() {
-    if (!fenceGeos) fenceGeos = Object.fromEntries(FENCE_KINDS.map(k => [k, fenceGeo(k)]));
     if (fenceGroup) { CC.scene.remove(fenceGroup); fenceGroup.children.forEach(m => m.dispose && m.dispose()); }
     fenceGroup = new THREE.Group(); CC.scene.add(fenceGroup);
     const lists = Object.fromEntries(FENCE_KINDS.map(k => [k, []]));
-    for (const [k, f] of fences) lists[f.broken ? 'broken' : f.gate ? 'gate' : W.FENCES[f.t].id].push(k);
+    for (const [k, f] of fences) lists[fenceLook(f)].push(k);
     for (const kind of FENCE_KINDS) {
       const keys = lists[kind]; if (!keys.length) continue;
-      const m = new THREE.InstancedMesh(fenceGeos[kind], CC.lowpoly.mat, keys.length);
-      keys.forEach((k, i) => { const e = ekeyDecode(k); m.setMatrixAt(i, edgeMatrix(e.d, e.x, e.z)); });
+      const m = new THREE.InstancedMesh(getFenceGeo(kind), CC.lowpoly.mat, keys.length);
+      const pane = PANES[kind] ? new THREE.InstancedMesh(paneGeo(kind), PANES[kind][3], keys.length) : null;
+      keys.forEach((k, i) => { const e = ekeyDecode(k), mx = edgeMatrix(e.d, e.x, e.z); m.setMatrixAt(i, mx); if (pane) pane.setMatrixAt(i, mx); });
       m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); fenceGroup.add(m);
+      if (pane) { pane.instanceMatrix.needsUpdate = true; pane.computeBoundingSphere(); pane.renderOrder = 3; fenceGroup.add(pane); }
     }
     fenceDirty = false;
   }
@@ -325,15 +355,26 @@
       for (const i of e.tiles) { const x = i % N, z = (i / N) | 0; if (T.flooded(x, z)) water++; else terrain[T.type(x, z)]++; sx += x; sz += z; }
       e.terrain = terrain; e.water = water; e.center = { x: sx / e.area + .5, z: sz / e.area + .5 };
       e.objects = W.objects().filter(o => !o.def.onPath && e.set.has(o.z * N + o.x));
-      e.fenceKeys = []; e.gates = 0; e.broken = 0; e.weakest = Infinity;
+      e.fenceKeys = []; e.gates = 0; e.broken = 0; e.weakest = Infinity; let kind, view = 0;
       for (const i of e.tiles) { const x = i % N, z = (i / N) | 0;
         for (const [dx, dz] of DIRS) { const nx = x + dx, nz = z + dz; if (W.inside(nx, nz) && e.set.has(nz * N + nx)) continue;
           const k = W.edgeBetween(x, z, nx, nz), f = fences.get(k); if (!f) continue;
-          e.fenceKeys.push(k); if (f.gate) e.gates++; if (f.broken) e.broken++; e.weakest = Math.min(e.weakest, W.FENCES[f.t].strength); } }
+          e.fenceKeys.push(k); if (f.gate) e.gates++; if (f.broken) e.broken++; e.weakest = Math.min(e.weakest, W.FENCES[f.t].strength);
+          const ft = W.FENCES[f.t], ex = ft.exhibit || 'open'; kind = kind === undefined || kind === ex ? ex : 'open'; view += ft.view || 1; } }
       if (e.weakest === Infinity) e.weakest = 0;
+      /* v3: kind = 'tank' | 'aviary' when every fence section (gates and broken ones too) is that exhibit type, else 'open'.
+         theme = the theme of the first-placed centerpiece inside (an object with a tag 'theme:<name>'), else null.
+         view = average see-through factor of its fences (1 = normal, glass 1.3). */
+      e.kind = kind || 'open'; e.view = e.fenceKeys.length ? view / e.fenceKeys.length : 1;
+      e.theme = null; e.themeObj = null;
+      for (const o of e.objects) { const tg = o.def.tags.find(t => t.indexOf('theme:') === 0); if (tg && (!e.themeObj || o.u < e.themeObj.u)) { e.themeObj = o; e.theme = tg.slice(6); } }
     }
   }
   W.refreshEnclosures = () => { encDirty = true; };
+  /* "Aquarium tank", "Aviary" or '' for an ordinary enclosure; themeLabel: "Volcano biome" or ''. */
+  W.kindLabel = e => e && e.kind && e.kind !== 'open' ? W.KIND_NAMES[e.kind] || '' : '';
+  W.themeLabel = e => e && e.theme ? e.theme[0].toUpperCase() + e.theme.slice(1) + ' biome' : '';
+  W.encLabel = e => [W.kindLabel(e), W.themeLabel(e)].filter(Boolean).join(' · ');
   W.renameEnclosure = (e, name) => { name = String(name || '').trim().slice(0, 24); S.park.world.names[e.id] = name || undefined; e.name = name || 'Enclosure ' + e.num; };
 
   /* ---------- selection ---------- */
@@ -375,7 +416,7 @@
   CC.inspectors.fence = key => {
     const f = fences.get(key); if (!f) return null; const ft = W.FENCES[f.t], hp = Math.round(f.hp / ft.hp * 100);
     return {
-      title: (f.gate ? 'Gate in ' : '') + ft.name, sub: ft.desc,
+      title: (f.gate ? (ft.exhibit ? 'Door in ' : 'Gate in ') : '') + ft.name, sub: ft.desc,
       html: `<div class="stat"><span>Condition</span><b>${f.broken ? 'Broken!' : hp + '%'}</b></div><p class="dim small">Maintenance workers repair fences. Gates let keepers in.</p>`,
       actions: [
         f.hp < ft.hp ? { label: `Repair now (${CC.fmtMoney(Math.ceil(ft.cost * .5))})`, fn: () => { if (CC.econ.spend(Math.ceil(ft.cost * .5), 'construction')) { W.repairFence(key); CC.ui.refreshPanel(); } } } : null,
@@ -385,7 +426,7 @@
     };
   };
   CC.inspectors.enclosure = CC.inspectors.enclosure || (e => ({
-    title: e.name, sub: `${e.area} tiles`,
+    title: e.name, sub: [W.encLabel(e), `${e.area} tiles`].filter(Boolean).join(' · '),
     html: `<p class="dim small">Fill it with ground, plants and rocks, then add residents from the Build menu.</p>`,
     actions: [{ label: 'Rename', fn: () => { const n = prompt('Name this enclosure', e.name); if (n != null) { W.renameEnclosure(e, n); CC.ui.refreshPanel(); } } }],
   }));
@@ -489,6 +530,7 @@
     const x0 = Math.min(s.a[0], s.b[0]), x1 = Math.max(s.a[0], s.b[0]), z0 = Math.min(s.a[1], s.b[1]), z1 = Math.max(s.a[1], s.b[1]);
     const plan = { x0, z0, x1, z1, w: x1 - x0 + 1, d: z1 - z0 + 1, edges: [], problem: '' };
     if (plan.w < 2 || plan.d < 2) plan.problem = 'Drag a bigger box (at least 2 by 2).';
+    if (!plan.problem && CC.zones && CC.zones.lockedRect && CC.zones.lockedRect(x0, z0, x1, z1)) plan.problem = "Part of that land isn't yours yet.";
     for (let z = z0; z <= z1 && !plan.problem; z++) for (let x = x0; x <= x1; x++) {
       const i = z * N + x, o = objs.get(occ[i]);
       if (path[i]) { plan.problem = "Enclosures can't cover paths."; break; }
@@ -497,7 +539,8 @@
     const edge = (d, x, z, ox, oz) => { if (W.inside(ox, oz)) plan.edges.push({ d, x, z, ox, oz, k: ekey(d, x, z) }); };   // skip the park's outer edge
     for (let x = x0; x <= x1; x++) { edge(0, x, z0, x, z0 - 1); edge(0, x, z1 + 1, x, z1 + 1); }
     for (let z = z0; z <= z1; z++) { edge(1, x0, z, x0 - 1, z); edge(1, x1 + 1, z, x1 + 1, z); }
-    plan.fresh = plan.edges.filter(e => { const f = fences.get(e.k); return !f || f.t !== t.type; });
+    const special = !!W.FENCES[t.type].exhibit;   // an ordinary pen never swaps out a neighbour's tank glass or aviary netting
+    plan.fresh = plan.edges.filter(e => { const f = fences.get(e.k); return !f || (f.t !== t.type && (special || !W.FENCES[f.t].exhibit)); });
     // gate: the edge whose outside tile is closest to a path (and is dry land in the open park)
     let best = null, bd = 1e9;
     const targets = []; for (let i = 0; i < N * N; i++) if (path[i]) targets.push(i);
@@ -512,28 +555,30 @@
     return plan;
   }
   CC.tools.kinds.pen = {
-    label: t => W.FENCES[t.type].name.replace(/ fence| wall/, '') + ' enclosure', costText: t => CC.fmtMoney(W.FENCES[t.type].cost) + ' a section', status: 'building enclosures',
+    label: t => W.penName(t.type), costText: t => CC.fmtMoney(W.FENCES[t.type].cost) + ' a section', status: 'building enclosures',
+    noun: t => W.FENCES[t.type].exhibit ? W.penName(t.type).toLowerCase() + ' with a door' : 'enclosure with a gate',
     down(hit, t, s) { s.a = [hit.x, hit.z]; s.b = [hit.x, hit.z]; this.draw(s, t); },
     move(hit, t, s) { if (!hit || !s.a) return; s.b = [hit.x, hit.z]; this.draw(s, t); },
     draw(s, t) {
       const p = penPlan(s, t); if (!p) return;
       const bad = p.problem || !CC.econ.can(p.cost);
       CC.tools.outline({ x0: p.x0, z0: p.z0, x1: p.x1 + 1, z1: p.z1 + 1 }, bad ? 0xff6a5a : 0x7dff6a);
-      CC.ui.hint(p.problem || `${p.w} × ${p.d} enclosure with a gate · ${CC.fmtMoney(p.cost)}${CC.econ.can(p.cost) ? '' : ' (not enough money)'}`);
+      CC.ui.hint(p.problem || `${p.w} × ${p.d} ${this.noun(t)} · ${CC.fmtMoney(p.cost)}${CC.econ.can(p.cost) ? '' : ' (not enough money)'}`);
     },
     up(hit, t, s) {
       const p = penPlan(s, t); CC.tools.outline(null); CC.ui.hint('');
       if (!p) return;
-      if (p.problem) { CC.ui.toast(p.w < 2 && p.d < 2 ? 'Drag a box on the ground to make an enclosure.' : p.problem, 'bad'); return; }
+      const ex = W.FENCES[t.type].exhibit, what = ex ? W.penName(t.type).toLowerCase() : 'enclosure', an = /^[aeiou]/.test(what) ? 'an ' : 'a ';
+      if (p.problem) { CC.ui.toast(p.w < 2 && p.d < 2 ? `Drag a box on the ground to make ${an}${what}.` : p.problem, 'bad'); return; }
       if (!CC.econ.spend(p.cost, 'construction')) return;
       const added = [];
       for (const e of p.fresh) { const f = fences.get(e.k); added.push([e.k, f ? Object.assign({}, f) : null]); W.setFence(e.d, e.x, e.z, t.type, { gate: f && f.gate }); }
       if (p.gate) { const f = fences.get(p.gate.k); if (!added.find(a => a[0] === p.gate.k)) added.push([p.gate.k, Object.assign({}, f)]); f.gate = true; }
       fenceDirty = encDirty = true; CC.sfx('build');
-      pushFenceUndo(added, p.cost, 'enclosure');
-      CC.fx.float('New enclosure!', (p.x0 + p.x1 + 1) / 2, (p.z0 + p.z1 + 1) / 2, 'good');
+      pushFenceUndo(added, p.cost, what);
+      CC.fx.float(`New ${what}!`, (p.x0 + p.x1 + 1) / 2, (p.z0 + p.z1 + 1) / 2, 'good');
     },
-    hover(hit, t, s) { if (s) return; if (!hit) { CC.tools.outline(null); return; } CC.tools.outline({ x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 }); CC.ui.hint('Drag a box to make an enclosure'); },
+    hover(hit, t, s) { if (s) return; if (!hit) { CC.tools.outline(null); return; } CC.tools.outline({ x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 }); const w = W.FENCES[t.type].exhibit ? W.penName(t.type).toLowerCase() : 'enclosure'; CC.ui.hint(`Drag a box to make ${/^[aeiou]/.test(w) ? 'an' : 'a'} ${w}`); },
     clear() { CC.tools.outline(null); CC.ui.hint(''); },
   };
 
@@ -597,7 +642,7 @@
       const def = W.DEFS[t.id]; if (!hit) { setGhost(def, null); CC.tools.outline(null); return ''; }
       const r = CC.tools.rot, p = W.placeProblem(def, hit.x, hit.z, r), f = W.footprintAt(def, hit.x, hit.z, r);
       setGhost(def, { x: hit.x, z: hit.z, r, bad: !!p }); CC.tools.outline(f, p ? 0xff6a5a : 0xfff27a);
-      CC.ui.hint(p || ''); return p;
+      CC.ui.hint(p || def.hint || ''); return p;
     },
     put(hit, t, s) {
       const def = W.DEFS[t.id], p = W.placeProblem(def, hit.x, hit.z, CC.tools.rot);
@@ -645,27 +690,31 @@
 
   /* ---------- build menu tabs ---------- */
   const lockedBy = id => id && !CC.research.has(id) ? 'Needs research' : '';
+  /* Build-menu tiles for a fence type (by index): the one-drag enclosure, and single sections. exhibits.js lists the special ones. */
+  W.penItem = i => { const f = W.FENCES[i]; return { tool: { kind: 'pen', type: i }, name: W.penName(i), desc: f.desc, icon: `<img src="${CC.thumb('pen:' + f.id, () => penThumb(f.id))}" alt="">`, sub: 'Drag a box', locked: lockedBy(f.research) }; };
+  W.fenceItem = i => { const f = W.FENCES[i]; return { tool: { kind: 'fence', type: i }, name: f.name, desc: f.desc, icon: `<img src="${CC.thumb('fence:' + f.id, () => fenceThumb(f.id))}" alt="">`, sub: CC.fmtMoney(f.cost), locked: lockedBy(f.research) }; };
+  const ordinary = () => W.FENCES.map((f, i) => i).filter(i => !W.FENCES[i].exhibit);   // tank glass and aviary netting live in the Special exhibits tab
   CC.ui.addBuildTab({ id: 'paths', name: 'Paths', order: 10, items: () => [
     { tool: { kind: 'path', type: 1 }, name: 'Dirt path', icon: `<img src="${W.pathSwatches[1]}" alt="">`, sub: CC.fmtMoney(8) },
     { tool: { kind: 'path', type: 2 }, name: 'Paved path', icon: `<img src="${W.pathSwatches[2]}" alt="">`, sub: CC.fmtMoney(16) },
   ] });
   CC.ui.addBuildTab({ id: 'fences', name: 'Fences', order: 20, items: () => [
-    ...W.FENCES.map((f, i) => ({ tool: { kind: 'pen', type: i }, name: f.name.replace(/ fence| wall/, '') + ' enclosure', icon: `<img src="${CC.thumb('pen:' + f.id, () => penThumb(f.id))}" alt="">`, sub: 'Drag a box', locked: lockedBy(f.research) })),
-    ...W.FENCES.map((f, i) => ({ tool: { kind: 'fence', type: i }, name: f.name, icon: `<img src="${CC.thumb('fence:' + f.id, () => fenceThumb(f.id))}" alt="">`, sub: CC.fmtMoney(f.cost), locked: lockedBy(f.research) })),
+    ...ordinary().map(i => W.penItem(i)),
+    ...ordinary().map(i => W.fenceItem(i)),
     { tool: { kind: 'gate' }, name: 'Gate', icon: `<img src="${CC.thumb('fence:gate', () => fenceThumb('gate'))}" alt="">`, sub: CC.fmtMoney(W.GATE_COST) },
   ] });
   /* Any tab of placeable objects: CC.ui.addBuildTab({ ..., items: W.objectItems(def => def.tab === 'scenery') }) */
   W.objectItems = filter => () => Object.values(W.DEFS).filter(filter).map(d => ({
-    tool: { kind: 'place', id: d.id }, name: d.name, sub: CC.fmtMoney(d.cost), locked: lockedBy(d.research),
+    tool: { kind: 'place', id: d.id }, name: d.name, desc: d.desc, sub: CC.fmtMoney(d.cost), locked: lockedBy(d.research),
     icon: `<img src="${CC.thumb('obj:' + d.id, () => d.model({ def: d, s: d.state || {}, r: 0, u: 0, thumb: true }))}" alt="">`,
   }));
   CC.ui.addBuildTab({ id: 'scenery', name: 'Plants', order: 30, items: W.objectItems(d => d.tab === 'scenery') });
   function penThumb(id) {
-    const g = new THREE.Group(), geo = fenceGeos ? fenceGeos[id] : fenceGeo(id);
-    for (let i = 0; i < 2; i++) for (const [x, z, r] of [[i - .5, -1, 0], [i - .5, 1, 0], [-1, i - .5, 1], [1, i - .5, 1]]) { const m = new THREE.Mesh(geo, CC.lowpoly.mat); m.position.set(x, 0, z); m.rotation.y = r * Math.PI / 2; g.add(m); }
+    const g = new THREE.Group();
+    for (let i = 0; i < 2; i++) for (const [x, z, r] of [[i - .5, -1, 0], [i - .5, 1, 0], [-1, i - .5, 1], [1, i - .5, 1]]) { const m = fencePiece(id); m.position.set(x, 0, z); m.rotation.y = r * Math.PI / 2; g.add(m); }
     return g;
   }
-  function fenceThumb(id) { const g = new THREE.Group(); for (let i = -1; i <= 1; i++) { const m = new THREE.Mesh(fenceGeos ? fenceGeos[id] : fenceGeo(id), CC.lowpoly.mat); m.position.x = i; g.add(m); } return g; }
+  function fenceThumb(id) { const g = new THREE.Group(); for (let i = -1; i <= 1; i++) { const m = fencePiece(id); m.position.x = i; g.add(m); } return g; }
 
   /* ---------- scenery: plants and rocks (foliage tags tell animals which biome they suit) ---------- */
   const geoCache = {};
@@ -703,7 +752,7 @@
     load(p) {
       const w = p.world; w.names = w.names || {};
       path.set(CC.b64.dec(w.path)); fences.clear(); objs.clear(); occ.fill(0); pathObj.fill(0);
-      for (const [d, x, z, t, hp, gate, broken] of w.fences) fences.set(ekey(d, x, z), { t, hp, gate: !!gate, broken: !!broken });
+      for (const [d, x, z, t, hp, gate, broken] of w.fences) if (W.FENCES[t]) fences.set(ekey(d, x, z), { t, hp, gate: !!gate, broken: !!broken });
       for (const s of w.objs) { const def = W.DEFS[s.t]; if (!def) continue; const o = { u: s.u, t: s.t, x: s.x, z: s.z, r: s.r || 0, s: s.s || {}, def }; objs.set(o.u, o); occupy(o, true); }
       for (const o of objs.values()) placeMesh(o);
       pathDirty = fenceDirty = encDirty = true; computeEnclosures();
