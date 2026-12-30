@@ -2,7 +2,7 @@
 GAMES.push({
   id: 'tankassault',
   name: 'Tank Assault',
-  tagline: 'Dig in on the ridge, lob shells at the enemy waves, and build your tanks up through the eras.',
+  tagline: 'Dig in on the ridge, lob shells at the enemy waves, and command real tanks from 1917 to today.',
   url: 'games/tankassault/index.html',
   colors: ['#6b7a3a', '#14160c'],            // card gradient: light, dark
   classes: {},
@@ -15,6 +15,6 @@ GAMES.push({
   summary(save) {
     if (!save || !save.v) return null;
     const m = save.missions || {}, stars = Object.keys(m).reduce((n, k) => n + (m[k].s || 0), 0);
-    return `★ ${stars} of 30 · ${(save.kills || 0).toLocaleString()} destroyed`;
+    return `★ ${stars} of 60 · ${(save.kills || 0).toLocaleString()} destroyed`;
   }
 });

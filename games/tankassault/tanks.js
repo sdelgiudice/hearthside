@@ -9,14 +9,28 @@ var TA = globalThis.TA || (globalThis.TA = {});
 (function () {
   const T = TA.T = {};
   function sh(hex, k) { const n = parseInt(hex.slice(1), 16), f = v => Math.max(0, Math.min(255, Math.round(v * k))); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
-  function pal(h, wreck) {
-    if (wreck) return { h: '#2b2723', d: '#191614', l: '#3d3731', t: '#111010', w: '#2a2622', a: '#2b2723', k: '#0c0b0a', lk: '#2a2622' };
-    return { h, d: sh(h, .58), l: sh(h, 1.4), t: '#24231d', w: '#605e53', a: '#e0b850', k: '#16150f', lk: '#57554b' };
+  /* Colours for a tank. o.paint (a hex colour) replaces the tank's own colour; o.camo and o.mark choose a pattern and a marking. */
+  function pal(h, o) {
+    o = o || {};
+    if (o.wreck) return { h: '#2b2723', d: '#191614', l: '#3d3731', t: '#111010', w: '#2a2622', a: '#2b2723', k: '#0c0b0a', lk: '#2a2622' };
+    h = o.paint || h;
+    return { h, d: sh(h, .58), l: sh(h, 1.4), t: '#24231d', w: '#605e53', a: o.markCol || '#e0b850', k: '#16150f', lk: '#57554b', camo: o.camo || '', mark: o.mark || 'chevron', num: o.num || 7, own: !!(o.paint || o.camo) };
   }
   function poly(pts) { const p = new Path2D(); pts.forEach((q, i) => i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1])); p.closePath(); return p; }
   function plate(g, c, p, y0, y1) {                       // a painted armor plate: lit from above, outlined
     const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c.l); gr.addColorStop(.42, c.h); gr.addColorStop(1, c.d);
-    g.fillStyle = gr; g.fill(p); g.strokeStyle = c.k; g.lineWidth = 1; g.lineJoin = 'round'; g.stroke(p);
+    g.fillStyle = gr; g.fill(p); if (c.camo) pattern(g, c, p);
+    g.strokeStyle = c.k; g.lineWidth = 1; g.lineJoin = 'round'; g.stroke(p);
+  }
+  /* Camouflage, painted inside one plate. */
+  function pattern(g, c, p) {
+    g.save(); g.clip(p); const dk = sh(c.h, .52), lt = sh(c.h, 1.45), hsh = i => ((i * 2654435761) >>> 0) % 1000 / 1000;
+    if (c.camo === 'blotch') { g.globalAlpha = .6; for (let i = 0; i < 12; i++) { g.fillStyle = i % 3 ? dk : lt; g.beginPath(); g.ellipse(-38 + hsh(i + 1) * 76, -3 - hsh(i + 40) * 34, 5 + hsh(i + 9) * 6, 3 + hsh(i + 70) * 3, hsh(i) * 3, 0, 7); g.fill(); } }
+    else if (c.camo === 'stripe') { g.globalAlpha = .5; g.fillStyle = dk; for (let x = -60; x < 50; x += 13) { g.beginPath(); g.moveTo(x, 2); g.lineTo(x + 5, 2); g.lineTo(x + 25, -40); g.lineTo(x + 20, -40); g.fill(); } }
+    else if (c.camo === 'splinter') { g.globalAlpha = .58; for (let i = 0; i < 9; i++) { const x = -40 + hsh(i + 3) * 76, y = -2 - hsh(i + 30) * 34; g.fillStyle = i % 2 ? dk : lt; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 12, y - 3 - hsh(i) * 6); g.lineTo(x + 7, y + 6); g.fill(); } }
+    else if (c.camo === 'pixel') { g.globalAlpha = .5; for (let i = 0; i < 150; i++) { const r = hsh(i * 7 + 1); if (r > .42) continue; g.fillStyle = r > .21 ? dk : lt; g.fillRect(-40 + (i % 25) * 3.2, -38 + Math.floor(i / 25) * 6.4 + (i % 2) * 3.2, 3.2, 3.2); } }
+    else if (c.camo === 'winter') { g.globalAlpha = .62; g.strokeStyle = '#eef0ea'; g.lineWidth = 3.2; g.lineCap = 'round'; for (let i = 0; i < 11; i++) { const x = -40 + hsh(i + 5) * 78, y = -3 - hsh(i + 50) * 33; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 6 + hsh(i) * 8, y - 1.5); g.stroke(); } }
+    g.restore();
   }
   function track(g, c, pts, o) {                          // the track loop, with links that crawl round when it moves
     const p = poly(pts); g.fillStyle = c.t; g.fill(p); g.strokeStyle = c.t; g.lineWidth = 3; g.lineJoin = 'round'; g.stroke(p);
@@ -46,7 +60,15 @@ var TA = globalThis.TA || (globalThis.TA = {});
     g.restore();
   }
   function rivets(g, c, x0, x1, y, step) { g.fillStyle = c.d; for (let x = x0; x <= x1; x += step) g.fillRect(x, y, 1.1, 1.1); }
-  function mark(g, c, x, y) { g.fillStyle = c.a; g.beginPath(); g.moveTo(x - 3.4, y + 2); g.lineTo(x, y - 2.4); g.lineTo(x + 3.4, y + 2); g.lineTo(x + 1.9, y + 2); g.lineTo(x, y - .1); g.lineTo(x - 1.9, y + 2); g.fill(); }
+  function mark(g, c, x, y) {                              // the tank's marking: never a flag or national symbol
+    g.fillStyle = c.a; const m = c.mark;
+    if (m === 'none') return;
+    if (m === 'bars') { g.fillRect(x - 3.6, y - 2.2, 7.2, 1.5); g.fillRect(x - 3.6, y + .5, 7.2, 1.5); }
+    else if (m === 'diamond') { g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 3, y); g.lineTo(x, y + 3); g.lineTo(x - 3, y); g.fill(); }
+    else if (m === 'bolt') { g.beginPath(); g.moveTo(x + 1.6, y - 3.2); g.lineTo(x - 2.4, y + .5); g.lineTo(x - .2, y + .5); g.lineTo(x - 1.6, y + 3.2); g.lineTo(x + 2.4, y - .5); g.lineTo(x + .2, y - .5); g.fill(); }
+    else if (m === 'number') { g.font = '900 6.4px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.fillText(String(c.num), x, y + 2.3); }
+    else { g.beginPath(); g.moveTo(x - 3.4, y + 2); g.lineTo(x, y - 2.4); g.lineTo(x + 3.4, y + 2); g.lineTo(x + 1.9, y + 2); g.lineTo(x, y - .1); g.lineTo(x - 1.9, y + 2); g.fill(); }
+  }
   function extras(g, c, o, e) {                           // what upgrades add: bolted plate, stowage, aerial, pennant
     if (o.wreck) return;
     if (o.a >= 2 && e.plate) { const [x, y, w, h] = e.plate; g.fillStyle = c.d; g.fillRect(x, y, w, h); g.strokeStyle = c.l; g.lineWidth = .6; g.strokeRect(x, y, w, h); g.fillStyle = c.l; for (let i = x + 2; i < x + w - 1; i += 4) g.fillRect(i, y + h / 2 - .5, 1, 1); }
@@ -64,12 +86,12 @@ var TA = globalThis.TA || (globalThis.TA = {});
   const M = {
     /* Renault FT, 1917: tiny two-man tank, big front idler wheel, tail skid, little round turret */
     ft(g, o) {
-      const c = pal('#7d8652', o.wreck); shadow(g, 25);
+      const c = pal('#7d8652', o); shadow(g, 25);
       g.strokeStyle = c.d; g.lineWidth = 2; g.beginPath(); g.moveTo(-15, -10); g.lineTo(-29, -4); g.lineTo(-17, -4); g.stroke();   // tail skid
       track(g, c, [[-21, -6], [-17, -11], [10, -17], [18, -16], [22, -9], [17, -1], [-16, 0]], o);
       wheel(g, c, 14, -9, 6.6, o); wheel(g, c, -15, -5.6, 4.4, o); for (let i = 0; i < 5; i++) wheel(g, c, -9 + i * 4.4, -2.4, 1.9, o);
       const hull = poly([[-17, -10], [-15, -20], [-4, -22], [6, -21], [12, -16], [9, -10]]);
-      plate(g, c, hull, -22, -10); if (!o.wreck) camo(g, hull, ['#8c6c40', '#4d5935', '#b09a5c'], 3);
+      plate(g, c, hull, -22, -10); if (!o.wreck && !c.own) camo(g, hull, ['#8c6c40', '#4d5935', '#b09a5c'], 3);
       g.strokeStyle = c.k; g.lineWidth = 1; g.stroke(hull); rivets(g, c, -13, 7, -12.4, 4);
       g.fillStyle = c.d; g.fillRect(4, -19, 5, 3);                                             // driver's visor
       gun(g, c, -2, -26, o, 13, 2.2, { sleeve: 4 });
@@ -80,7 +102,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* Gun Carrier Mark I, 1917: a howitzer carried between low track frames, crew cab at the back */
     gc(g, o) {
-      const c = pal('#7c744a', o.wreck); shadow(g, 32);
+      const c = pal('#7c744a', o); shadow(g, 32);
       track(g, c, [[-29, -5], [-27, -12], [22, -14], [30, -8], [26, 0], [-25, 0]], o);
       for (let i = 0; i < 9; i++) wheel(g, c, -21 + i * 5.2, -2.4, 1.9, o); wheel(g, c, 25, -7.6, 3.8, o); wheel(g, c, -24, -6.6, 3.6, o);
       const cab = poly([[-27, -12], [-27, -24], [-24, -26], [-8, -26], [-5, -22], [-4, -12.6]]); plate(g, c, cab, -26, -12);
@@ -96,12 +118,12 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* Saint-Chamond, 1917: a long box of a hull overhanging short tracks, 75 mm gun in the nose */
     stch(g, o) {
-      const c = pal('#73805a', o.wreck); shadow(g, 34);
+      const c = pal('#73805a', o); shadow(g, 34);
       track(g, c, [[-19, -10], [-19, -3], [-15, 0], [12, 0], [17, -4], [17, -10]], o);
       for (let i = 0; i < 7; i++) wheel(g, c, -14 + i * 4.4, -2.4, 1.9, o);
       gun(g, c, 22, -17, o, 23, 3, { sleeve: 7 });
       const hull = poly([[-31, -9], [-32, -21], [-28, -25], [14, -26], [26, -23], [35, -15], [30, -8]]);
-      plate(g, c, hull, -26, -8); if (!o.wreck) camo(g, hull, ['#93744a', '#3f4a30', '#c2a866'], 5);
+      plate(g, c, hull, -26, -8); if (!o.wreck && !c.own) camo(g, hull, ['#93744a', '#3f4a30', '#c2a866'], 5);
       g.strokeStyle = c.k; g.lineWidth = 1; g.stroke(hull); rivets(g, c, -29, 26, -11, 4.2); rivets(g, c, -28, 12, -23.6, 4.2);
       for (const x of [-22, 6]) { const cu = poly([[x, -25.6], [x + 1, -29.6], [x + 7, -29.6], [x + 8, -25.6]]); plate(g, c, cu, -30, -25); }
       g.fillStyle = c.k; g.fillRect(-10, -19, 6, 2.2); g.fillRect(4, -19, 6, 2.2);             // side gun ports
@@ -110,7 +132,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* Mark IV, 1917: the lozenge. Tracks run right round the hull, guns sit in side sponsons */
     mk4(g, o) {
-      const c = pal('#766a40', o.wreck); shadow(g, 34);
+      const c = pal('#766a40', o); shadow(g, 34);
       track(g, c, [[-31, -8], [-25, -23], [20, -27], [28, -22], [32, -12], [25, 0], [-22, 0]], o);
       const side = poly([[-24, -7], [-20, -20], [18, -23], [25, -12], [20, -4], [-18, -4]]); plate(g, c, side, -23, -4);
       rivets(g, c, -18, 18, -19.4, 3.6); rivets(g, c, -17, 18, -6.6, 3.6);
@@ -130,7 +152,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* M4 Sherman, 1942: tall, rounded cast hull and turret */
     sherman(g, o) {
-      const c = pal('#5f6b3a', o.wreck); shadow(g, 32); M._m4(g, c, o);
+      const c = pal('#5f6b3a', o); shadow(g, 32); M._m4(g, c, o);
       const hull = new Path2D(); hull.moveTo(-26, -11); hull.lineTo(-26, -19); hull.quadraticCurveTo(-25, -22.6, -21, -22.6); hull.lineTo(7, -22.6); hull.quadraticCurveTo(13, -22, 25, -14); hull.quadraticCurveTo(28, -12, 26, -10.6); hull.closePath();
       plate(g, c, hull, -23, -10); g.strokeStyle = c.d; g.lineWidth = .7; g.beginPath(); g.moveTo(-24, -15.4); g.lineTo(18, -15.4); g.stroke();
       g.fillStyle = c.d; g.fillRect(-24, -25, 9, 2.6);                                         // rear stowage
@@ -143,7 +165,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* M7 Priest, 1942: an open-topped box on Sherman tracks, howitzer in front, round "pulpit" beside it */
     priest(g, o) {
-      const c = pal('#5f6b3a', o.wreck); shadow(g, 32); M._m4(g, c, o);
+      const c = pal('#5f6b3a', o); shadow(g, 32); M._m4(g, c, o);
       gun(g, c, 8, -22, o, 19, 4.8, { fixed: o.shots <= 1, brake: 1, sleeve: 7 });
       const box = poly([[-26, -11], [-27, -24], [6, -25], [13, -21], [25, -14], [26, -10.6]]); plate(g, c, box, -25, -10);
       g.strokeStyle = c.d; g.lineWidth = .7; g.beginPath(); g.moveTo(-25, -17); g.lineTo(18, -17); g.stroke(); rivets(g, c, -24, 4, -22.6, 4);
@@ -156,7 +178,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* SU-85, 1943: a long gun in a low sloped casemate on the T-34's big road wheels */
     su85(g, o) {
-      const c = pal('#4f6238', o.wreck); shadow(g, 34);
+      const c = pal('#4f6238', o); shadow(g, 34);
       track(g, c, [[-29, -6], [-26, -11.6], [25, -11.6], [31, -6], [27, 0], [-26, 0]], o);
       for (let i = 0; i < 5; i++) wheel(g, c, -20 + i * 10, -5, 4.7, o);
       g.fillStyle = c.d; for (const x of [-22, -15]) { g.beginPath(); g.ellipse(x, -17, 3.2, 2.2, 0, 0, 7); g.fill(); }   // spare fuel drums
@@ -170,7 +192,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     },
     /* Churchill, 1941: long and low, tracks the full height of the hull, a small square turret */
     churchill(g, o) {
-      const c = pal('#566246', o.wreck); shadow(g, 36);
+      const c = pal('#566246', o); shadow(g, 36);
       track(g, c, [[-33, -8], [-29, -18.6], [27, -18.6], [34, -10], [29, 0], [-28, 0]], o);
       for (let i = 0; i < 11; i++) wheel(g, c, -25 + i * 5, -2.5, 2.1, o);
       const side = poly([[-26, -15.6], [26, -15.6], [29, -9], [26, -6], [-25, -6], [-28, -9]]); plate(g, c, side, -16, -6);
@@ -184,7 +206,9 @@ var TA = globalThis.TA || (globalThis.TA = {});
       wear(g, o, [[18, -12, 6], [-2, -27, 5], [-20, -12, 5]]);
     }
   };
-  /* Draw the real tank for a garage slot and era. */
-  T.draw = function (g, type, era, o) { const k = TA.D.model(type, era).key; M[k](g, o); };
-  T.has = type => !!TA.D.TANKS[type];
+  /* Other files add more tanks: TA.T.M.<key> = function (g, o) {...}, built from the helpers in TA.T.h. */
+  T.M = M;
+  T.h = { sh, pal, poly, plate, track, wheel, gun, camo, rivets, mark, extras, wear, shadow };
+  T.draw = function (g, key, o) { (M[key] || M.ft)(g, o); };
+  T.has = key => !!M[key];
 })();

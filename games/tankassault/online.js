@@ -17,9 +17,12 @@
   function merge(a, b) {
     if (!a || !a.v) return b && b.v ? b : null;
     if (!b || !b.v) return a;
-    const r = (b.battleAt || 0) > (a.battleAt || 0) ? b : a;      // the battle in progress and settings: whichever device touched them last
-    const out = { v: 1, earned: Math.max(a.earned || 0, b.earned || 0), kills: Math.max(a.kills || 0, b.kills || 0), tut: Math.max(a.tut || 0, b.tut || 0), tanks: {}, missions: {}, weekly: {}, set: r.set || {}, battle: r.battle || null, battleAt: r.battleAt || 0 };
-    const worth = t => t ? (t.era || 1) * 3 + (t.a || 0) + (t.b || 0) : -1;
+    const r = (b.battleAt || 0) > (a.battleAt || 0) ? b : a, o = r === a ? b : a;   // r = whichever device was used last: its battle, squad, looks and settings win
+    const out = { v: Math.max(a.v, b.v), earned: Math.max(a.earned || 0, b.earned || 0), kills: Math.max(a.kills || 0, b.kills || 0), tut: Math.max(a.tut || 0, b.tut || 0), tanks: {}, missions: {}, weekly: {},
+      vet: (() => { const v = {}; for (const k of new Set([...Object.keys(a.vet || {}), ...Object.keys(b.vet || {})])) v[k] = Math.max((a.vet || {})[k] || 0, (b.vet || {})[k] || 0); return v; })(),
+      bought: Object.assign({}, a.bought, b.bought), gift: Object.assign({}, a.gift, b.gift), looks: Object.assign({}, o.looks, r.looks), squad: r.squad || o.squad || [], calls: r.calls || o.calls || [],
+      set: r.set || {}, battle: r.battle || null, battleAt: r.battleAt || 0 };
+    const worth = t => t ? (t.era || 1) * 3 + (t.a || 0) + (t.b || 0) + (t.c || 0) : -1;
     for (const k of new Set([...Object.keys(a.tanks || {}), ...Object.keys(b.tanks || {})])) { const x = (a.tanks || {})[k], y = (b.tanks || {})[k]; out.tanks[k] = worth(y) > worth(x) ? y : x; }
     for (const k of new Set([...Object.keys(a.missions || {}), ...Object.keys(b.missions || {})])) { const x = (a.missions || {})[k] || {}, y = (b.missions || {})[k] || {}; out.missions[k] = { s: Math.max(x.s || 0, y.s || 0), d: Math.max(x.d || 0, y.d || 0), b: Math.max(x.b || 0, y.b || 0) }; }
     for (const k of new Set([...Object.keys(a.weekly || {}), ...Object.keys(b.weekly || {})])) out.weekly[k] = Math.max((a.weekly || {})[k] || 0, (b.weekly || {})[k] || 0);

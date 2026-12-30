@@ -35,7 +35,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     fl.connect(g); g.connect(musG);
   }
   A.sfx = function (n, k) {
-    if (!ac || !A.on.sfx || ac.state !== 'running') return; const t = ac.currentTime; k = k || 1;
+    if (!ac || !A.on.sfx || ac.state !== 'running') return; const t = ac.currentTime; k = k || 1; const out = n === 'streak' || n === 'win' || n === 'lose' || n === 'wave' ? null : null;
     if (n === 'shot') { noise(t, .28, 2400, 200, .7 * k); tone(t, .22, 150, 40, .8 * k); }
     else if (n === 'boom') { noise(t, .5 + k * .4, 900, 60, .9); tone(t, .4 + k * .3, 90, 28, .9); noise(t + .05, .9, 300, 80, .3); }
     else if (n === 'hit') { tone(t, .09, 820, 600, .25, 'square'); tone(t, .12, 1240, 900, .18, 'square'); noise(t, .08, 5000, 1500, .3, null, 'highpass'); }
@@ -50,6 +50,10 @@ var TA = globalThis.TA || (globalThis.TA = {});
     else if (n === 'win') [[0, 196], [.18, 261.6], [.36, 329.6], [.54, 392], [.9, 523.2]].forEach(([d, f], i) => { brass(t + d, i === 4 ? 1.1 : .22, f, .34); if (i === 4) { brass(t + d, 1.1, 392, .2); brass(t + d, 1.1, 329.6, .2); } });
     else if (n === 'lose') [[0, 220], [.4, 196], [.8, 174.6], [1.2, 146.8]].forEach(([d, f], i) => brass(t + d, i === 3 ? 1.4 : .45, f, .3));
     else if (n === 'bomb') tone(t, .5, 900, 300, .12, 'sine');
+    else if (n === 'clang') { tone(t, .22, 1480, 1320, .2, 'square'); tone(t, .3, 2210, 1980, .12, 'square'); tone(t, .18, 180, 70, .5); noise(t, .07, 6000, 2400, .3, null, 'highpass'); }
+    else if (n === 'streak') { const f = 196 * Math.pow(2, Math.min(8, k) * 2 / 12); brass(t, .34, f, .3); brass(t, .34, f * 1.5, .2); noise(t, .08, 5000, 2400, .16, null, 'highpass'); }
+    else if (n === 'star') { tone(t, .5, 880 * k, 880 * k, .2, 'triangle'); tone(t, .6, 1320 * k, 1320 * k, .12, 'triangle'); tone(t, .2, 110, 50, .45); }
+    else if (n === 'count') tone(t, .03, 1200, 1000, .06, 'triangle');
   };
 
   /* ---------- music ---------- */
