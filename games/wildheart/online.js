@@ -2,6 +2,7 @@
 /* ============ Wildheart ↔ hub bridge: cloud saves, leaderboards, activity, presence ============
    Loaded before the game scripts. The game calls ONLINE.boot/save/event/exit (see hubEvent in core.js). */
 (function(){
+if(typeof window.Hub==='undefined')return; // standalone: no hub
 const GAME='wildheart',HUB_URL='../../index.html';
 const uid=localStorage.getItem('hub-uid');
 if(!uid&&Hub.mode!=='down'){location.replace(HUB_URL);return}

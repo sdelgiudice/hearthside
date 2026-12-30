@@ -3,7 +3,10 @@
    Shared by the hub and every game page. Exposes window.Hub. */
 (function(){
 const CFG=window.HUB_CONFIG||{};
-const WANT=!!(CFG.supabaseUrl&&CFG.supabaseKey),LIVE=WANT&&!!window.supabase;
+// Local test mode: open any hub page with ?test=1 (turn off with ?test=0). Uses fake accounts stored on this device, never the real server.
+const TQ=/[?&]test=([01])/.exec(location.search);if(TQ){try{TQ[1]==='1'?localStorage.setItem('hub-force-test','1'):localStorage.removeItem('hub-force-test')}catch(e){}}
+const FORCE_TEST=(()=>{try{return localStorage.getItem('hub-force-test')==='1'}catch(e){return false}})();
+const WANT=!FORCE_TEST&&!!(CFG.supabaseUrl&&CFG.supabaseKey),LIVE=WANT&&!!window.supabase;
 const EMAIL=u=>`${u.toLowerCase()}@players.example.com`;
 const ONLINE_MS=150000;
 const err=m=>{const e=new Error(m);e.user=true;throw e};
