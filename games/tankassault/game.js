@@ -10,7 +10,7 @@
   let W = 0, H = 0, DPR = 1, safeTop = 0, barSeen = 0;
   let save = fresh(), B = null, demo = null, screen = 'menu', paused = false, endAt = 0, acc = 0, lastBusy = false;
   const ui = { sel: 0, aim: null, drag: null, deploy: null, top: 50, shell: 'std', special: false, pick: null, pickX: null, userCam: false };
-  let brief = { mid: 'm1', diff: 1 }, garSel = 'ft', garEra = 1, tut = { ang: 0, pow: 0 }, shot = null, autoAt = 0, autoHold = false, slow = 0, freeze = 0, streak = 0, boost = false, skipAt = 0;
+  let brief = { mid: 'm1', diff: 0 }, garSel = 'ft', garEra = 1, tut = { ang: 0, pow: 0 }, shot = null, autoAt = 0, autoHold = false, slow = 0, freeze = 0, streak = 0, boost = false, skipAt = 0;
 
   /* ---------- save ---------- */
   function fresh() { return { v: 2, earned: 0, tanks: {}, looks: {}, bought: {}, gift: {}, squad: [], calls: [], missions: {}, kills: 0, weekly: {}, set: { sfx: true, music: true, fast: false }, battle: null, battleAt: 0, tut: 0, vet: {} }; }
@@ -157,7 +157,7 @@
     for (const t of foeList(M)) { const d = el('div', 'foe'), c = document.createElement('canvas'); d.append(c, el('span', null, D.ENEMIES[t].name)); F.append(d); requestAnimationFrame(() => R.icon(c, t, 1)); }
     $('brDiffWrap').hidden = !!M.weekly;
     const sg = $('brDiff'); sg.innerHTML = '';
-    D.DIFFS.forEach((n, i) => { const b = el('button', i === brief.diff ? 'on' : '', n); b.onclick = () => { tick(); brief.diff = i; buildBrief(); }; sg.append(b); });
+    D.DIFFS.forEach((n, i) => { const b = el('button', i === brief.diff ? 'on' : '', n); b.onclick = () => { tick(); brief.diff = i; save.set.diff = i; persist(); buildBrief(); }; sg.append(b); });
     /* squad: up to five tanks to bring */
     const sq = M.weekly ? D.LOAN_SQUAD : squad(), SQ = $('brSquad'); SQ.innerHTML = '';
     $('brSquadTitle').textContent = M.weekly ? 'Loaner tanks (the same for everyone)' : `Your squad (${sq.length} of ${D.SQUAD})`;
@@ -242,12 +242,26 @@
     const M = D.mission(mid), L = loadFor(M.weekly ? D.LOAN_SQUAD : squad(), M);
     B = S.create({ mid, diff: M.weekly ? 1 : diff, seed: M.weekly ? M.week * 101 + 7 : (Math.random() * 2147483647) | 0, load: L.load, calls: M.weekly ? ['barrage', 'smoke'] : callsFor(M) });
     B.looks = L.looks;
-    const order = [2, 1, 3, 0, 4]; let n = 0;                 // dig in as much of the squad as the opening cash covers
-    for (const t of Object.keys(L.load)) { if (n >= order.length || B.cash < B.load[t].cost) continue; if (S.deploy(B, t, order[n])) n++; }
+    digIn(5);                                                 // dig in as many tanks as the opening cash covers
     B.ev = []; enterBattle(true);
     const idx = M.idx, fresh1 = !M.weekly && !(save.missions[M.id] || {}).s, news = [];
     if (fresh1) { for (const k of D.SHELL_ORDER) if (D.SHELLS[k].unlock === idx && idx) news.push(D.SHELLS[k].name + ' shells (tap Shell)'); if (idx === D.ABIL_FROM) news.push('special attacks (the blue button)'); for (const k of D.CALL_ORDER) if (D.CALLS[k].unlock === idx) news.push(D.CALLS[k].name + ' (in Support)'); for (const k of D.TRAP_ORDER) if (D.TRAPS[k].unlock === idx) news.push(D.TRAPS[k].name + ' (in Support)'); }
     if (news.length) setTimeout(() => { if (B && !B.done) toast('New this battle: ' + news.join(', ') + '.', 6000); }, 2200);
+  }
+  /* Put tanks in free dugouts while the cash lasts, taking the squad in turn so the mix stays even. Returns the names placed. */
+  function digIn(max) {
+    const order = [2, 1, 3, 0, 4], types = Object.keys(B.load), placed = []; let guard = 0;
+    while (S.mine(B).length < max && guard++ < 10) {
+      const slot = order.find(i => !B.slots[i].u); if (slot == null) break;
+      const count = t => S.mine(B).filter(u => u.type === t).length, t = types.filter(t => B.cash >= B.load[t].cost).sort((a, b) => count(a) - count(b))[0]; if (!t) break;
+      if (!S.deploy(B, t, slot)) break; placed.push(tname(t));
+    }
+    return placed;
+  }
+  /* On Easy, reinforcements arrive by themselves when there is cash and a free dugout. */
+  function reinforce() {
+    if (!B || B.phase !== 'player' || B.diff !== 0 || D.mission(B.mid).weekly) return;
+    const got = digIn(4); if (got.length) { A.sfx('deploy'); toast('Reinforcements: ' + got.join(' and ') + (got.length > 1 ? ' have' : ' has') + ' dug in.'); refresh(); }
   }
   function enterBattle(isNew) {
     demo = null; paused = false; endAt = 0; acc = 0; lastBusy = false; B.ev = [];
@@ -258,7 +272,7 @@
     if (window.ONLINE) ONLINE.setStatus('Tank Assault · ' + (M.weekly ? 'weekly battle' : M.name));
     if (B.phase === 'won' || B.phase === 'lost') { finishBattle(); return; }
     pickNext(); refresh();
-    if (isNew) { banner(M.name, `Wave 1 of ${M.waves.length}`); A.sfx('wave'); writeSave(); }
+    if (isNew) { banner(M.name, `Hold for ${M.waves.length} waves`); A.sfx('wave'); writeSave(); }
     else banner('Welcome back', `Wave ${B.wave + 1} of ${M.waves.length}`);
   }
   function finishBattle() {
@@ -399,6 +413,7 @@
       else s = 'Every tank has fired, so the enemy moves next. To look around, slide the battlefield with one finger.';
     } else if (ui.deploy) s = `Tap a glowing dugout to place your ${tname(ui.deploy)}.`;
     else if (my && !mine.length && B.cash >= cheapest() && !sup) { s = 'Tap Support to bring up a tank.'; tgt = '#bSupply'; }
+    else if (my && !sup && B.diff > 0 && mine.length < 3 && B.cash >= cheapest() && B.slots.some(x => !x.u)) { s = 'You can afford another tank. Tap Support to bring it up.'; tgt = '#bSupply'; }
     for (const e of document.querySelectorAll('.pulse')) e.classList.remove('pulse');
     if (tgt) { const e = document.querySelector(tgt); if (e) e.classList.add('pulse'); }
     h.textContent = s; h.hidden = !s; h.classList.toggle('guide', guided() || !!ui.pick);
@@ -577,7 +592,7 @@
     const t = e.t;
     if (t === 'fire') A.sfx('shot', e.small ? .45 : e.big ? 1.2 : .9); else if (t === 'boom') A.sfx('boom', Math.min(1.4, e.r / 40)); else if (t === 'hit') A.sfx('hit');
     else if (t === 'bomb' || t === 'incoming') A.sfx('bomb'); else if (t === 'leak') { A.sfx('leak'); refresh(); }
-    else if (t === 'wave') { const M = D.mission(B.mid), last = e.n === M.waves.length; banner(last && M.boss ? D.ENEMIES[M.boss].name : 'Wave ' + e.n, last ? (M.boss ? 'Final wave' : 'Final wave · +$' + e.bonus) : '+$' + e.bonus + ' supply bonus'); A.sfx('wave'); }
+    else if (t === 'wave') { const M = D.mission(B.mid), last = e.n === M.waves.length; banner(last && M.boss ? D.ENEMIES[M.boss].name : `Wave ${e.n} of ${M.waves.length}`, last ? (M.boss ? 'Final wave' : 'Final wave · +$' + e.bonus) : '+$' + e.bonus + ' supply bonus'); A.sfx('wave'); }
     else if (t === 'die' && e.side === 0) { toast('We lost a tank.'); flash(); }
     else if (t === 'round' || t === 'enemyturn') { autoHold = false; streak = 0; boost = false; }
     if (t === 'leak') flash();
@@ -607,7 +622,7 @@
       }
       shot = null;
     }
-    if (lastBusy && !now && B.phase === 'player') { ui.userCam = false; pickNext(); writeSave(); maybeAuto(); refresh(); frameView(true); }
+    if (lastBusy && !now && B.phase === 'player') { ui.userCam = false; reinforce(); pickNext(); writeSave(); maybeAuto(); refresh(); frameView(true); }
     if (autoAt && B.phase === 'player' && performance.now() > autoAt) endTurn();
     if (!lastBusy && now) refresh();
     lastBusy = now;
@@ -641,7 +656,7 @@
     let s = null;
     if (window.ONLINE) s = await ONLINE.boot();
     else { try { s = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {} }
-    save = normalize(s); buildSet();
+    save = normalize(s); buildSet(); brief.diff = save.set.diff != null ? save.set.diff : 0;       // new players start on Easy
     for (const id of ['bFb1', 'bFb2']) $(id).hidden = !canFb();
     show('menu'); requestAnimationFrame(frame);
   })();

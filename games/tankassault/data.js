@@ -13,10 +13,10 @@ var TA = globalThis.TA || (globalThis.TA = {});
   D.SPAWN_X = 1384;
   D.GROUND = 520;         // nominal ground level (y grows downward)
   D.DIFFS = ['Easy', 'Normal', 'Hard'];
-  D.DIFF = [                // prev = how much of the shot's path the aiming line shows
-    { hp: .85, dmg: .75, err: 1.35, cash: 1.2, prev: 1, wind: 14, parts: 1 },
-    { hp: 1.12, dmg: 1.12, err: .95, cash: 1, prev: .5, wind: 28, parts: 1.5 },
-    { hp: 1.3, dmg: 1.28, err: .82, cash: .92, prev: .2, wind: 42, parts: 2.2 }
+  D.DIFF = [                // prev = how much of the shot's path the aiming line shows. rush = rounds after a wave has all arrived before the next comes anyway (0 = never: it waits until the field is clear)
+    { hp: .62, dmg: .7, err: 1.35, cash: 1.3, prev: 1, wind: 14, parts: 1, rush: 0 },
+    { hp: .85, dmg: .95, err: 1, cash: 1.1, prev: .5, wind: 28, parts: 1.5, rush: 3 },
+    { hp: 1.3, dmg: 1.28, err: .82, cash: .92, prev: .2, wind: 42, parts: 2.2, rush: 1 }
   ];
   D.TIER_COST = [40, 90, 160, 260];
   D.SQUAD = 5;
@@ -199,7 +199,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     { id: 'm1', era: 1, name: 'First Light', sky: 'dawn', seed: 11, cash: 150, wind: 0,
       blurb: 'Scouts are probing the meadow at Mill Creek. Dig in and turn them back.',
       hills: [[300, 180, 46], [760, 220, -18], [1150, 200, 28]], slots: [130, 225, 320, 415, 510],
-      waves: [[['rattler', 2, 0, 1]], [['rattler', 3, 0, 1]], [['trundler', 1, 0, 0], ['rattler', 2, 1, 0]], [['trundler', 2, 0, 1], ['rattler', 3, 1, 0]], [['trundler', 3, 0, 1], ['rattler', 4, 0, 1]]] },
+      waves: [[['rattler', 2, 0, 1]], [['rattler', 3, 0, 1]], [['trundler', 1, 0, 0], ['rattler', 2, 1, 0]], [['trundler', 2, 0, 1], ['rattler', 2, 1, 0]]] },
     { id: 'm2', era: 1, name: 'Orchard Ridge', sky: 'noon', seed: 23, cash: 160, wind: 1,
       blurb: 'Hold the ridge above the orchard. Watch for Rams: they carry no gun, they just charge the line.',
       hills: [[250, 150, 80], [520, 110, 30], [900, 260, -26], [1250, 160, 40]], slots: [120, 210, 290, 400, 520],

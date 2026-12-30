@@ -53,9 +53,9 @@ var TA = globalThis.TA || (globalThis.TA = {});
   function spawnWave(B) {            // bring on everything due this wave-round
     const M = D.mission(B.mid), W = M.waves[B.wave]; if (!W) return;
     if (!B.sp.length) B.sp = W.map(() => 0);
-    let n = 0;
+    let n = 0; const lead = S.enemies(B).length ? 0 : 1;      // onto an empty field they arrive at speed, so there is no round of waiting
     W.forEach((g, gi) => {
-      while (B.sp[gi] < g[1] && g[2] + B.sp[gi] * g[3] <= B.wr) { addEnemy(B, g[0], D.SPAWN_X + n * 34 + rnd(B) * 10); B.sp[gi]++; n++; if (g[3] > 0) break; }
+      while (B.sp[gi] < g[1] && g[2] + B.sp[gi] * g[3] <= B.wr) { addEnemy(B, g[0], D.SPAWN_X + n * 34 + rnd(B) * 10 - lead * Math.min(220, D.ENEMIES[g[0]].spd * 1.1)); B.sp[gi]++; n++; if (g[3] > 0) break; }
     });
     return n;
   }
@@ -365,8 +365,9 @@ var TA = globalThis.TA || (globalThis.TA = {});
       if (idle) {
         B.wr++; spawnWave(B);
         let guard = 0; while (!S.enemies(B).length && pending(B) && guard++ < 12) { B.wr++; spawnWave(B); }
-        const M = D.mission(B.mid), W = M.waves[B.wave];          // waves don't wait forever: the next one rolls in on a timer
-        if (!pending(B) && S.enemies(B).length && B.wave < M.waves.length - 1 && B.wr >= Math.max(...W.map(g => g[2] + (g[1] - 1) * g[3])) + 1) nextWave(B);
+        const M = D.mission(B.mid), W = M.waves[B.wave];          // on Normal and Hard the next wave rolls in on a timer; on Easy it waits until the field is clear
+        const rush = D.DIFF[B.diff].rush;
+        if (rush && !pending(B) && S.enemies(B).length && B.wave < M.waves.length - 1 && B.wr >= Math.max(...W.map(g => g[2] + (g[1] - 1) * g[3])) + rush) nextWave(B);
         B.round++; B.ep = null; B.phase = 'player'; newWind(B); B.screen = 0;
         for (const z of B.zones) z.t--; B.zones = B.zones.filter(z => z.t > 0);
         for (const u of S.mine(B)) { u.fired = 0; if (u.cd > 0) u.cd--; delete u.brace; }
