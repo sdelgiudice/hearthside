@@ -5,6 +5,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:#5a3014;-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;color:var(--ink);font:500 16px/1.45 var(--round);background:#a86a35 var(--pine) 50% 0;overflow-x:hidden}
+/* Signed in, only #view scrolls. The page never does, so the bottom bar can't drift on iPhones. */
+.shelled,.shelled body{height:100%;min-height:0;overflow:hidden;overscroll-behavior:none}#view{position:fixed;inset:0;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;outline:none;background:#a86a35 var(--pine) 50% 0 local}
 h1,h2{font-family:var(--shrik);font-weight:400;line-height:1.1;margin:0}
 h1{font-size:36px;color:#fff1cf;text-shadow:0 3px 0 rgba(60,20,0,.55)}h2{font-size:21px;margin:26px 0 10px;color:#fff1cf;text-shadow:0 2px 0 rgba(60,20,0,.55)}
 .card h2,.paper h2{color:var(--red);text-shadow:none;margin:0}
@@ -136,10 +138,10 @@ form.row{flex-wrap:nowrap}.paper form.row{padding:0}
 .fallr,.falls{position:absolute;inset:-160px 0 0 0}.fallr{animation:rain .95s linear infinite}.fallr.b{animation-duration:1.4s;opacity:.55}.falls{animation:rain 11s linear infinite}.falls.b{animation-duration:17s}@keyframes rain{to{transform:translate(-14px,160px)}}
 #floor{position:absolute;left:0;right:0;bottom:0;height:190px;background:#23686a var(--carpet);box-shadow:0 -14px 0 #8a4f2a,0 -16px 0 #d59a62}
 #bean{position:relative;width:200px;height:206px;margin:34px 0 0 -20px}#bean svg{height:145px}#boom{position:absolute;right:14px;bottom:128px;width:124px;height:78px}
-[data-time=night] body{background-color:#6a4430;background-blend-mode:multiply}[data-time=evening] body{background-color:#c08a6a;background-blend-mode:multiply}
+[data-time=night] body,[data-time=night] #view{background-color:#6a4430;background-blend-mode:multiply}[data-time=evening] body,[data-time=evening] #view{background-color:#c08a6a;background-blend-mode:multiply}
 
 /* ---- laptop: the whole room at once ---- */
-.wide.inroom body{overflow:hidden}.wide #room{position:fixed;inset:0;overflow:hidden}
+.wide.inroom #view{overflow:hidden}.wide #room{position:fixed;inset:0;overflow:hidden}
 .wide #stage{position:absolute;left:0;top:0;width:1280px;height:800px;padding:0;margin:0;transform-origin:0 0}
 .wide #stage>*{position:absolute;margin:0}
 .wide #floor{left:-2000px;right:-2000px;top:590px;bottom:auto;height:1800px}
@@ -196,7 +198,7 @@ select{font:500 17px/1.35 var(--round);color:var(--ink);background:#fffdf5;borde
 #cut,#fl,#eggs{position:absolute;inset:0;pointer-events:none}#stage #cut{z-index:0}.wide #stage #cut,.wide #stage #fl,.wide #stage #eggs{inset:0}
 #stage .snip{position:absolute;transform:rotate(var(--r));filter:drop-shadow(0 2px 2px rgba(20,6,0,.4))}
 .wglass.over{background:none}.boomf{animation:boomf 4.6s ease-out infinite;transform-box:fill-box;transform-origin:center}@keyframes boomf{0%{transform:scale(.05);opacity:0}8%{opacity:1}30%{transform:scale(1)}58%{transform:scale(1.05);opacity:1}80%,to{transform:scale(1.12) translateY(4px);opacity:0}}
-.ghost{animation:ghost 26s ease-in-out -8s infinite}@keyframes ghost{0%{transform:translate(-190px,4px)}30%{transform:translate(-50px,-10px)}62%{transform:translate(56px,4px)}85%,to{transform:translate(260px,-8px)}}
+.ghost:not(button){animation:ghost 26s ease-in-out -8s infinite}@keyframes ghost{0%{transform:translate(-190px,4px)}30%{transform:translate(-50px,-10px)}62%{transform:translate(56px,4px)}85%,to{transform:translate(260px,-8px)}}
 .fbulbs{position:absolute;inset:0;pointer-events:none}.fbulbs i{position:absolute;width:9px;height:9px;margin:-4px;border-radius:50%;background:var(--c);box-shadow:0 0 7px var(--c),0 0 0 1.5px rgba(40,20,5,.35)}
 .plank{position:relative}#stage .edge{position:absolute;left:0;top:7px;width:100%;pointer-events:none;filter:drop-shadow(0 3px 2px rgba(20,6,0,.4))}
 .conf{position:absolute!important;inset:0}

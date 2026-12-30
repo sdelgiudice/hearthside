@@ -21,7 +21,7 @@ function fail(e){console.error(e);toast(`<span class="bad">${esc(e&&e.user?e.mes
 
 /* ---------------- auth ---------------- */
 let authMode='in';
-function renderAuth(msg){
+function renderAuth(msg){document.documentElement.classList.remove('shelled');
   const test=Hub.mode==='test';
   $('#app').innerHTML=`<div id="auth"><div class="logo"><h1 class="lamp" aria-label="${esc(Hub.name)}">${ART.lamp()}</h1></div>
   ${Hub.mode==='down'?`<div class="banner bad">Can't reach the game server right now. Check your connection and reload.</div>`:''}
@@ -38,7 +38,7 @@ function renderAuth(msg){
   $('#af').addEventListener('submit',async e=>{e.preventDefault();const btn=e.submitter||$('#af button[type=submit]');btn.disabled=true;$('#aerr').textContent='';
     try{const u=$('#u').value,pw=$('#pw').value;if(authMode==='up'){await Hub.signUp(u,pw,$('#code').value,$('#dn').value.trim()||u);await Hub.postActivity({game:'hub',kind:'join',text:`joined ${Hub.name}. Say hello!`}).catch(()=>{})}else await Hub.signIn(u,pw);start()}
     catch(err){$('#aerr').textContent=err.user?err.message:'Could not reach the server.';btn.disabled=false;console.error(err)}})}
-function renderPending(){$('#app').innerHTML=`<div id="auth"><div class="logo"><div class="lamp">${ART.lamp()}</div></div><h1>Almost there</h1><div class="card"><p>Your account exists but hasn't used an invite yet.</p>
+function renderPending(){document.documentElement.classList.remove('shelled');$('#app').innerHTML=`<div id="auth"><div class="logo"><div class="lamp">${ART.lamp()}</div></div><h1>Almost there</h1><div class="card"><p>Your account exists but hasn't used an invite yet.</p>
   <form id="pf"><label for="u">Username</label><input id="u" autocapitalize="none" maxlength="16" required><label for="code">Invite code</label><input id="code" required><div class="err" id="aerr"></div><button class="primary" style="width:100%">Finish</button></form>
   <p class="small"><a href="#" id="so">Sign out</a></p></div></div>`;
   $('#so').onclick=async e=>{e.preventDefault();await Hub.signOut();renderAuth()};
@@ -47,12 +47,15 @@ function renderPending(){$('#app').innerHTML=`<div id="auth"><div class="logo"><
 /* ---------------- shell ---------------- */
 function shell(){
   document.documentElement.classList.toggle('inroom',tab==='home');
-  $('#app').innerHTML=`${tab==='home'?`<div id="room"><div id="stage">${ROOM}</div></div>`:'<main id="main"></main>'}
+  /* only #view scrolls, never the page: iPhones let a pinned bar drift when the page itself scrolls */
+  document.documentElement.classList.add('shelled');scrollTo(0,0);
+  const was=$('#view'),y=was&&was.dataset.t===tab?was.scrollTop:0;if(y)queueMicrotask(()=>$('#view').scrollTop=y);
+  $('#app').innerHTML=`<div id="view" data-t="${tab}" tabindex="-1">${tab==='home'?`<div id="room"><div id="stage">${ROOM}</div></div>`:'<main id="main"></main>'}</div>
    <nav id="remote" aria-label="Remote control">${TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"${tab===k?' aria-current="page"':''}>${n}${k==='friends'&&incoming().length?'<i class="dot" aria-label="new request"></i>':k==='me'&&fbDot()?'<i class="dot" aria-label="new feedback"></i>':''}</button>`).join('')}</nav>`;
   $('#remote').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)});
   if(tab==='home'){wire($('#room'));wireShelf();fit()}
 }
-function go(t){tab=t;history.replaceState(null,'','#'+t);scrollTo(0,0);shell();render();if(t==='feed'||t==='home')Promise.all([refresh('wall'),t==='home'&&S.daily&&refreshDaily()]).then(()=>tab===t&&render());if(t==='me'&&S.fbOK)refreshFeedback().then(()=>tab===t&&!typing()&&!sheet.open&&render())}
+function go(t){tab=t;history.replaceState(null,'','#'+t);shell();$('#view').focus({preventScroll:true});render();if(t==='feed'||t==='home')Promise.all([refresh('wall'),t==='home'&&S.daily&&refreshDaily()]).then(()=>tab===t&&render());if(t==='me'&&S.fbOK)refreshFeedback().then(()=>tab===t&&!typing()&&!sheet.open&&render())}
 const prof=id=>S.members.find(p=>p.id===id);
 const myF=()=>S.friends.filter(f=>f.status==='accepted').map(f=>({f,p:prof(f.requester===Hub.me().id?f.addressee:f.requester)})).filter(x=>x.p);
 const incoming=()=>S.friends.filter(f=>f.status==='pending'&&f.addressee===Hub.me().id);
@@ -77,7 +80,7 @@ const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.tes
 const put=(sel,html)=>{const e=$(sel);if(e&&e._h!==html){e._h=html;e.innerHTML=html}};
 
 /* Laptop: one 1280×800 scene scaled to the window. Phone: one tall wall you scroll down. */
-function fit(){const st=$('#stage');if(!st)return;const w=document.documentElement.clientWidth,h=innerHeight,s=Math.min(w/1280,h/800),was=wide;wide=s>=.66;
+function fit(){const st=$('#stage');if(!st)return;const w=$('#view').clientWidth,h=innerHeight,s=Math.min(w/1280,h/800),was=wide;wide=s>=.66;
   document.documentElement.classList.toggle('wide',wide);
   if(wide){st.style.zoom='';st.style.transform=`translate(${(w-1280*s)/2}px,${(h-800*s)/2}px) scale(${s})`}
   else{st.style.transform='';st.style.zoom=Math.min(w/390,1.5)}
@@ -150,7 +153,7 @@ document.addEventListener('click',e=>{const s=$('#shelf');if(s&&s.classList.cont
 /* ---- photos: shrunk on this device before they're sent, which also strips the location and other hidden details ---- */
 let photosOK=false;const film=new Map(),PIC=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 const img=(x,size)=>x.photo?`<img class="${size==='thumb'?'thumb':'print'}" data-photo="${x.photo}" data-size="${size}" alt="Photo from ${esc(who(x.user_id))}"${size==='thumb'?'':` style="aspect-ratio:${x.ratio}"`}>`:'';
-const eye=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){eye.unobserve(v.target);load(v.target)}}),{rootMargin:'300px'});
+const eye=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){eye.unobserve(v.target);load(v.target)}}),{rootMargin:'300px',scrollMargin:'300px'});
 function develop(){document.querySelectorAll('img[data-photo]:not([src])').forEach(i=>film.has(i.dataset.size+i.dataset.photo)?load(i):eye.observe(i))}
 async function load(i){const k=i.dataset.size+i.dataset.photo;if(!film.has(k)){film.set(k,Hub.photo(+i.dataset.photo,i.dataset.size).catch(()=>null));if(film.size>60)film.delete(film.keys().next().value)}
   const p=film.get(k),d=await p;if(d&&PIC.test(d))i.src=d;else{if(film.get(k)===p)film.delete(k);i.classList.add('lost')}}
@@ -176,7 +179,7 @@ const ACT={...EXTRA,
   invite(){open(`<h2>Room for one more</h2><p>${esc(Hub.name)} is invite-only. Make a code, send it to them, and their controller goes up on the wall.</p><button class="primary" data-act="me">Make an invite code</button>`)},
   soon(d){const c=COMING.find(x=>x.id===d.id);open(`<h2>${esc(c.name)}</h2><p>${esc(c.tagline)}</p><p class="dim">Still being made. It will be playable from this shelf when it's ready.</p>`)},
   shelf(){shelfOpen(true)},
-  pick(d){shelfOpen(false);if(!wide)scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
+  pick(d){shelfOpen(false);if(!wide)$('#view').scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
   cup(d){const c=S.champs[d.i];open(`<h2>${esc(c.b.n)}</h2><p class="dim">${esc(c.g.name)}</p><p>${c.r?`<b>${esc(who(c.r.user_id))}</b> holds it with ${esc(c.r.hero)}: <b>${esc(c.b.fmt(+c.r.value))}</b>.`:'Nobody has claimed this one yet. It could be you.'}</p><button data-act="scores" data-g="${c.g.id}" data-b="${c.b.id}">See all scores</button>`)},
   scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
   flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
@@ -291,5 +294,7 @@ async function start(){const me=Hub.me();if(!me)return renderAuth();if(me.pendin
   tab=(location.hash||'').slice(1)||tab;if(!TABS.some(t=>t[0]===tab))tab='home';
   await refresh();shell();render();startLive()}
 ART.paint();addEventListener('resize',fit);
+/* closing the iPhone keyboard can leave the whole page nudged up */
+addEventListener('focusout',()=>setTimeout(()=>{if($('#view')&&!typing()&&(scrollX||scrollY))scrollTo(0,0)},60));
 (async()=>{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{await Hub.init()}catch(e){console.error(e)}start()})();

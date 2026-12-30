@@ -40,7 +40,7 @@ const art=(p,cls='')=>p.design?`<img class="poster ${cls}" data-design="${p.desi
 /* Drawings are only ever shown through <img>, where a picture can't run code or load anything. */
 const drawn=new Map(),svgURL=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s);
 /* a big collection only fetches what's on screen */
-const peek=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){peek.unobserve(v.target);hangOne(v.target)}}),{rootMargin:'200px'});
+const peek=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){peek.unobserve(v.target);hangOne(v.target)}}),{rootMargin:'200px',scrollMargin:'200px'});
 function hangArt(){document.querySelectorAll('img[data-design]:not([src])').forEach(i=>i.closest('.pgrid')?peek.observe(i):hangOne(i))}
 async function hangOne(i){const k=i.dataset.design;if(!drawn.has(k))drawn.set(k,Hub.design(+k).catch(()=>null));const d=await drawn.get(k);if(d&&d.svg)i.src=svgURL(d.svg);else{drawn.delete(k);i.classList.add('lost')}}
 /* Three spots: people who are here first, then a different set each day. */
