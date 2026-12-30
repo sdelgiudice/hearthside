@@ -120,7 +120,7 @@
   const G = {
     me: { id: 'local-' + Math.random().toString(36).slice(2, 8), name: 'You' },
     area: 'island', interior: null, scene: island,
-    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: .36, camD: 8.5, aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
+    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: TOUCH ? .5 : .36, camD: +localStorage.getItem('nibblenook-zoom') || (TOUCH ? 13 : 8.5), aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
     fish: null, shadows: [], baitT: 0, holding: false, deco: false, looking: false, netOut: false, ev: {}, ui: null, t: 0, clock: null, started: false, visiting: null
   };
   const keys = {};
@@ -176,27 +176,34 @@
   }
 
   /* ================= controls ================= */
-  const joy = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, camDrag = { id: null, x: 0, y: 0 };
+  const joy = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, camDrag = { id: null, x: 0, y: 0 }, pinch = { id: null }, taps = {};
   function uiOpen() { return G.showing || G.deco || !!document.querySelector('.ov.on') || $('dialog').classList.contains('on'); }
   cv.addEventListener('pointerdown', e => {
     AU.unlock(); if (!G.started) return;
     if (G.deco) { NNNook.pointer('down', e); try { cv.setPointerCapture(e.pointerId); } catch (_) {} return; }
-    if (TOUCH && e.clientX < innerWidth * .45 && joy.id === null && e.pointerType !== 'mouse') {
+    taps[e.pointerId] = { x: e.clientX, y: e.clientY, t: performance.now() };
+    if (TOUCH && e.clientX < innerWidth * .5 && joy.id === null && e.pointerType !== 'mouse') {
       joy.id = e.pointerId; joy.x = e.clientX; joy.y = e.clientY; joy.dx = joy.dy = 0;
       const j = $('joy'); j.style.left = e.clientX + 'px'; j.style.top = e.clientY + 'px'; j.classList.add('on'); $('knob').style.transform = '';
     } else if (camDrag.id === null) { camDrag.id = e.pointerId; camDrag.x = e.clientX; camDrag.y = e.clientY; }
+    else if (pinch.id === null && e.pointerType !== 'mouse') { pinch.id = e.pointerId; pinch.x = e.clientX; pinch.y = e.clientY; pinch.d0 = Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1; pinch.z0 = G.camD; }   // second finger: pinch to zoom
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   });
   cv.addEventListener('pointermove', e => {
     if (G.deco) { NNNook.pointer('move', e); return; }
-    if (e.pointerId === joy.id) { let dx = e.clientX - joy.x, dy = e.clientY - joy.y; const d = Math.hypot(dx, dy), m = 50; if (d > m) { dx *= m / d; dy *= m / d; }
-      joy.dx = dx / m; joy.dy = dy / m; $('knob').style.transform = `translate(${dx}px,${dy}px)`; }
+    if (e.pointerId === joy.id) { let dx = e.clientX - joy.x, dy = e.clientY - joy.y; const d = Math.hypot(dx, dy), m = 56;
+      if (d > m) { joy.x += dx * (1 - m / d); joy.y += dy * (1 - m / d); dx *= m / d; dy *= m / d; const j = $('joy'); j.style.left = joy.x + 'px'; j.style.top = joy.y + 'px'; }   // the stick follows your thumb, so you never run out of room
+      const k = d < 9 ? 0 : Math.min(1, (Math.min(d, m) - 9) / (m * .62 - 9)) / (Math.min(d, m) || 1); joy.dx = dx * k; joy.dy = dy * k; $('knob').style.transform = `translate(${dx}px,${dy}px)`; }
+    else if (e.pointerId === pinch.id || (pinch.id !== null && e.pointerId === camDrag.id)) { if (e.pointerId === pinch.id) { pinch.x = e.clientX; pinch.y = e.clientY; } else { camDrag.x = e.clientX; camDrag.y = e.clientY; }
+      setZoom(pinch.z0 * pinch.d0 / (Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1)); }
     else if (e.pointerId === camDrag.id) { if (e.pointerType === 'mouse' && e.buttons === 0) { camDrag.id = null; return; }
       const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .12, 1.15); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
   });
-  function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) camDrag.id = null; }
+  function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) { camDrag.id = null; pinch.id = null; } if (e.pointerId === pinch.id) pinch.id = null;
+    const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) tapCast(e.clientX, e.clientY); }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
-  cv.addEventListener('wheel', e => { G.camD = clamp(G.camD + e.deltaY * .01, 4.5, 16); }, { passive: true });
+  const setZoom = d => { G.camD = clamp(d, 4.5, 20); localStorage.setItem('nibblenook-zoom', G.camD.toFixed(1)); };
+  cv.addEventListener('wheel', e => setZoom(G.camD + e.deltaY * .01), { passive: true });
   addEventListener('keydown', e => {
     if (e.repeat && (e.code === 'Space' || e.code === 'KeyE')) return;
     keys[e.code] = true; AU.unlock();
@@ -212,9 +219,10 @@
   addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') { G.holding = false; releaseAim(); } });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; G.holding = false; G.aim = null; });
   const bAct = $('bAct');
-  bAct.addEventListener('pointerdown', e => { e.preventDefault(); AU.unlock(); G.holding = true; bAct.classList.add('held'); action(true); });
+  bAct.addEventListener('pointerdown', e => { e.preventDefault(); AU.unlock(); G.holding = true; bAct.classList.add('held'); try { bAct.setPointerCapture(e.pointerId); } catch (_) {} action(true); if (G.aim) { G.aim.sx = e.clientX; G.aim.sy = e.clientY; G.aim.touch = e.pointerType !== 'mouse'; } });
+  bAct.addEventListener('pointermove', e => { const a = G.aim; if (!a || !a.touch) return; a.mx = e.clientX - a.sx; a.my = e.clientY - a.sy; if (Math.hypot(a.mx, a.my) > 10) a.drag = true; });
   const relAct = () => { G.holding = false; bAct.classList.remove('held'); releaseAim(); };
-  bAct.addEventListener('pointerup', relAct); bAct.addEventListener('pointerleave', relAct); bAct.addEventListener('pointercancel', relAct);
+  bAct.addEventListener('pointerup', relAct); bAct.addEventListener('pointercancel', relAct);
   $('bBait').onclick = () => useBait();
   $('bSay').onclick = () => openSay();
   $('bMenu').onclick = () => { AU.sfx('ui'); openMenu(); };
@@ -247,7 +255,7 @@
     const was = G.interior; if (!was) return; was.scene.remove(me); island.add(me);
     const spot = was.kind === 'museum' ? Wd.SPOTS.museum.door : G.visitDoor || Wd.SPOTS.nook.door; G.visitDoor = null;
     G.interior = null; G.scene = island; G.area = 'island'; G.visiting = null;
-    G.px = spot.x; G.pz = spot.z + 1.2; G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = .36; document.body.classList.remove('inside');
+    G.px = spot.x; G.pz = spot.z + 1.2; G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = TOUCH ? .5 : .36; document.body.classList.remove('inside');
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p); statusNow();
   }
 
@@ -255,10 +263,10 @@
   function move(dt) {
     let ix = 0, iz = 0;
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
-    if (joy.id !== null) { ix = joy.dx; iz = joy.dy; }
+    if (joy.id !== null) { ix = joy.dx; iz = joy.dy; if (!uiOpen() && !G.fish && !G.aim && camDrag.id === null) G.yaw -= ix * dt * .85; }
     if (keys.KeyQ) G.yaw += dt * 2; if (keys.KeyR) G.yaw -= dt * 2;
     const mag = Math.min(1, Math.hypot(ix, iz)) * (keys.ShiftLeft || keys.ShiftRight ? .38 : 1);
-    const busy = uiOpen() || (G.aim && G.aim.t > .22) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
+    const busy = uiOpen() || (G.aim && (G.aim.t > .22 || G.aim.drag)) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
     if (mag > .12 && !busy) {
       if (G.fish) stopFishing();
       const s = Math.sin(G.yaw), c = Math.cos(G.yaw);
@@ -278,12 +286,12 @@
      turns it in those shots; it returns to your own angle afterwards. */
   const C = { yaw: 0, pitch: .4, d: 9, tx: 0, ty: 1, tz: 0, ox: 0, oy: 0 };
   const angTo = (a, b) => { let d = (b - a) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return d; };
-  function cineMode() { return G.deco ? 'deco' : G.looking ? 'look' : G.showing || $('catch').classList.contains('on') ? 'catch' : $('dialog').classList.contains('on') && G.ui && G.ui.npc && G.ui.npc.scene === G.scene ? 'talk' : G.fish || (G.aim && G.aim.t > .22) ? 'fish' : null; }
+  function cineMode() { return G.deco ? 'deco' : G.looking ? 'look' : G.showing || $('catch').classList.contains('on') ? 'catch' : $('dialog').classList.contains('on') && G.ui && G.ui.npc && G.ui.npc.scene === G.scene ? 'talk' : G.fish || (G.aim && !G.aim.touch && G.aim.t > .22) ? 'fish' : null; }
   let lastCine = null;
   function updateCamera(dt) {
     const port = innerHeight > innerWidth, mode = G.started ? cineMode() : null;
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; }
-    let yaw = G.yaw, pitch = G.pitch, d = G.interior ? Math.min(G.camD, G.interior.camMax || 8) : G.camD, tx = G.px, ty = G.py + 1.45, tz = G.pz, ox = 0, oy = 0;
+    let yaw = G.yaw, pitch = G.pitch, d = G.interior ? Math.min(G.camD, G.interior.camMax || 8) : G.camD * (port ? 1.12 : 1), tx = G.px, ty = G.py + 1.45, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
     else if (mode === 'look') { yaw = G.ry + .25; pitch = .08; d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
     else if (mode === 'catch') { yaw = G.ry + .22; pitch = .06; d = port ? 7.6 : 6.4; ty = G.py + 1.75; if (port) oy = .25; else ox = .19; }
@@ -405,20 +413,43 @@
   /* a quick tap helps you out: it lands just in front of the nearest fish you're roughly facing */
   function assistTarget() {
     let best = null, bs = 99;
-    for (const s of G.shadows) { if (s.state !== 'swim' || s.a < .3) continue; const dx = s.x - G.px, dz = s.z - G.pz, d = Math.hypot(dx, dz), off = Math.abs(angTo(G.ry, Math.atan2(dx, dz))); if (d > REACH || off > .75) continue;
-      const score = d + off * 5; if (score < bs) { const k = 1.2, x = s.x + Math.cos(s.dir) * k, z = s.z + Math.sin(s.dir) * k, w = okWater(x, z), w2 = w && w.type === s.water ? w : okWater(s.x, s.z); if (!w2) continue; bs = score; best = w2 === w ? { x, z, w } : { x: s.x, z: s.z, w: w2 }; } }
+    for (const s of G.shadows) { if (s.state !== 'swim' || s.a < .3) continue; const dx = s.x - G.px, dz = s.z - G.pz, d = Math.hypot(dx, dz), off = Math.abs(angTo(G.ry, Math.atan2(dx, dz))); if (d > REACH || off > 2) continue;
+      const score = d + off * 2.5; if (score < bs) { const k = 1.2, x = s.x + Math.cos(s.dir) * k, z = s.z + Math.sin(s.dir) * k, w = okWater(x, z), w2 = w && w.type === s.water ? w : okWater(s.x, s.z); if (!w2) continue; bs = score; best = w2 === w ? { x, z, w } : { x: s.x, z: s.z, w: w2 }; } }
     return best;
   }
   function facingWater() { return G.area === 'island' && !!castTarget(); }
-  const aimRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffe28a', transparent: true, opacity: .95, depthWrite: false, depthTest: false })); aimRing.renderOrder = 6; aimRing.visible = false; island.add(aimRing);
-  function aimDist() { const u = ((G.aim.t - .22) / 1.5) % 2; return 2.5 + (u < 1 ? u : 2 - u) * (REACH - 2.5); }
+  const aimGeo = new THREE.RingGeometry(.5, 1, 32); aimGeo.rotateX(-Math.PI / 2);
+  const aimRing = new THREE.Mesh(aimGeo, new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: .9, depthWrite: false, depthTest: false })); aimRing.renderOrder = 6; aimRing.visible = false; island.add(aimRing);
+  function aimDist() { const u = ((G.aim.t - .22) / 2.4) % 2; return 2.5 + (u < 1 ? u : 2 - u) * (REACH - 2.5); }
+  /* the spot nearest to (x, z) you can really cast to: in reach, on open water */
+  function reachable(x, z) {
+    let dx = x - G.px, dz = z - G.pz, d = Math.hypot(dx, dz) || 1; const k = clamp(d, 2, REACH) / d; dx *= k; dz *= k;
+    for (let u = 1; u > .15; u -= .06) { const w = okWater(G.px + dx * u, G.pz + dz * u); if (w) return { x: G.px + dx * u, z: G.pz + dz * u, w }; } return null;
+  }
   function updateAim(dt) {
-    if (!G.aim) { aimRing.visible = false; return; } G.aim.t += dt; if (G.aim.t < .22) return;
-    const tg = castTarget(aimDist()); aimRing.visible = !!tg; if (tg) { aimRing.position.set(tg.x, tg.w.y + .08, tg.z); aimRing.scale.setScalar(.75 + Math.sin(G.t * 8) * .05); }
+    const a = G.aim; if (!a) { aimRing.visible = false; return; } a.t += dt; if (a.t < .22 && !a.drag) return;
+    let tg;
+    if (a.touch) {   // on a phone: the ring starts on the nearest fish; drag your thumb to move it
+      if (!a.base) a.base = assistTarget() || castTarget(5) || { x: G.px, z: G.pz };
+      const s = Math.sin(C.yaw), c = Math.cos(C.yaw), mx = (a.mx || 0) * .06, my = (a.my || 0) * .06; tg = reachable(a.base.x + mx * c + my * s, a.base.z - mx * s + my * c) || a.tg;
+      if (tg) { a.tg = tg; G.ry += angTo(G.ry, Math.atan2(tg.x - G.px, tg.z - G.pz)) * Math.min(1, dt * 10); }
+    } else tg = castTarget(aimDist());
+    aimRing.visible = !!tg; if (tg) { aimRing.position.set(tg.x, tg.w.y + .08, tg.z); aimRing.scale.setScalar((a.touch ? 1.15 : .8) + Math.sin(G.t * 8) * .07); }
   }
   function releaseAim() {
-    if (!G.aim) return; const quick = G.aim.t < .22, tg = quick ? assistTarget() || castTarget() : castTarget(aimDist()); G.aim = null; aimRing.visible = false;
+    const a = G.aim; if (!a) return; const quick = a.t < .22 && !a.drag, tg = quick ? assistTarget() || castTarget() : a.touch ? a.tg : castTarget(aimDist()); G.aim = null; aimRing.visible = false;
     if (tg && !G.fish && !uiOpen()) startCast(tg);
+  }
+  /* tap (or click) the water itself to cast right there; a tap beside a fish lands just in front of it */
+  const tapRay = new THREE.Raycaster(), tapV = new THREE.Vector3(), tapN = new THREE.Vector2();
+  function tapCast(cx, cy) {
+    if (!G.started || uiOpen() || G.area !== 'island' || G.fish || G.aim) return;
+    tapN.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); tapRay.setFromCamera(tapN, cam); const o = tapRay.ray.origin, d = tapRay.ray.direction; if (d.y > -.02) return;
+    let w = null; for (const y of [0, Wd.POND.y, Wd.LAKE.y, G.py - .3]) { const t = (y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t); const q = Wd.waterAt(tapV.x, tapV.z); if (q && Math.abs(q.y - y) < .6) { const t2 = (q.y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t2); w = q; break; } }
+    if (!w || w.type === 'fall' || Wd.H(tapV.x, tapV.z) > w.y) return;
+    if (Math.hypot(tapV.x - G.px, tapV.z - G.pz) > REACH + 4) { toast('Too far to cast. Walk a little closer.'); return; }
+    let x = tapV.x, z = tapV.z, bd = 2.6; for (const s of G.shadows) { if (s.state !== 'swim' || s.a < .3) continue; const dd = Math.hypot(s.x - x, s.z - z); if (dd < bd) { bd = dd; x = s.x + Math.cos(s.dir) * 1.1; z = s.z + Math.sin(s.dir) * 1.1; } }
+    const tg = reachable(x, z); if (tg) startCast(tg);
   }
   function pickSide() { const back = G.ry + Math.PI; G.side = angTo(C.yaw, back - 1.2) ** 2 < angTo(C.yaw, back + 1.2) ** 2 ? 1 : -1; }   // view from whichever side the camera is already nearer
   function startCast(tg) {
@@ -755,6 +786,7 @@
       const st = AU.state();
       return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
+        <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
         <div class="toggle">Graphics <button class="btn" data-set="q">${quality === 'high' ? 'Pretty' : 'Fast'}</button></div>
         <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
         <div class="btns" style="justify-content:flex-start"><button class="btn onl" data-hub>Back to Hearthside</button></div>`;
@@ -765,6 +797,7 @@
       if (d.set === 'music') { AU.music(!AU.state().music); rerender(); }
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
+      if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 4.5 ? 'As close as it goes.' : G.camD >= 20 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
       if (d.set === 'q') { quality = quality === 'high' ? 'low' : 'high'; localStorage.setItem('nibblenook-quality', quality); applyQuality(); rerender(); }
       if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
       if (d.j) showFishDetail(d.j);
@@ -850,7 +883,8 @@
     const F = G.fish; let lab = 'Cast', dim = false, hint = '';
     if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : 'Reel in'; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) lab = it.label; else if (G.interior) { lab = '·'; dim = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1) hint = ''; } }
-    if (G.aim && G.aim.t > .22) { lab = 'Let go!'; hint = 'Let go when the ring is where you want it'; }
+    if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
+    else if (!F && !hint && TOUCH && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = 'Tap the water to cast there';
     if (bAct.firstChild.textContent !== lab) bAct.firstChild.textContent = lab; bAct.classList.toggle('dim', dim);
     $('hint').textContent = hint;
     $('bBait').classList.toggle('on', G.area === 'island' && save.bait > 0 && (!!G.fish || facingWater()) && !(F && F.state === 'reel'));
@@ -922,7 +956,7 @@
     AU.unlock(); AU.sfx('chime'); $('boot').classList.remove('on'); G.started = true; G.yaw = 0; G.snapCam = true; statusNow();
     if (!save.seenIntro) { save.seenIntro = true; writeSave();
       { const bx = G.px - 1.4, bz = G.pz + 1.7; barnaby.g.position.set(bx, Wd.walkH(bx, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bx, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
-      say('Barnaby', 'Welcome to the island, friend! Look for fish shadows in the water and tap the big button to cast near one (or hold it to aim). When the bobber dips hard, hook it, then hold to reel. Ease off when the line gets tight!', [{ t: 'Let\u2019s fish!', p: true }], barnaby); }
+      say('Barnaby', 'Welcome to the island, friend! Look for fish shadows in the water and tap the water to cast there (or tap the big button to cast at the nearest fish). When the bobber dips hard, hook it, then hold to reel. Ease off when the line gets tight!', [{ t: 'Let\u2019s fish!', p: true }], barnaby); }
   };
   $('bHub0').onclick = () => window.ONLINE && ONLINE.exit();
   requestAnimationFrame(loop);

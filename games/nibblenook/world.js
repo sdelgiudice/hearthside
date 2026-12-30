@@ -543,7 +543,8 @@
         add(new THREE.SphereGeometry(.2, 8, 6), lam({ color: fc[i % 5] }), x, yy + .42, z, 0, g1); add(new THREE.CylinderGeometry(.03, .03, .4, 4), lam({ color: '#4a8a3a' }), x, yy + .2, z, 0, g1).castShadow = false; }
       const g2 = mk(), bulbs = []; W.bulbs = bulbs;                                                           // 2: string lanterns
       const posts = [[-4.5, 2.2], [4.6, 2.4], [5.2, 9.8], [-4.2, 10.2]].map(([dx, dz]) => [P.x + dx, P.z - 6 + dz]);
-      posts.forEach(([x, z], i) => { add(new THREE.CylinderGeometry(.07, .09, 3.4, 6), lam({ map: TX.bark }), x, H(x, z) + 1.7, z, 0, g2); const [nx, nz] = posts[(i + 1) % 4];
+      const postM = fadeable(lam({ map: TX.bark }));
+      posts.forEach(([x, z], i) => { add(new THREE.CylinderGeometry(.07, .09, 3.4, 6), postM, x, H(x, z) + 1.7, z, 0, g2); const [nx, nz] = posts[(i + 1) % 4];
         for (let k = 1; k < 8; k++) { const u = k / 8, m = add(new THREE.SphereGeometry(.14, 8, 6), new THREE.MeshLambertMaterial({ color: fc[(i + k) % 5], emissive: fc[(i + k) % 5], emissiveIntensity: .2 }), lerp(x, nx, u), H(x, z) + 3.3 - Math.sin(u * Math.PI) * .7, lerp(z, nz, u), 0, g2); m.castShadow = false; bulbs.push(m); } });
       const g3 = mk(), fx = P.x + 3.4, fz = P.z - 3.2, fy = H(fx, fz);                                         // 3: fountain
       add(new THREE.CylinderGeometry(1.5, 1.6, .5, 16), lam({ map: TX.stone }), fx, fy + .25, fz, 0, g3); add(new THREE.CylinderGeometry(1.3, 1.3, .1, 16), new THREE.MeshPhongMaterial({ color: '#7fd0e8', transparent: true, opacity: .8, shininess: 80 }), fx, fy + .5, fz, 0, g3);
