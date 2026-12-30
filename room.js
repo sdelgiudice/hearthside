@@ -136,6 +136,45 @@ function cover(g){
     '<path d="M43 111L74 72" stroke="#6d4325" stroke-width="2" stroke-linecap="round"/><path d="M74 72Q80 96 76 130" stroke="#fff" stroke-opacity=".85" stroke-width=".8" fill="none"/>'+
     '<path d="M68 132a8 2.4 0 1 0 16 0a8 2.4 0 1 0-16 0" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1"/><path d="M72.4 130a3.6 3.6 0 0 1 7.2 0z" fill="#e8402e"/><path d="M72.4 130a3.6 3.6 0 0 0 7.2 0z" fill="#fff"/>'+
     '<g font-family="Fredoka,sans-serif" font-weight="700" text-anchor="middle" fill="#fff3d6" stroke="#1f4a66" stroke-width="3" paint-order="stroke" stroke-linejoin="round"><text x="60" y="28" font-size="22">Nibble</text><text x="60" y="51" font-size="22">Nook</text></g>'+mark;
+  else if (g.id === 'tankassault') art =
+    '<defs><linearGradient id="'+u+'a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171b30"/><stop offset=".42" stop-color="#6a3238"/><stop offset=".7" stop-color="#e8873c"/><stop offset="1" stop-color="#ffd58a"/></linearGradient>'+
+    '<radialGradient id="'+u+'b" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6cf"/><stop offset=".3" stop-color="#ffe19a"/><stop offset="1" stop-color="#ffb04a" stop-opacity="0"/></radialGradient>'+
+    '<linearGradient id="'+u+'c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f9a58"/><stop offset=".45" stop-color="#606c3a"/><stop offset="1" stop-color="#363d22"/></linearGradient>'+
+    '<linearGradient id="'+u+'d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a5a34"/><stop offset="1" stop-color="#2e2616"/></linearGradient>'+
+    '<radialGradient id="'+u+'e" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe0"/><stop offset=".35" stop-color="#ffc24a"/><stop offset="1" stop-color="#ff5a1a" stop-opacity="0"/></radialGradient></defs>'+
+    '<rect width="120" height="168" fill="url(#'+u+'a)"/>'+
+    '<circle cx="86" cy="100" r="34" fill="url(#'+u+'b)"/><circle cx="86" cy="100" r="11" fill="#fff3c4"/>'+
+    '<path d="M-2 84h36M70 74h54M10 94h30M84 88h40" stroke="#ffd9a0" stroke-opacity=".28" stroke-width="2.4" stroke-linecap="round"/>'+
+    '<path d="M0 116C18 100 34 104 50 112C66 98 92 100 120 112V168H0Z" fill="#5a3340"/>'+
+    '<path d="M0 124C24 114 52 122 76 118C94 114 108 118 120 122V168H0Z" fill="#3b2630"/>'+
+    '<path d="M96 116q3-9-1-15q7 3 6 10q4-3 3-8q5 7 0 14z" fill="#22161c" opacity=".7"/><path d="M95 117l8-1l-1 3h-6z" fill="#170f14"/>'+   // a burning wreck on the far hill
+    '<g transform="translate(24 119) scale(.5)">'+                                                                                           // Mark IV, further back
+    '<path d="M-31-8L-25-23L20-27L28-22L32-12L25 0H-22Z" fill="#1a1712" stroke="#1a1712" stroke-width="3" stroke-linejoin="round"/>'+
+    '<path d="M-31-8L-25-23L20-27L28-22L32-12L25 0H-22Z" fill="none" stroke="#5a5446" stroke-width="1.7" stroke-dasharray="2.1 2.3"/>'+
+    '<path d="M-24-7L-20-20L18-23L25-12L20-4H-18Z" fill="url(#'+u+'d)" stroke="#14120c"/>'+
+    '<path d="M2-26.4L3-32H15L17-27.6Z" fill="#5c4e2e" stroke="#14120c"/><g transform="translate(6 -13) rotate(-16)"><rect width="18" height="2.8" y="-1.4" fill="#2e2616"/></g>'+
+    '<path d="M-9-18V-7H9L12-10V-16L9-18Z" fill="#665735" stroke="#14120c"/></g>'+
+    '<path d="M0 132C14 124 30 126 44 130C62 134 92 130 120 140V168H0Z" fill="#2a2216"/>'+
+    '<path d="M0 132C14 124 30 126 44 130C62 134 92 130 120 140" fill="none" stroke="#7d8a44" stroke-width="2.2"/>'+
+    '<path d="M0 150C30 142 60 148 120 144V168H0Z" fill="#1c160e"/>'+
+    '<g transform="translate(62 151) scale(1.42)">'+                                                                                            // M4 Sherman, front and centre
+    '<ellipse cx="0" cy="1.4" rx="33" ry="3.6" fill="#000" opacity=".4"/>'+
+    '<g transform="translate(10 -28.4) rotate(-24)"><rect x="0" y="-1.5" width="24" height="3" fill="#39411f" stroke="#12140a" stroke-width=".6"/><rect x="0" y="-1.5" width="24" height="1" fill="#8f9a58"/><rect x="0" y="-2.3" width="5" height="4.6" fill="#606c3a" stroke="#12140a" stroke-width=".6"/>'+
+    '<circle cx="31" cy="0" r="9" fill="url(#'+u+'e)"/><path d="M24 0L40-3L33 0L40 3Z" fill="#fff6c8"/></g>'+
+    '<path d="M-28-6L-25-11H23L29-6L25 0H-24Z" fill="#1c1b16" stroke="#1c1b16" stroke-width="3" stroke-linejoin="round"/>'+
+    '<path d="M-28-6L-25-11H23L29-6L25 0H-24Z" fill="none" stroke="#5c5a4e" stroke-width="1.7" stroke-dasharray="2.1 2.3"/>'+
+    '<circle cx="24" cy="-6" r="4" fill="#666458" stroke="#12140a" stroke-width=".7"/><circle cx="-24" cy="-5.6" r="3.6" fill="#666458" stroke="#12140a" stroke-width=".7"/>'+
+    [-15,0,15].map(x=>'<circle cx="'+(x-3.4)+'" cy="-2.9" r="2.8" fill="#666458" stroke="#12140a" stroke-width=".6"/><circle cx="'+(x+3.4)+'" cy="-2.9" r="2.8" fill="#666458" stroke="#12140a" stroke-width=".6"/><circle cx="'+(x-3.4)+'" cy="-2.9" r="1" fill="#1c1b16"/><circle cx="'+(x+3.4)+'" cy="-2.9" r="1" fill="#1c1b16"/><rect x="'+(x-1.4)+'" y="-7.4" width="2.8" height="3" fill="#666458"/>').join('')+
+    '<path d="M-26-11V-19Q-25-22.6-21-22.6H7Q13-22 25-14Q28-12 26-10.6Z" fill="url(#'+u+'c)" stroke="#12140a" stroke-linejoin="round"/>'+
+    '<path d="M-24-15.4H18" stroke="#39411f" stroke-width=".7"/><rect x="-24" y="-25" width="9" height="2.6" fill="#39411f"/>'+
+    '<path d="M-13-22.6Q-15-33.6-4-34H5Q13-33 14-27L13-22.6Z" fill="url(#'+u+'c)" stroke="#12140a" stroke-linejoin="round"/>'+
+    '<path d="M-8.4-34a4.4 1.8 0 0 1 8.8 0z" fill="#39411f"/><rect x="9" y="-31.4" width="5" height="6.4" fill="#606c3a" stroke="#12140a" stroke-width=".8"/>'+
+    '<path d="M-19.4-15.6l3.4-4.4l3.4 4.4h-1.5l-1.9-2.1l-1.9 2.1z" fill="#e8c05a"/>'+
+    '<path d="M-11-33L-13-46" stroke="#12140a" stroke-width=".7"/></g>'+
+    '<g fill="#fff3c4">'+[[106,95,1.5],[110,87,1.3],[114,79,1.1],[117,72,.9]].map(d=>'<circle cx="'+d[0]+'" cy="'+d[1]+'" r="'+d[2]+'" opacity=".85"/>').join('')+'</g>'+           // the shell on its way
+    '<g fill="#3a2f28" opacity=".55"><circle cx="90" cy="112" r="5"/><circle cx="84" cy="107" r="4"/><circle cx="80" cy="101" r="3"/></g>'+
+    '<g font-family="Bungee,sans-serif" text-anchor="middle" fill="#f6e3ad" stroke="#1d130c" stroke-width="3.4" paint-order="stroke" stroke-linejoin="round"><text x="60" y="30" font-size="27">TANK</text><text x="60" y="50" font-size="17.5">ASSAULT</text></g>'+
+    '<path d="M12 59h14M94 59h14" stroke="#e8c05a" stroke-width="1"/><text x="60" y="61" text-anchor="middle" font-family="Cinzel,serif" font-weight="700" font-size="5.2" fill="#e8c05a" letter-spacing="1.1">HOLD THE LINE</text>'+mark;
   else {const L=[];for(const w of String(g.name).split(' ')){const k=L.length-1;if(k>=0&&(L[k]+' '+w).length<=10)L[k]+=' '+w;else L.push(w)}// a plain cover for games without their own art
     const C=g.colors||['#555','#222'],z=Math.min(20,190/Math.max(...L.map(w=>w.length)));
     art='<defs><linearGradient id="'+u+'a" x2="0" y2="1"><stop stop-color="'+esc(C[0])+'"/><stop offset="1" stop-color="'+esc(C[1]||'#222')+'"/></linearGradient></defs><rect width="120" height="168" fill="url(#'+u+'a)"/><circle cx="60" cy="178" r="70" fill="#fff" opacity=".12"/><circle cx="60" cy="178" r="46" fill="#fff" opacity=".12"/><g text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="'+f(z)+'" fill="#fff">'+L.slice(0,5).map((w,k)=>'<text x="60" y="'+f(34+k*z*1.15)+'">'+esc(w)+'</text>').join('')+'</g>'+mark}
