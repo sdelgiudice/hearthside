@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><title>Live play test · Hearthside</title><link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Shrikhand&display=swap" rel="stylesheet"><link rel="stylesheet" href="hub.css?v=202612301215">
+<style>
+body{padding:calc(14px + env(safe-area-inset-top)) 14px 40px}main{max-width:720px;margin:auto}main h1{color:var(--red);text-shadow:none}.card+.card{margin-top:14px}
+#field{position:relative;height:min(46vh,380px);border-radius:12px;background:radial-gradient(circle,rgba(255,255,255,.16) 0 2px,transparent 3px) 0 0/34px 34px,#2c2a63;overflow:hidden;touch-action:none;box-shadow:inset 0 0 0 5px #ffd766;cursor:pointer}
+.dot{position:absolute;left:0;top:0;width:54px;height:54px;margin:-27px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center;font:700 24px var(--round);color:#fff;text-shadow:0 1px 3px #000}.dot.off{opacity:.4;border-style:dashed}.dot.wave{animation:wv .6s}@keyframes wv{40%{scale:1.6}}
+.dot small{position:absolute;top:52px;white-space:nowrap;font:600 14px var(--round)}#pill{display:inline-block;padding:6px 14px;border-radius:20px;font-weight:600;background:#ddd}#pill.open{background:#bfe8b8}#pill.down{background:#ffc9bd}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0;text-align:center}.stats b{display:block;font-size:22px}.stats span{font-size:13px;color:var(--dim)}@media(max-width:460px){.stats{grid-template-columns:1fr 1fr}}
+#log{font-size:15px;max-height:220px;overflow:auto;padding:0;list-style:none}#log li{padding:5px 0;border-bottom:1px solid var(--line)}.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}li{margin:7px 0}
+</style></head><body><main id="m"><div class="card"><h1>Live play test</h1><p>Connecting…</p></div></main>
+<script src="config.js?v=202612301215"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="api.js?v=202612301215"></script>
+<script>
+'use strict';
+/* The owner's test page for Hub.room and matches. Every device counts as its own person here, so one account on three devices is fine. */
+const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kind=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform)?'iPad':/Android/.test(navigator.userAgent)?'Android':'Laptop';
+let R=null,pos={x:.2+Math.random()*.6,y:.2+Math.random()*.6},rtt=null,n=0,per=0,matches=[],pings=new Map();
+const WORDS={connecting:'Connecting…',open:'Connected',down:'Connection lost, trying again…',off:'Not set up yet: run the newest schema.sql in Supabase',closed:'Left',full:'That match is full',started:'That match already started',gone:'That match is over',elsewhere:'Open on another device'};
+const say=t=>{const l=$('#log');if(!l)return;const i=document.createElement('li');i.textContent=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+'  '+t;l.prepend(i);while(l.children.length>60)l.lastChild.remove()};
+const hue=id=>{let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return h%360};
+const opt={info:{d:kind},perDevice:true,rate:10,smooth:{move:['x','y'],turn:[]}};
+function enter(r,label){if(R)R.leave();R=r;if(!r)return say('Could not open that.');$('#field').innerHTML='';$('#where').textContent=label;
+  r.on('status',s=>{const mineNow=R===r;if(mineNow){$('#pill').textContent=WORDS[s]||s;$('#pill').className=s==='open'?'open':s==='connecting'?'':'down';buttons()}if(!mineNow&&s==='closed')return;say(WORDS[s]||s);if(mineNow&&['full','started','gone'].includes(s))setTimeout(()=>{if(R===r)enter(Hub.room('livetest',opt),'the open room')},2500)});
+  r.on('join',p=>say(p.name+' ('+(p.info.d||'?')+') arrived'));r.on('leave',p=>say(p.name+' ('+(p.info.d||'?')+') left'));
+  r.on('away',p=>say(p.name+' ('+(p.info.d||'?')+') is away'));r.on('back',p=>say(p.name+' ('+(p.info.d||'?')+') is back'));
+  r.on('host',(h,me)=>{say(me?'This device is now the host':'Host: '+((r.players().find(p=>p.id===h)||{}).name||'someone else'));buttons()});r.on('shared',g=>say('Host shared: '+JSON.stringify(g).slice(0,80)));
+  r.on('msg',(k,d,p)=>{if(k==='wave'){say(p.name+' ('+(p.info.d||'?')+') waved');wave(p.id)}if(k==='ping')r.send('pong',d);if(k==='pong'&&pings.has(d)){rtt=performance.now()-pings.get(d);pings.delete(d)}});r.state(pos)}
+function wave(id){const e=document.getElementById('d-'+id);if(e){e.classList.remove('wave');void e.offsetWidth;e.classList.add('wave')}}
+function buttons(){const b=$('#acts');if(!b||!R)return;const m=!!R.code;b.innerHTML=`<button class="primary" data-a="wave">Wave</button><button data-a="drop">Drop my connection for 5 seconds</button>${m?`${R.isHost?`<button data-a="lock">${R.locked?'Unlock':'Lock'} the match</button><button data-a="share">Share a score</button>`:''}<button class="ghost" data-a="home">Leave the match</button>`:'<button data-a="open">Start a match for 3</button>'}`}
+function list(){const e=$('#ms');if(e)e.innerHTML=matches.filter(x=>x.game==='livetest'&&!(R&&R.code===x.code)).map(x=>`<div class="row"><span>${esc(x.host)}'s match · ${x.players} of ${x.seats}</span><button class="sm primary" data-a="join" data-c="${x.code}"${x.full?' disabled':''}>${x.full?'Full':'Join'}</button></div>`).join('')||'<p class="dim">No matches open.</p>'}
+function draw(){requestAnimationFrame(draw);if(!R)return;const f=$('#field'),w=f.clientWidth,h=f.clientHeight,ids=new Set();
+  for(const p of R.players()){const s=p.me?pos:R.at(p.id);if(!s||!Number.isFinite(s.x)||!Number.isFinite(s.y))continue;ids.add('d-'+p.id);let e=document.getElementById('d-'+p.id);
+    if(!e){e=document.createElement('div');e.id='d-'+p.id;e.className='dot';e.style.background=`hsl(${hue(p.id)} 60% 45%)`;e.innerHTML=esc(p.name.slice(0,1))+'<small></small>';f.append(e)}
+    e.classList.toggle('off',p.away);e.lastChild.textContent=(p.me?'You':p.name)+' · '+(p.me?kind:p.info.d||'?')+(p.away?' (away)':'');e.style.transform=`translate(${Math.max(0,Math.min(1,s.x))*w}px,${Math.max(0,Math.min(1,s.y))*h}px)`}
+  for(const e of [...f.children])if(!ids.has(e.id))e.remove();R.state(pos)}
+async function main(){try{await Hub.init()}catch(e){}const me=Hub.me(),q=me&&!me.pending?await Hub.posterQuota().catch(()=>null):null;
+  if(!q||!q.owner){$('#m').innerHTML='<div class="card"><h1>Live play test</h1><p>This page is for whoever runs Hearthside. Sign in there first, then open it from <b>Me</b>.</p><a href="index.html">Back to Hearthside</a></div>';return}
+  $('#m').innerHTML=`<div class="card"><a href="index.html#me">Back to Hearthside</a><h1>Live play test</h1><p>You're in <b id="where"></b>. <span id="pill"></span></p><div id="field" aria-label="Drag to move"></div>
+   <div class="stats"><div><b id="s1">1</b><span>people here</span></div><div><b id="s2">–</b><span>there and back</span></div><div><b id="s3">0</b><span>messages a second</span></div><div><b id="s4">–</b><span>host</span></div></div><div class="row" id="acts"></div><h2>Open matches</h2><div id="ms"></div></div>
+   <div class="card"><h2>What to try</h2><ol><li>Open this page on two phones and a laptop. You can use the same account on all three.</li><li>Drag around on each one. The dots should follow smoothly everywhere.</li><li>Lock a phone for 30 seconds, then unlock it. It should show as away, then come back by itself.</li><li>Turn Wi-Fi off on a phone so it switches to cellular. It should reconnect within about 15 seconds.</li><li>Start a match on one device and join it from the others.</li><li>Leave one device alone in the room and drag around: messages a second should stay at 0.</li></ol></div><div class="card"><h2>What happened</h2><ul id="log" aria-live="polite"></ul></div>`;
+  const u=Hub._used;Hub._used=k=>{n+=k;u(k)};
+  const f=$('#field'),mv=e=>{const r=f.getBoundingClientRect();pos={x:+((e.clientX-r.left)/r.width).toFixed(3),y:+((e.clientY-r.top)/r.height).toFixed(3)}};f.addEventListener('pointerdown',e=>{f.setPointerCapture(e.pointerId);mv(e)});f.addEventListener('pointermove',e=>{if(e.buttons)mv(e)});
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;if(a==='wave'){if(!R.send('wave'))say('Nobody else is here to see it.');wave(R.id)}if(a==='drop'){say('Dropping the connection on purpose…');R._drop(5000)}
+    if(a==='open')enter(Hub.openMatch('livetest',Object.assign({seats:3,title:'Test match'},opt)),'a match you started');if(a==='join')enter(Hub.joinMatch('livetest',b.dataset.c,opt),'a match');if(a==='home')enter(Hub.room('livetest',opt),'the open room');
+    if(a==='lock'){R.lock(!R.locked);buttons()}if(a==='share'){const g={score:Math.floor(Math.random()*100)};say(R.share(g)?'You shared '+JSON.stringify(g):'Not connected')}list()});
+  Hub.watchMatches(l=>{matches=l;list()});list();enter(Hub.room('livetest',opt),'the open room');draw();
+  setInterval(()=>{per=n/2;n=0;const P=R?R.players():[];$('#s1').textContent=P.length;$('#s3').textContent=per<1&&per>0?per.toFixed(1):Math.round(per);$('#s2').textContent=rtt==null||P.length<2?'–':Math.round(rtt)+' ms';$('#s4').textContent=R&&R.isHost?'This one':(P.find(p=>p.host)||{}).name||'–'},2000);
+  setInterval(()=>{if(R&&!document.hidden){const id=Math.random();if(R.send('ping',id)){if(pings.size>50)pings.clear();pings.set(id,performance.now())}}},3000)}
+main();
+</script></body></html>

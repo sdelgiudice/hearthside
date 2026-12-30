@@ -12,10 +12,11 @@ function color(p){if(!p)return'#8a7a6a';if(AVC[p.avatar])return AVC[p.avatar];
 const av=(p,cls='',online)=>`<span class="av ${cls}" style="--c:${color(p&&(prof(p.id)||S.members.find(m=>m.username===p.username))||p)}">${esc(((p&&p.display)||'?').slice(0,1).toUpperCase())}${online?'<i class="on"></i>':''}</span>`;
 const ago=t=>{const s=(Date.now()-new Date(t).getTime())/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
 const TABS=[['home','Room'],['feed','Notes'],['boards','Scores'],['friends','Players'],['me','Me']];
-let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{},events:[],posters:[],quota:{},room:false},unsub=null,unroom=null,hb=null;
+let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{},events:[],posters:[],quota:{},room:false,matches:[]},unsub=null,unroom=null,unlive=null,hb=null;
 const game0=GAMES[0];let bsel={game:game0.id,board:game0.boards[0].id,cls:''};
 
-function toast(html){const t=document.createElement('div');t.className='toast';t.innerHTML=html;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),4200)}
+function toast(html,ms){const t=document.createElement('div');t.className='toast';t.innerHTML=html;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),ms||4200)}
+$('#toasts').addEventListener('click',e=>{const b=e.target.closest('[data-join]');if(b)play(b.dataset.id,b.dataset.join)});
 function fail(e){console.error(e);toast(`<span class="bad">${esc(e&&e.user?e.message:'Something went wrong. Check your connection.')}</span>`)}
 
 /* ---------------- auth ---------------- */
@@ -84,8 +85,8 @@ function fit(){const st=$('#stage');if(!st)return;const w=document.documentEleme
 
 function lastPlayed(){const L={};for(const r of S.recent)L[r.game]=new Date(r.updated_at).getTime();
   try{const l=JSON.parse(localStorage.getItem('hub-last')||'{}');if(l.uid===Hub.me().id)for(const k in l.at)L[k]=Math.max(L[k]||0,l.at[k])}catch(e){}return L}
-function play(id){const g=GAMES.find(x=>x.id===id),uid=Hub.me().id;let l={};try{l=JSON.parse(localStorage.getItem('hub-last')||'{}')}catch(e){}
-  if(l.uid!==uid)l={uid,at:{}};l.at[id]=Date.now();try{localStorage.setItem('hub-last',JSON.stringify(l))}catch(e){}location.href=g.url}
+function play(id,join){const g=GAMES.find(x=>x.id===id),uid=Hub.me().id;let l={};try{l=JSON.parse(localStorage.getItem('hub-last')||'{}')}catch(e){}
+  if(l.uid!==uid)l={uid,at:{}};l.at[id]=Date.now();try{localStorage.setItem('hub-last',JSON.stringify(l))}catch(e){}location.href=g.url+(join?'?join='+encodeURIComponent(join):'')}
 function sum(g){try{return g.summary(S.saves[g.id])}catch(e){return null}}
 const nameSize=(n,base,room)=>Math.min(base,Math.floor(room/(n.length*.47)));
 
@@ -100,11 +101,11 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
   const W=wide?(n<=4?138:n<=5?112:n<=6?90:72):(n<=3?112:84),gap=wide?18:n<=3?10:6;
   put('#here',`<div id="rug">${ART.rug()}${dress.rug||''}</div>${wide&&n<=6?cords(show,W,gap):''}<div class="pads" style="--w:${W}px;gap:${gap}px">${show.map((p,i)=>`<button class="pad" data-act="who" data-id="${esc(p.id)}" style="--c:${color(p)};--r:${[-4,3,-2,4][i%4]}deg" aria-label="${esc(p.display)} is here. ${esc(p.id===me.id?'':p.status)}"><i class="gl"></i>${ART.pad(color(p),true)}${dress.hats||fete.hats&&fete.hats.has(p.id)?PARTY.hat(color(p)==='#d95f8c'?'#3aa7b8':'#e8476c'):''}<span class="sticker" style="font-size:${nameSize(p.display,W*.18,W*.86)}px">${esc(p.display)}</span></button>`).join('')}${more?`<button class="more" data-tab2="friends">+${more}</button>`:''}</div>`);
   /* the TV: whatever you played last, or the box you just picked */
-  const L=lastPlayed(),G=GAMES.slice().sort((a,b)=>(L[b.id]||0)-(L[a.id]||0)),g=GAMES.find(x=>x.id===onTV)||G[0],s=sum(g);
-  put('#tv',`<div class="set">${ART.tvset(show.map(color),wide)}</div><div class="deco">${fete.deco||(env.season==='winter'?PARTY.deco('winter'):ART.deco(env.season))}</div><div id="screen">${ART.scene(g)}<div class="osd"><div class="pz">${L[g.id]?'II LAST PLAYED '+ago(L[g.id]).toUpperCase():'NEW GAME'}</div><div class="n">${esc(g.name)}</div><div class="low"><div class="de">${esc(s||g.tagline)}</div><button id="playbtn" data-act="play" data-id="${g.id}">&#9654; ${s?'Continue':'Play'}</button></div></div><div class="scan"></div></div>${fete.top||''}`);
+  const L=lastPlayed(),waits=x=>S.matches.some(m=>m.game===x.id),G=GAMES.slice().sort((a,b)=>waits(b)-waits(a)||(L[b.id]||0)-(L[a.id]||0)),open1=S.matches[0],g=GAMES.find(x=>x.id===(onTV||open1&&open1.game))||G[0],s=sum(g),match=S.matches.find(m=>m.game===g.id);
+  put('#tv',`<div class="set">${ART.tvset(show.map(color),wide)}</div><div class="deco">${fete.deco||(env.season==='winter'?PARTY.deco('winter'):ART.deco(env.season))}</div><div id="screen">${ART.scene(g)}<div class="osd"><div class="pz">${match?`${esc(match.host).toUpperCase()} IS WAITING · ${match.players} OF ${match.seats} IN`:L[g.id]?'II LAST PLAYED '+ago(L[g.id]).toUpperCase():'NEW GAME'}</div><div class="n">${esc(g.name)}</div><div class="low"><div class="de">${esc(match&&match.title||s||g.tagline)}</div>${match?`<button id="playbtn" class="join" data-act="join" data-id="${g.id}" data-code="${match.code}">Join in</button> <button class="solo" data-act="play" data-id="${g.id}">${s?'Continue':'Play'}</button>`:`<button id="playbtn" data-act="play" data-id="${g.id}">&#9654; ${s?'Continue':'Play'}</button>`}</div></div><div class="scan"></div></div>${fete.top||''}`);
   /* the shelf: what you played last faces out, the rest are spines. Panning over them opens the whole shelf. */
   const soon=(window.COMING||[]).filter(c=>!GAMES.some(x=>x.id===c.id)),boxes=[...G.map(x=>({g:x})),...soon.map(x=>({g:x,soon:1}))],T=boxes.length,face=T>3?3:Math.min(2,T),room=T>3?4:6,hid=Math.max(0,T-face-room);
-  put('#shelf',`<div class="case" style="--cols:${wide?Math.min(5,Math.max(3,T)):3}"><div class="row${T>3?' many':''}">${boxes.map(({g:x,soon:q},i)=>`<button class="box${q?' soon':''}${x.id===g.id?' playing':''}${i>=face?' side':''}${i>=face+room?' hid':''}" data-act="${q?'soon':'pick'}" data-id="${esc(x.id)}" style="--i:${Math.min(i,14)}" aria-label="${esc(x.name)}${q?', coming soon':x.id===g.id?', on the TV':''}"><span class="shell">${ART.cover(x)}</span><span class="spine" style="--c:${esc((x.colors||['#555'])[0])}"><b>${esc(x.name)}</b></span><span class="lbl">${q?'Coming soon':x.id===g.id?'On the TV':L[x.id]?ago(L[x.id]):'New'}</span></button>`).join('')}${hid?`<button class="morebox" data-act="shelf" aria-label="Show all ${T} games">+${hid} more</button>`:''}</div><div class="plank">${dress.edge||''}</div></div>`);
+  put('#shelf',`<div class="case" style="--cols:${wide?Math.min(5,Math.max(3,T)):3}"><div class="row${T>3?' many':''}">${boxes.map(({g:x,soon:q},i)=>`<button class="box${q?' soon':''}${x.id===g.id?' playing':''}${i>=face?' side':''}${i>=face+room?' hid':''}" data-act="${q?'soon':'pick'}" data-id="${esc(x.id)}" style="--i:${Math.min(i,14)}" aria-label="${esc(x.name)}${q?', coming soon':x.id===g.id?', on the TV':''}"><span class="shell">${ART.cover(x)}</span><span class="spine" style="--c:${esc((x.colors||['#555'])[0])}"><b>${esc(x.name)}</b></span><span class="lbl${S.matches.some(m=>m.game===x.id)?' live':''}">${q?'Coming soon':S.matches.some(m=>m.game===x.id)?'Join '+esc(S.matches.find(m=>m.game===x.id).host):x.id===g.id?'On the TV':L[x.id]?ago(L[x.id]):'New'}</span></button>`).join('')}${hid?`<button class="morebox" data-act="shelf" aria-label="Show all ${T} games">+${hid} more</button>`:''}</div><div class="plank">${dress.edge||''}</div></div>`);
   /* pegs: people who are away, and always one empty peg for someone new */
   const pm=off.length>4?3:off.length,peg=off.slice(0,pm);
   put('#pegs',`<div class="rail"></div><div class="row">${peg.map(p=>`<button class="peg" data-act="who" data-id="${esc(p.id)}" aria-label="${esc(p.display)} is away"><span class="nm" style="font-size:${Math.max(14,nameSize(p.display,18,66))}px">${esc(p.display)}</span>${ART.hung(color(p))}</button>`).join('')}${off.length>pm?`<button class="peg" data-tab2="friends"><span class="nm" style="font-size:18px">+${off.length-pm} more</span>${ART.hung('#8a7a6a')}</button>`:''}<button class="peg" data-act="invite" aria-label="Invite someone new"><span class="nm" style="font-size:18px">invite</span>${ART.spare()}</button></div>`);
@@ -169,7 +170,7 @@ function open(html){sheet.innerHTML=`<div class="paper">${html}<button class="x"
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});sheet.addEventListener('close',()=>{sheet.dataset.note=''});
 const card=(p,o)=>`<div class="prof"><span class="mini">${ART.pad(color(p),o)}</span><div><h2>${esc(p.display)}</h2><p class="dim">@${esc(p.username)}</p></div></div>`;
 const ACT={...EXTRA,
-  close(){sheet.close()},play(d){play(d.id)},
+  close(){sheet.close()},play(d){play(d.id)},join(d){play(d.id,d.code)},
   who(d){const p=prof(d.id)||Hub.me(),me=p.id===Hub.me().id,o=me||Hub.isOnline(p);open(`${card(p,o)}<p>${me?'You are here.':o?`Here now. ${esc(p.status||'In the hub')}.`:`Controller is on its peg. Last seen ${ago(p.last_seen)}.`}</p>${posterOf(p.id)?`<div class="picked">${art(posterOf(p.id))}</div>`:''}${me?`<button data-act="me">My profile</button>${S.room&&!posterOf(p.id)?' <button class="primary" data-act="pickposter">Pick a poster</button>':''}`:''}`)},
   me(){sheet.close();go('me')},
   invite(){open(`<h2>Room for one more</h2><p>${esc(Hub.name)} is invite-only. Make a code, send it to them, and their controller goes up on the wall.</p><button class="primary" data-act="me">Make an invite code</button>`)},
@@ -244,7 +245,7 @@ async function rMe(m){const me=Hub.me();
   m.innerHTML=`<h1>Me</h1>${ios&&!standalone?`<div class="banner">For the full-screen app: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ${esc(Hub.name)} from its icon.</div>`:''}<div class="card"><div class="prof">${av(me,'lg')}<div><h2>${esc(me.display)}</h2><span class="dim">@${esc(me.username)}</span></div></div>
    <label for="dn">Display name</label><div class="row"><input id="dn" value="${esc(me.display)}" maxlength="16" style="flex:1"><button class="sm" id="sdn">Save</button></div>
    <label>Controller color</label><div class="swatches"><button data-avc="wolf" class="auto ${AVC[me.avatar]?'':'on'}">Pick for me</button>${Object.entries(AVC).map(([k,c])=>`<button data-avc="${k}" class="${me.avatar===k?'on':''}" style="background:${c}" aria-label="${k}"></button>`).join('')}</div></div>
-  ${posterCard()}
+  ${posterCard()}${liveCard()}
   <h2>Invite someone</h2><div class="card"><p class="small dim" style="margin-top:0">${esc(Hub.name)} is invite-only. Make a code and send it to them with the link to this page. Each code works once.</p>
    <button class="primary" id="mkinv">Create invite code</button><div id="invs" class="list" style="margin-top:12px"></div></div>
   <h2>Account</h2><div class="card"><label for="npw">New password</label><div class="row"><input id="npw" type="password" autocomplete="new-password" minlength="6" style="flex:1"><button class="sm" id="spw">Change</button></div>
@@ -258,7 +259,7 @@ async function rMe(m){const me=Hub.me();
   $('#mkinv').onclick=async()=>{try{await Hub.createInvite();li()}catch(e){fail(e)}};
   $('#invs').addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;const t=`Join me on ${Hub.name}! ${location.href.split('#')[0]}  Invite code: ${b.dataset.copy}`;
     if(navigator.share)navigator.share({text:t}).catch(()=>{});else navigator.clipboard.writeText(t).then(()=>toast('Copied the invite message.'),()=>toast(esc(t)))});
-  li();wire(m);hangArt()}
+  li();wire(m);hangArt();fillLive()}
 
 /* ---------------- wiring ---------------- */
 function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -272,14 +273,17 @@ function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)re
   try{if(d.acc){await Hub.respondFriend(+d.acc,true);toast('You are now friends.')}else if(d.dec)await Hub.respondFriend(+d.dec,false);else if(d.unf)await Hub.removeFriend(+d.unf);else if(d.addu){await Hub.requestFriend(d.addu);toast('Friend request sent.')}else return;
     await refresh('friends');shell();render()}catch(err){fail(err)}}}
 
-function stopLive(){if(unsub)unsub();if(unroom)unroom();unsub=unroom=null;dz.busy=0;clearInterval(hb)}
+function stopLive(){if(unsub)unsub();if(unroom)unroom();if(unlive)unlive();unsub=unroom=unlive=null;S.matches=[];dz.busy=0;clearInterval(hb)}
 function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
   if(S.room)unroom=Hub.watchRoom(async()=>{await refreshRoom();if(tab==='home')render()});
+  /* matches waiting for players, and a nudge the moment someone opens or leaves the hub */
+  let here='',told=new Set(),nudge=0;unlive=Hub.watchMatches(L=>{const me=Hub.me();if(!me)return;const h=(L.here||[]).slice().sort().join();if(h!==here){here=h;clearTimeout(nudge);nudge=setTimeout(()=>Hub.me()&&refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()}),1500)}
+    S.matches=L.filter(m=>!m.full&&m.hostId!==me.id&&GAMES.some(g=>g.id===m.game));
+    for(const m of S.matches){const k=m.game+m.code,g=GAMES.find(x=>x.id===m.game);if(!told.has(k)&&tab!=='home')toast(`<span><b>${esc(m.host)}</b> started ${esc(g.name)}</span><button data-join="${m.code}" data-id="${esc(m.game)}">Join</button>`,9000);told.add(k)}if(tab==='home')render()},{here:true});
   unsub=Hub.subscribe(async(kind,row)=>{const me=Hub.me();if(!me)return;
     if(kind==='activity'){await refresh('feed');if(row&&row.user_id!==me.id){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${esc(row.text)}</span>`)}}
     else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='reply'?'wrote back':row.meta&&row.meta.photo?'shared a photo':'left a note'}</span>`)}}
     else if(kind==='friends'){await refresh('friends');if(row&&row.addressee===me.id&&row.status==='pending'){const p=prof(row.requester);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> sent you a friend request</span>`)}if(!typing())shell()}
-    else if(kind==='profile'){const i=S.members.findIndex(p=>p.id===row.id);if(i>=0)S.members[i]=Object.assign(S.members[i],row);else await refresh('members')}
     else await refresh();if(tab!=='me'&&tab!=='boards'&&!typing())render()})}
 
 addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(Hub.me()&&TABS.some(x=>x[0]===t)&&t!==tab){go(t)}});

@@ -15,6 +15,7 @@ const err=m=>{const e=new Error(m);e.user=true;throw e};
 const cleanUser=u=>{u=String(u||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,16}$/.test(u))err('Usernames are 3–16 letters, numbers or underscores.');return u};
 
 /* ---------------- Supabase backend ---------------- */
+let dialing=null;const redial=RT=>dialing||(dialing=(async()=>{try{await Promise.race([RT.disconnect(),new Promise(r=>setTimeout(r,1500))])}catch(e){}RT.connect();setTimeout(()=>{dialing=null},3000)})());
 function live(){
   const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'hub-auth'}});
   let me=null;
@@ -64,7 +65,7 @@ function live(){
     async hideDesign(id){await q(sb.rpc('hide_design',{p_id:id}))},
     async design(id){return q(sb.from('designs').select('svg,status,note').eq('id',id).maybeSingle())},
     async startDesign(d){const{data,error}=await sb.functions.invoke('poster',{body:d});if(error)err('The poster machine is not answering. Try again in a minute.');if(data.error)err(data.error);return data.id},
-    watchRoom(cb){const ch=sb.channel('hub-room').on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>cb()).on('postgres_changes',{event:'*',schema:'public',table:'posters'},()=>cb()).subscribe();return()=>sb.removeChannel(ch)},
+    watchRoom(cb){const ch=sb.channel('hub-room').on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>{B._used(1);cb()}).on('postgres_changes',{event:'*',schema:'public',table:'posters'},()=>{B._used(1);cb()}).subscribe();return()=>sb.removeChannel(ch)},
     async recent(){return q(sb.from('saves').select('game,updated_at').eq('user_id',me.id))},
     async members(){return q(sb.from('profiles').select('*').order('display'))},
     async friendships(){return q(sb.from('friendships').select('*'))},
@@ -76,14 +77,34 @@ function live(){
     async removeFriend(id){await q(sb.from('friendships').delete().eq('id',id))},
     async createInvite(){return q(sb.rpc('create_invite'))},
     async myInvites(){return q(sb.from('invites').select('*').eq('created_by',me.id).order('created_at',{ascending:false}))},
-    subscribe(cb){const ch=sb.channel('hub-live').on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>cb(evt(p.new),p.new))
-        .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},p=>cb('friends',p.new))
-        .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles'},p=>cb('profile',p.new)).subscribe();return()=>sb.removeChannel(ch)},
+    /* live play (schema.sql, last section): the pipe Hub.room is built on. Private channels, so only members get in. */
+    async _ready(){return q(sb.rpc('live_ready'))},
+    async _count(n){await q(sb.rpc('live_count',{p_n:Math.round(n)}))},
+    async liveReport(){return q(sb.rpc('live_report'))},
+    _wire(topic,key,on){let ch=null,up=false,dead=false,meta=null,gen=0,dog=0;const RT=sb.realtime,wait=ms=>new Promise(r=>setTimeout(r,ms));
+      const status=(u,why)=>{clearTimeout(dog);if(!u&&!dead)dog=setTimeout(build,why==='denied'?60000:15000);if(u!==up||why==='denied'){up=u;on.status(u,why)}};
+      async function build(){if(dead)return;const g=++gen;clearTimeout(dog);dog=setTimeout(build,20000);
+        try{if(ch){const o=ch;ch=null;await Promise.race([sb.removeChannel(o),wait(1500)]);try{o.teardown()}catch(e){}}
+          const{data:{session}}=await sb.auth.getSession();if(dead||g!==gen)return;if(!session)return status(false,'denied');await RT.setAuth();if(dead||g!==gen)return;
+          const c=ch=sb.channel(topic,{config:{private:true,broadcast:{self:false,ack:false},presence:{key,enabled:true}}});
+          c.on('presence',{event:'sync'},()=>{if(c===ch){B._used(1);on.pres(c.presenceState())}}).on('broadcast',{event:'m'},p=>{if(c===ch)on.cast(p.payload)})
+           .subscribe((s,e)=>{if(c!==ch||dead)return;if(s==='SUBSCRIBED')status(true);else if(/unauthorized|permission|do not have/i.test(e&&e.message||'')){gen++;const o=ch;ch=null;sb.removeChannel(o);status(false,'denied')}else status(false,s)})}
+        catch(e){status(false,'error')}}
+      build();
+      return{track(m){meta=m;if(ch&&up)ch.track(m).catch(()=>{})},untrack(){meta=null;if(ch&&up)ch.untrack().catch(()=>{})},cast(m){if(ch&&up)ch.send({type:'broadcast',event:'m',payload:m}).catch(()=>{})},
+        // a phone that slept can be left holding a dead connection that still looks open, so start a fresh one
+        wake(){if(!dead)sb.auth.getSession().then(()=>sb.realtime.setAuth()).catch(()=>{}).then(()=>redial(sb.realtime)).then(()=>{if(!up&&!dead){clearTimeout(dog);dog=setTimeout(build,6000)}})},
+        drop(ms){RT.disconnect();setTimeout(()=>RT.connect(),ms||3000)},
+        close(){dead=true;gen++;clearTimeout(dog);const o=ch;ch=null;if(o)setTimeout(()=>sb.removeChannel(o),0)}}},
+    subscribe(cb){const ch=sb.channel('hub-live').on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>{B._used(1);cb(evt(p.new),p.new)})
+        .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},p=>{B._used(1);cb('friends',p.new)}).subscribe();return()=>sb.removeChannel(ch)},
   }}
 
 /* ---------------- Local test backend (this device only) ---------------- */
 function mock(){
   const K='hub-test-db',S='hub-test-session';
+  /* ?as=2 makes this tab a second pretend player, ?as=3 a third… so live play can be tried in one browser */
+  const AS=(()=>{const m=/[?&]as=(\d)/.exec(location.search);try{if(m)sessionStorage.setItem('hub-test-as',m[1]);return +sessionStorage.getItem('hub-test-as')||0}catch(e){return 0}})();
   const db=()=>{let d;try{d=JSON.parse(localStorage.getItem(K))}catch(e){}if(!d)d={users:[],profiles:[],invites:[{code:'TEST-0000',created_by:null}],friendships:[],saves:[],scores:[],activity:[],seq:1};return d};
   const put=d=>localStorage.setItem(K,JSON.stringify(d));
   let me=null;const listeners=[];const emit=(t,r)=>listeners.forEach(f=>{try{f(t,r)}catch(e){}});
@@ -91,7 +112,7 @@ function mock(){
   const delay=v=>new Promise(r=>setTimeout(()=>r(v),40));
   return{
     mode:'test',
-    async init(){const d=db(),id=localStorage.getItem(S);me=d.profiles.find(p=>p.id===id)||null;return me},
+    async init(){const d=db();let id=localStorage.getItem(S);if(id&&AS>1){id='as'+AS;if(!d.profiles.some(p=>p.id===id)){d.profiles.push({id,username:'player'+AS,display:'Player '+AS,avatar:'wolf',created_at:new Date().toISOString(),last_seen:new Date().toISOString(),status:''});put(d)}}me=d.profiles.find(p=>p.id===id)||null;return me},
     me:()=>me,
     async signUp(username,password,code,display){username=cleanUser(username);if((password||'').length<6)err('Passwords need at least 6 characters.');const d=db();code=String(code||'').trim().toUpperCase();
       const inv=d.invites.find(i=>i.code===code&&!i.used_by);if(!inv)err('That invite code is not valid or has already been used.');if(d.profiles.some(p=>p.username===username))err('That username is taken.');
@@ -145,6 +166,20 @@ function mock(){
     async removeFriend(id){const d=db();d.friendships=d.friendships.filter(f=>f.id!==id);put(d);emit('friends',{})},
     async createInvite(){const d=db();if(d.invites.filter(i=>i.created_by===me.id&&!i.used_by).length>=10)err('You already have 10 unused invite codes.');const c=Math.random().toString(16).slice(2,6).toUpperCase()+'-'+Math.random().toString(16).slice(2,6).toUpperCase();d.invites.push({code:c,created_by:me.id,created_at:new Date().toISOString()});put(d);return c},
     async myInvites(){return delay(db().invites.filter(i=>i.created_by===me.id).reverse())},
+    async _ready(){return Date.now()},
+    async _count(n){const d=db();d.live=(d.live||0)+n;put(d)},
+    async liveReport(){return delay({today:db().live||0,month:db().live||0})},
+    /* same shape as the real pipe, but it only reaches other tabs of this browser */
+    _wire(topic,key,on){if(typeof BroadcastChannel!=='function')return{track(){},untrack(){},cast(){},wake(){},drop(){},close(){}};
+      const bc=new BroadcastChannel('hub-live:'+topic),r=Math.random().toString(36).slice(2),L=new Map();let up=false,dead=false,meta=null;
+      const tell=(p,m)=>bc.postMessage({p,r,k:key,m}),pres=()=>{if(!up)return;const s={};if(meta)s[key]=[meta];for(const x of L.values())(s[x.k]=s[x.k]||[]).push(x.m);on.pres(s)};
+      const open=()=>{if(dead)return;up=true;L.clear();tell('who');on.status(true);pres()};
+      bc.onmessage=e=>{const x=e.data;if(!up||dead)return;if(x.cast)return on.cast(x.cast);
+        if(x.p==='who'){if(meta)tell('in',meta)}else if(x.p==='in'){const o=L.get(x.r);L.set(x.r,{k:x.k,m:x.m,at:Date.now()});if(!o||JSON.stringify(o.m)!==JSON.stringify(x.m))pres()}else if(x.p==='out'&&L.delete(x.r))pres()};
+      const beat=setInterval(()=>{if(!up)return;if(meta)tell('in',meta);let g=false;for(const[k,x]of L)if(Date.now()-x.at>65000)L.delete(k),g=true;if(g)pres()},2000);setTimeout(open,30);
+      const off=()=>{if(up&&meta)tell('out')};addEventListener('pagehide',off);
+      return{track(m){meta=m;if(up){tell('in',m);pres()}},untrack(){off();meta=null;pres()},cast(m){if(up)bc.postMessage({cast:m})},wake(){},drop(ms){off();up=false;on.status(false,'dropped');setTimeout(open,ms||3000)},
+        close(){off();dead=true;up=false;clearInterval(beat);removeEventListener('pagehide',off);setTimeout(()=>bc.close(),50)}}},
     subscribe(cb){listeners.push(cb);const f=e=>{if(e.key===K)cb('sync',{})};addEventListener('storage',f);return()=>{listeners.splice(listeners.indexOf(cb),1);removeEventListener('storage',f)}},
   }}
 
@@ -153,6 +188,172 @@ B.isOnline=p=>p&&Date.now()-new Date(p.last_seen).getTime()<ONLINE_MS;
 B.configured=LIVE;
 B.name=CFG.name||'Hearthside';
 window.Hub=B;
+
+/* ---------------- Live play: Hub.room, matches and who's-here ----------------
+   One system for every game (docs/ADDING_A_GAME.md, "Live play"). Each backend supplies _wire(topic, key, on): a pipe with
+   a who's-connected list. Everything else lives here: arrivals, dropped connections, seats, hosts, sending as little as possible.
+   Alone in a room, nothing is sent after joining. */
+(function(){
+  if(!B._wire){B.room=()=>null;B.openMatch=()=>null;B.joinMatch=()=>null;B.watchMatches=()=>()=>{};B.linkedMatch=()=>null;return}
+  const BUDGET=CFG.liveBudget||60;           // messages a second for a whole room, all copies counted (Supabase Free allows 100 for the project)
+  const rnd=n=>{const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789',b=crypto.getRandomValues(new Uint8Array(n));return Array.from(b,x=>a[x%a.length]).join('')};
+  const pnow=()=>performance.now(),obj=v=>v&&typeof v==='object'?v:null,num=(v,d)=>Number.isFinite(v)?v:d;
+  const SS={get(k){try{return JSON.parse(sessionStorage.getItem(k))}catch(e){return null}},set(k,v){try{v==null?sessionStorage.removeItem(k):sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+  let skew=0,readyP=null;const time=()=>Date.now()+skew,rooms=new Set();
+  // false until the owner has run the live-play part of schema.sql, or while signed out
+  B.liveReady=()=>readyP||(readyP=(async()=>{const a=Date.now(),s=await B._ready().catch(()=>null);if(!s){setTimeout(()=>{readyP=null},30000);return false}skew=+s-(a+Date.now())/2;return true})());
+
+  /* ---- usage estimate: every live message this device sent or received ---- */
+  let used=0;const UK='hub-live-n';
+  const stash=()=>{if(!used)return;try{localStorage.setItem(UK,(+localStorage.getItem(UK)||0)+used);used=0}catch(e){}};
+  async function report(){stash();let n=0;try{n=+localStorage.getItem(UK)||0;if(n)localStorage.removeItem(UK)}catch(e){}if(n)try{await B._count(n)}catch(e){used+=n;stash()}}
+  B._used=n=>{used+=n};setInterval(()=>{if(used>200||used&&!rooms.size)stash()},20000);setInterval(()=>{if(B.me())report()},300000);
+  addEventListener('pagehide',stash);
+
+  /* ---- a room ---- */
+  function make(topic,o){
+    const uid=B.me().id,c=rnd(8),id=o.perDevice?uid+'#'+c:uid,peers=new Map(),byes=new Set(),H={},t0=o.t||0;
+    const my={t:t0,r:t0,j:0,name:String(B.me().display||'').slice(0,24),info:obj(o.info)||{}};
+    let wire=null,status='connecting',opened=false,synced=false,batch=false,crew=null,closed=false,hid=document.hidden,hidAt=0,shared=o.shared===undefined?null:o.shared,ver=o.shared?1:0,share=false,hostId=null,timer=0,
+      hi=false,ask=false,bye=false,want,sentS='',lastS=-1e9,lastSend=-1e9,q=[],tok=12,tokAt=pnow(),aloneT=0,trackT=0,tracks=[],away=null;
+    const hold=o.hold||15000,maxRate=Math.min(15,o.rate||6);
+    const emit=(k,...a)=>(H[k]||[]).slice().forEach(f=>{try{f(...a)}catch(e){console.error(e)}});
+    const set=(s,why)=>{if(status!==s){status=s;emit('status',s,why)}};
+    const audience=()=>{let n=0;for(const p of peers.values())if(!p.away)n++;return n};
+    const rate=()=>{const n=audience()+1;return Math.max(.5,Math.min(maxRate,BUDGET/(n*n)))};
+    const view=p=>({id:p.id,name:p.name,info:p.info,away:p.away,me:false,host:p.id===hostId,state:p.state});
+    const mine=()=>({id,name:my.name,info:my.info,away:false,me:true,host:id===hostId,state:want});
+    const order=()=>[...peers.values(),{id,t:my.t}].sort((a,b)=>a.t-b.t||(a.id<b.id?-1:1));
+    function pickHost(){if(!synced||closed||batch)return;const L=[...peers.values()].map(p=>({id:p.id,r:p.r,away:p.away}));L.push({id,r:my.r,away:hid});
+      const live=L.filter(x=>!x.away),h=(live.length?live:L).sort((a,b)=>a.r-b.r||(a.id<b.id?-1:1))[0].id;if(h!==hostId){hostId=h;if(h===id&&shared!=null)share=true;emit('host',h,h===id);kick()}}
+    const meta=()=>({c,j:my.j,t:my.t,r:my.r,n:my.name,i:my.info});
+    // the server allows 5 presence updates per 30 s for each device
+    function track(){if(!wire||trackT)return;const n=pnow();tracks=tracks.filter(x=>n-x<30000);const w=tracks.length<3?0:Math.max(0,30500-(n-tracks[tracks.length-3]));
+      trackT=setTimeout(()=>{trackT=0;if(closed||!wire||status!=='open')return;tracks.push(pnow());B._used(1);wire.track(meta())},w)}
+    function changed(){emit('players',R.players());pickHost();kick()}
+    function meet(pid,m,viaHello){
+      if(byes.has(m.c))return null;let p=peers.get(pid);
+      if(p&&p.c!==m.c&&num(m.j,0)<p.j)return null;
+      const fresh=!p||p.c!==m.c;
+      if(!p){p={id:pid,name:'Player',info:{},t:num(m.t,time()),r:num(m.r,time()),j:0,away:false,hid:false,miss:0,state:null,trail:[]};peers.set(pid,p);p.isNew=true}
+      if(!fresh&&!viaHello&&p.heard)return p;                // a hello is newer than the who's-connected list
+      p.c=m.c;p.j=num(m.j,0);p.t=num(m.t,p.t);p.r=num(m.r,p.r);if(typeof m.n==='string'&&m.n)p.name=m.n.slice(0,24);if(obj(m.i))p.info=m.i;if(viaHello)p.heard=true;
+      if(fresh){hi=true;kick(40+Math.random()*200)}
+      if(p.isNew){p.isNew=false;emit('join',view(p));changed()}else if(viaHello){emit('update',view(p));changed()}
+      return p}
+    function drop(p){clearTimeout(p.goneT);peers.delete(p.id);emit('leave',view(p));changed()}
+    const setAway=(p,a)=>{if(p.away!==a){p.away=a;emit(a?'away':'back',view(p));changed()}};
+    function onPres(st){if(closed)return;const seen=new Set();batch=true;
+      for(const k in st){const L=st[k].filter(m=>m&&m.c);if(!L.length)continue;const m=L.reduce((a,b)=>num(b.j,0)>num(a.j,0)?b:a);
+        if(k===id){if(m.c!==c&&num(m.j,0)>my.j){batch=false;return elsewhere()}const t=Math.min(...L.map(x=>num(x.t,my.t)));if(t<my.t){my.t=t;track();hi=true}continue}   // same person, new device: keep their seat
+        if(byes.has(m.c))continue;seen.add(k);const p=meet(k,m,false);if(p&&p.miss){p.miss=0;clearTimeout(p.goneT);setAway(p,p.hid)}}
+      for(const p of [...peers.values()])if(!seen.has(p.id)&&!p.miss){p.miss=pnow();
+        p.goneT=setTimeout(()=>{setAway(p,true);p.goneT=setTimeout(()=>drop(p),hold)},2500)}
+      batch=false;if(st[id]||peers.size)synced=true;seatCheck();if(!closed)pickHost()}
+    function onCast(m){if(closed||!obj(m)||typeof m.f!=='string'||typeof m.c!=='string')return;B._used(1);
+      if(m.f===id){if(m.c!==c&&obj(m.h)&&num(m.h.j,0)>my.j)elsewhere();return}
+      if(m.b){byes.add(m.c);const p=peers.get(m.f);if(p&&p.c===m.c)drop(p);return}
+      let p=peers.get(m.f);if(obj(m.h)){p=meet(m.f,Object.assign({},m.h,{c:m.c}),true)||p}
+      if(!p||p.c!==m.c)return;
+      if(m.a===0||m.a===1){p.hid=!!m.a;setAway(p,p.hid||!!p.miss)}
+      if(m.q){hi=true;kick(40+Math.random()*200)}
+      if(num(m.z,0)&&m.f===hostId||num(m.z,0)&&!o.seats){o.seats=m.z;o.title=String(m.w||'').slice(0,40)}
+      if(obj(m.l)&&!o.seated&&m.l.indexOf(id)<0&&(m.l.length>=o.seats||m.k)){return R.leave(false,m.k?'started':'full')}
+      if(m.f===hostId&&obj(m.l)){R.locked=!!m.k;crew=m.k?m.l:null}
+      seatCheck();if(closed)return;
+      if(m.v!==undefined&&num(m.v,0)>=ver&&(m.v>ver||m.f===hostId||shared==null)){ver=m.v;shared=m.g;emit('shared',shared)}
+      if(obj(m.s))got(p,m.s);
+      if(Array.isArray(m.e))for(const e of m.e)if(Array.isArray(e)&&typeof e[0]==='string')emit('msg',e[0],e[1],view(p))}
+    function got(p,s){const n=pnow(),gap=1000/rate(),L=p.trail,last=L[L.length-1];
+      if(last&&n-last.at>gap*1.6)L.push({at:n-gap,s:last.s});L.push({at:n,s});while(L.length>5)L.shift();p.state=s;emit('state',view(p))}
+    function seatCheck(){if(!o.seats||o.seated||!opened)return;const L=order();if(L.length>o.seats&&L.findIndex(x=>x.id===id)>=o.seats)R.leave(false,'full')}
+    /* one message carries everything that's waiting: hello, position and events */
+    function pump(){timer=0;if(closed||status!=='open')return;const n=pnow(),a=audience();
+      if(!a&&!bye){q=[];if(!peers.size)hi=false;sentS='';return}
+      const per=rate();tok=Math.min(12,tok+(n-tokAt)/1000*Math.max(3,per));tokAt=n;
+      const ss=want===undefined?'':JSON.stringify(want),sGap=1000/per,sDue=ss!==sentS&&n-lastS>=sGap-2,eDue=q.length>0&&n-lastSend>=60&&tok>=1,must=hi||ask||away!==null||share;
+      if(must||sDue||eDue){const m={f:id,c};
+        if(must){if(hi||ask)m.h={n:my.name,i:my.info,t:my.t,r:my.r,j:my.j};if(ask)m.q=1;m.a=hid?1:0;away=null;
+          if(hostId===id){if(shared!=null){m.g=shared;m.v=ver}if(o.seats){m.l=R.locked&&crew||order().map(x=>x.id);m.z=o.seats;m.w=o.title||'';if(R.locked)m.k=1}}hi=ask=share=false;if(want!==undefined&&m.h)m.s=want}
+        if(ss&&(ss!==sentS||m.s))m.s=want;if(m.s){sentS=ss;lastS=n}
+        if(q.length){m.e=q;q=[];tok--}
+        lastSend=n;B._used(1);wire.cast(m)}
+      const w=[];if(want!==undefined&&JSON.stringify(want)!==sentS)w.push(lastS+1000/per-n);if(q.length)w.push(Math.max(60-(n-lastSend),tok<1?(1-tok)/Math.max(3,per)*1000:0));if(w.length)kick(Math.max(8,Math.min(...w)))}
+    let due=0;function kick(ms){const at=pnow()+(ms||0);if(timer&&due<=at)return;clearTimeout(timer);due=at;timer=setTimeout(pump,ms||0)}
+    function elsewhere(){if(status==='elsewhere')return;if(wire)wire.close();wire=null;clearTimers();peers.clear();opened=synced=false;hostId=null;set('elsewhere');lobbySync()}
+    function clearTimers(){clearTimeout(timer);clearTimeout(trackT);clearTimeout(aloneT);timer=trackT=0;for(const p of peers.values())clearTimeout(p.goneT)}
+    async function connect(){set('connecting');const ok=await B.liveReady();if(closed)return;if(!ok){set('off');aloneT=setTimeout(connect,35000);return}
+      const n=time();my.j=n;if(!my.t)my.t=n;my.r=my.r&&!opened&&o.t&&o.keepHost?my.r:n;
+      if(wire)wire.close();wire=B._wire('hs:'+topic,id,{status(up,why){if(closed)return;if(up){const again=opened;opened=true;if(again){my.r=time();ask=true}set('open');track();pickHost();emit('open',again);kick();lobbySync();
+            if(o.mustExist&&!again)aloneT=setTimeout(()=>{if(!closed&&!peers.size)R.leave(false,'gone')},6000)}
+          else set(why==='denied'?'off':'down',why)},pres:onPres,cast:onCast})}
+    function onHide(){if(document.hidden===hid||closed)return;hid=document.hidden;
+      if(hid){hidAt=pnow();if(opened&&peers.size){away=1;pump()}pickHost()}
+      else{if(status==='elsewhere')return connect();const slept=pnow()-hidAt;if(slept>3000){my.r=time();track()}away=0;ask=true;if(slept>10000&&wire)wire.wake();pickHost();kick()}}
+    function onNet(){if(!closed&&wire)wire.wake()}
+    function onGone(){R.leave(true)}
+    document.addEventListener('visibilitychange',onHide);addEventListener('online',onNet);addEventListener('pagehide',onGone);
+    const back=e=>{if(e.persisted&&closed==='page'){closed=false;byes.clear();connect()}};addEventListener('pageshow',back);
+    const R={topic,code:o.code||null,locked:false,get seats(){return o.seats||0},get title(){return o.title||''},
+      get id(){return id},get status(){return status},get host(){return hostId},get isHost(){return hostId===id},get shared(){return shared},get rate(){return rate()},
+      on(k,f){(H[k]=H[k]||[]).push(f);if(k==='status')setTimeout(()=>f(status),0);return()=>{H[k]=H[k].filter(x=>x!==f)}},
+      players(){return order().map(x=>x.id===id?mine():view(x))},
+      others(){return[...peers.values()].map(view)},
+      /* something happened: arrives once, in order. false = nobody was there to hear it */
+      send(kind,data){if(closed||status!=='open'||!audience()||q.length>60)return false;q.push([String(kind),data===undefined?null:data]);kick();return true},
+      /* where I am right now: call it every frame, only changes are sent and only as often as the room can afford */
+      state(s){want=s;if(!timer&&status==='open'&&peers.size)kick()},
+      /* where someone is right now, smoothed between updates */
+      at(pid){const p=peers.get(pid);if(!p||!p.trail.length)return null;const L=p.trail,sm=o.smooth||{},gap=1000/rate(),T=pnow()-gap*1.15;let i=L.length-1;while(i>0&&L[i-1].at>T)i--;
+        const b=L[i],a=L[i-1];if(!a||T>=b.at||(sm.same&&a.s[sm.same]!==b.s[sm.same]))return b.s;const f=Math.max(0,Math.min(1,(T-a.at)/(b.at-a.at||1))),r=Object.assign({},b.s);
+        for(const k of sm.move||['x','y','z'])if(Number.isFinite(a.s[k])&&Number.isFinite(b.s[k]))r[k]=a.s[k]+(b.s[k]-a.s[k])*f;
+        for(const k of sm.turn||['r'])if(Number.isFinite(a.s[k])&&Number.isFinite(b.s[k])){let d=(b.s[k]-a.s[k])%(2*Math.PI);if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;r[k]=a.s[k]+d*f}return r},
+      setInfo(i){my.info=obj(i)||{};if(status==='open'){track();hi=true;kick()}},
+      /* host only: the score, the turn, the map… anyone who joins or comes back is given the latest */
+      share(g){if(closed||status!=='open'||!R.isHost)return false;shared=g;ver++;share=true;kick();save();return true},
+      lock(on=true){R.locked=!!on;crew=on?order().map(x=>x.id):null;lobbySync();if(R.isHost){share=true;kick()}},
+      takeOver(){if(status==='elsewhere')connect()},
+      leave(page,why){if(closed&&closed!=='page')return;const was=closed;if(!was&&status==='open'&&peers.size&&wire)wire.cast({f:id,c,b:1}),B._used(1);if(page){save()}else if(o.code)SS.set('hub-match',null);
+        closed=page===true?'page':true;clearTimers();if(wire)wire.close();wire=null;peers.clear();opened=synced=false;hostId=null;lobbySync();
+        if(closed===true){rooms.delete(R);document.removeEventListener('visibilitychange',onHide);removeEventListener('online',onNet);removeEventListener('pagehide',onGone);removeEventListener('pageshow',back);set(why||'closed')}},
+      _drop(ms){if(wire)wire.drop(ms)}};
+    function save(){if(o.code)SS.set('hub-match',{game:o.game,code:o.code,seats:o.seats,title:o.title,t:my.t,mine:!!o.mine||R.isHost,shared:JSON.stringify(shared||0).length<1e5?shared:null,at:Date.now(),uid})}
+    if(o.code){R.on('host',save);R.on('open',()=>{setTimeout(()=>{if(!closed)o.seated=true},8000);save()})}
+    // tell the lobby about a match while I'm its host and it's still open to join
+    let lob=null;function lobbySync(){if(!o.code)return;const show=!closed&&status==='open'&&R.isHost&&!R.locked;
+      if(show){const e={k:'m',g:o.game,c:o.code,n:peers.size+1,s:o.seats,h:my.name,u:uid,w:String(o.title||'').slice(0,40)};lob=lob||lobby();lob.say(e)}else if(lob){lob.stop();lob=null}}
+    R.on('host',lobbySync);R.on('players',lobbySync);
+    rooms.add(R);connect();return R}
+
+  /* ---- the lobby: which matches are open right now, and who has the hub open ---- */
+  let L=null;
+  function lobby(){
+    if(!L){const me=B.me(),subs=new Set(),says=new Map();let wire=null,list=[],trackT=0,last='',times=[],dead=false,retry=0;
+      const track=()=>{if(trackT)return;const n=pnow();times=times.filter(x=>n-x<30000);trackT=setTimeout(()=>{trackT=0;const e=[...says.values()].pop();const j=JSON.stringify(e||0);if(!wire||!wire.up||j===last)return;last=j;times.push(pnow());B._used(1);e?wire.track(e):wire.untrack()},times.length<3?30:Math.max(30,30500-(n-times[times.length-3])))};
+      L={list:()=>list,subs,says,track,close(){dead=true;clearTimeout(trackT);clearTimeout(retry);if(wire)wire.close();L=null}};
+      const go=async()=>{if(!await B.liveReady()){if(!dead)retry=setTimeout(go,35000);return}if(dead)return;
+        wire=B._wire('hs:lobby',me.id+':'+rnd(6),{status(up){wire&&(wire.up=up);if(up){last='';track()}else if(list.length){list=[];subs.forEach(f=>f(list))}},
+          pres(st){B._used(1);const m=new Map(),here=new Set();for(const k in st)for(const e of st[k]){if(!e)continue;if(e.k==='m'&&typeof e.g==='string'&&/^[A-Z0-9]{4}$/.test(e.c))m.set(e.g+e.c,{game:e.g,code:e.c,players:num(e.n,1),seats:num(e.s,4),host:String(e.h||'').slice(0,24),hostId:e.u,title:String(e.w||''),full:num(e.n,1)>=num(e.s,4)});if(e.k==='h')here.add(e.u)}
+            list=[...m.values()];list.here=[...here];subs.forEach(f=>f(list))},cast(){}})};
+      go()}
+    const me=L,key={};return{say(e){me.says.set(key,e);me.track()},stop(){me.says.delete(key);me.track();quit()}};
+    function quit(){setTimeout(()=>{if(L===me&&!me.subs.size&&!me.says.size)me.close()},50)}}
+
+  /* ---- what games call ---- */
+  const okName=n=>/^[a-z0-9][a-z0-9:_-]{0,47}$/.test(n),usable=()=>{const m=B.me();return m&&!m.pending};
+  // the options are required: Nibble Nook's first live version calls Hub.room(name) alone and expects an older draft, so it gets null and carries on as before
+  B.room=(name,o)=>o&&okName(name)&&usable()?make('room:'+name,Object.assign({},o)):null;
+  B.openMatch=(game,o)=>{if(!okName(game)||!usable())return null;const code=rnd(4);return make(`match:${game}:${code}`,Object.assign({hold:120000,seats:4},o,{game,code,seated:true,mine:true}))};
+  B.joinMatch=(game,code,o)=>{code=String(code||'').toUpperCase();if(!okName(game)||!usable()||!/^[A-Z0-9]{4}$/.test(code))return null;
+    const s=SS.get('hub-match'),b=s&&s.game===game&&s.code===code&&s.uid===B.me().id?s:null;
+    return make(`match:${game}:${code}`,Object.assign({hold:120000},o,{seats:0},b?{t:b.t,seats:b.seats,title:b.title,shared:b.shared||undefined,seated:true,mine:b.mine,mustExist:!b.mine}:{mustExist:true},{game,code}))};
+  B.watchMatches=(cb,o)=>{if(!usable())return()=>{};const x=lobby(),me=L;me.subs.add(cb);if(o&&o.here)x.say({k:'h',u:B.me().id});if(me.list().length)setTimeout(()=>cb(me.list()),0);let on=true;return()=>{if(!on)return;on=false;me.subs.delete(cb);x.stop()}};
+  /* the match this page was opened for: from a Join button, or the one you were in when the page closed (up to 10 minutes) */
+  B.linkedMatch=game=>{const u=new URL(location.href),c=u.searchParams.get('join');if(c!=null){u.searchParams.delete('join');history.replaceState(history.state,'',u)}
+    if(c&&/^[A-Za-z0-9]{4}$/.test(c))return c.toUpperCase();const s=SS.get('hub-match'),m=B.me();return s&&m&&s.game===game&&s.uid===m.id&&Date.now()-s.at<6e5?s.code:null};
+  const out=B.signOut;B.signOut=async function(){[...rooms].forEach(r=>r.leave());if(L){L.subs.clear();L.says.clear();L.close()}await report().catch(()=>{});readyP=null;return out.apply(B,arguments)};
+  const ini=B.init;B.init=async function(){const r=await ini.apply(B,arguments);if(B.me())setTimeout(report,4000);return r};
+})();
 
 /* ---------------- "Update available" notice ----------------
    tools/build_hub.py writes version.json at the site root on every build. Every page that loads api.js
