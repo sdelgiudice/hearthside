@@ -86,8 +86,74 @@
   }
   function museum(i, intro) { const s = museumStops(); if (!s.length) return; open(s, i || 0); if (intro) { s[idx].line = intro + ' ' + s[idx].line; render(); } }
 
+  /* ---------- the welcome: a new islander's first few minutes ----------
+     One idea at a time, every step skippable, never in the way for long. save.intro is the step:
+     0 Barnaby says hello · 1 walk to the pond · 2 catch a first fish · 3 say hello round the island · 9 done.
+     save.introV remembers which of the three places have been seen (bits: 1 shop, 2 museum, 4 cabin).
+     Old saves have seenIntro without intro and never see any of this. A line at the top says what to try next,
+     a bouncing arrow (and a star on the map) shows where, and it ends with a small housewarming gift. */
+  const GIFT = { shells: 150, bait: 5 }, arrows = [];
+  let wOn = false, wTxt = '', wT = 0;
+  function arrowAt(i) {
+    if (arrows[i]) return arrows[i];
+    const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
+    g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = '#4a3526'; g.fillStyle = '#ffd84a';
+    g.beginPath(); g.moveTo(34, 8); g.lineTo(62, 8); g.lineTo(62, 44); g.lineTo(84, 44); g.lineTo(48, 88); g.lineTo(12, 44); g.lineTo(34, 44); g.closePath(); g.stroke(); g.fill();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.renderOrder = 19; s.scale.setScalar(1.25); X.island.add(s); return arrows[i] = s;
+  }
+  function wTargets() {
+    const save = X.save, Wd = X.Wd, S = Wd.SPOTS, s = save.intro, v = save.introV || 0, out = [];
+    if (s === 1 || (s === 2 && !G.fish)) { const P = Wd.POND, dx = G.px - P.x, dz = G.pz - P.z, dl = Math.hypot(dx, dz) || 1, k = Math.min(dl, P.r - 2.2) / dl;   // over the near side of the pond, so it is on screen upright too
+      out.push({ x: P.x + dx * k, z: P.z + dz * k, y: P.y + 2.4, i: '⭐', n: 'Your first fish' }); }
+    if (s === 3) { const b = X.npcs.find(n => n.name === 'Barnaby'), bp = b ? b.post || b.g.position : S.shop;
+      if (!(v & 1)) out.push({ x: bp.x, z: bp.z, y: Wd.walkH(bp.x, bp.z) + 4, k: 1, r: 4.5 });
+      if (!(v & 2)) out.push({ x: S.museum.door.x, z: S.museum.door.z, y: Wd.walkH(S.museum.door.x, S.museum.door.z + 1) + 4.6, k: 2, r: 5.5 });
+      if (!(v & 4)) out.push({ x: S.nook.door.x, z: S.nook.door.z, y: Wd.walkH(S.nook.door.x, S.nook.door.z + 1) + 4.2, k: 4, r: 4 }); }
+    return out;
+  }
+  function wLine() {
+    const save = X.save, s = save.intro, T = X.TOUCH, F = G.fish, v = save.introV || 0;
+    if (s === 1) return T ? 'Walk to the pond, just over there. Drag on the left of the screen.' : 'Walk to the pond, just over there. Use W A S D or the arrow keys.';
+    if (s === 2) { if (!F) return T ? 'See the fish shadows? Tap the water near one to cast.' : 'See the fish shadows? Face the pond and tap Space to cast.';
+      if (F.state === 'reel') return T ? 'Hold the button to reel. Let go when the bar turns red.' : 'Hold Space to reel. Let go when the bar turns red.';
+      if (F.state === 'bite') return T ? 'A big tug! Tap Hook!' : 'A big tug! Press Space!';
+      if (F.state === 'nibble' || F.state === 'approach') return 'A fish is coming. Wait for the big tug…';
+      return F.near === 0 && F.wait > 3 ? 'No fish near your bobber. Reel in and cast closer to a shadow.' : 'Lovely cast. Now wait for a fish to notice…'; }
+    if (s === 3) { const d = (bit, t) => v & bit ? `<s>${t} ✓</s>` : t; return `Say hello around the island: ${d(1, '🐚 Barnaby’s shop')} · ${d(2, '🏛️ the museum')} · ${d(4, '🏠 your cabin')}`; }
+    return '';
+  }
+  function wFinish(skipped) {
+    const save = X.save; if (save.intro == null || save.intro >= 9) return; save.intro = 9; save.shells += GIFT.shells; save.bait += GIFT.bait; X.writeSave(); X.AU.sfx('rare');
+    const gift = `🐚 ${GIFT.shells} and ${GIFT.bait} bait`;
+    if (skipped) X.toast(`🎁 A welcome gift from the islanders: ${gift}. Have fun!`, 4200);
+    else X.say('A note from the islanders', `Welcome home! You have met everyone now.\nHere is a little housewarming gift from all of us: ${gift}.\nYour cabin is yours to decorate, and the museum is waiting for its first fish.`, [{ t: 'Thank you!', p: true }]);
+  }
+  function wStep(n) { X.save.intro = n; X.writeSave(); }
+  function wUpdate(dt) {
+    const save = X.save; if (save.intro === 0 && G.started && !$('dialog').classList.contains('on')) wStep(1);   // closed Barnaby's hello some other way: carry on
+    const s = save.intro, live = s != null && s >= 1 && s < 9 && G.started; G.guide = live && s <= 2;
+    const ts = live && G.area === 'island' ? wTargets() : []; wT += dt;
+    for (let i = 0; i < Math.max(ts.length, arrows.length); i++) { const t = ts[i]; if (!t) { if (arrows[i]) arrows[i].visible = false; continue; } const a = arrowAt(i); a.visible = true; a.position.set(t.x, t.y + Math.sin(wT * 4 + i) * .28, t.z); }
+    if (live && !X.uiOpen()) {
+      if (s === 1 && G.area === 'island') { const tg = X.castTarget(); if (Math.hypot(G.px - X.Wd.POND.x, G.pz - X.Wd.POND.z) < 9.5 && tg && tg.w.type === 'pond') wStep(2); else if (G.fish) wStep(2); }
+      if (s === 3) { let v = save.introV || 0; if (G.area === 'museum') v |= 2; if (G.area === 'nook:' + G.me.id) v |= 4; for (const t of ts) if (Math.hypot(G.px - t.x, G.pz - t.z) < t.r) v |= t.k;
+        if (v !== (save.introV || 0)) { save.introV = v; X.writeSave(); X.AU.sfx('chime'); } if (v === 7) wFinish(false); }
+    }
+    const show = live && !X.uiOpen() && !G.interior, el = $('guide'); if (!el) return;
+    if (show !== wOn) { wOn = show; el.classList.toggle('on', show); }
+    if (show) { const tx = wLine(); if (tx !== wTxt) { wTxt = tx; $('gTxt').innerHTML = tx; } }
+  }
+  function welcome(greeter) {
+    const save = X.save; if (save.intro == null || save.intro >= 9) return;
+    if (save.intro > 0) return;   // coming back part-way: the guide line just carries on
+    const name = G.me.name && G.me.name !== 'You' ? ', ' + G.me.name : '', skip = { t: 'Skip the welcome', go: () => wFinish(true) };
+    X.say('Barnaby', `Welcome to the island${name}! I\u2019m Barnaby. I keep the shop.\nThis little island is yours to share with your family, and the cabin to the east is your very own.`, [skip, { t: 'Next', p: true, keep: true, go: () =>
+      X.say('Barnaby', 'Fancy catching your first fish? The pond is right beside us.\nFollow the bouncing arrow. I\u2019ll be at my shop when you want me.', [skip, { t: 'Let\u2019s fish!', p: true, go: () => wStep(1) }], greeter) }], greeter);
+  }
+
   window.NNTour = {
-    open, close, museum, isOpen: () => !!(G && G.view),
+    open, close, museum, welcome, isOpen: () => !!(G && G.view),
     init(x) {
       X = x; G = X.G;
       el = document.createElement('div'); el.id = 'viewer';
@@ -105,6 +171,9 @@
         for (let i = 0; i < r.tanks.length; i++) { const c = r.colliders[i], dx = Math.max(c.x0 - G.px, 0, G.px - c.x1), dz = Math.max(c.z0 - G.pz, 0, G.pz - c.z1); if (Math.hypot(dx, dz) < 1.5) return { label: 'Look', go: () => museum(i) }; }
         return null; });
       X.hooks.update.push(dt => { if (G.view && G.view.spin) G.adjY += dt * G.view.spin; });
+      X.hooks.update.push(wUpdate); X.on('caught', () => { const s = X.save.intro; if (s === 1 || s === 2) wStep(3); });
+      X.hooks.marks.push((marks, big) => { const s = X.save.intro; if (s == null || s >= 9 || !G.started) return; for (const t of wTargets()) marks.push(t.k ? { x: t.x + 3.4, z: t.z - 2.6, i: '⭐', s: .8 } : { x: t.x, z: t.z, i: t.i, n: t.n, top: 1 }); });
+      { const b = $('gSkip'); if (b) b.onclick = () => { X.AU.sfx('ui'); wFinish(true); }; }
     }
   };
 })();

@@ -43,17 +43,38 @@
     if (cv.width !== S) cv.width = cv.height = S; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const span = big ? SPAN : 46, x0 = big ? X0 : o.x - span / 2, z0 = big ? Z0 : o.z - span / 2;
     const X = x => (x - x0) / span * css, Y = z => (z - z0) / span * css;
-    g.fillStyle = '#5cb2d0'; g.fillRect(0, 0, css, css); g.imageSmoothingEnabled = true;
-    g.drawImage(paint(o.season), X(X0), Y(Z0), SPAN / span * css, SPAN / span * css);
+    g.clearRect(0, 0, css, css); g.imageSmoothingEnabled = true;
+    g.globalAlpha = big ? .78 : 1;                        // the large map lets the island show through; its labels stay solid
+    g.fillStyle = '#5cb2d0'; if (big) { g.beginPath(); g.roundRect(0, 0, css, css, 20); g.fill(); } else g.fillRect(0, 0, css, css);
+    g.drawImage(paint(o.season), X(X0), Y(Z0), SPAN / span * css, SPAN / span * css); g.globalAlpha = 1;
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    const text = (s, x, y, px, fill) => { g.font = `600 ${px}px Fredoka,"Trebuchet MS",sans-serif`; g.lineWidth = 3.5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,250,240,.95)'; g.strokeText(s, x, y); g.fillStyle = fill || '#4a3526'; g.fillText(s, x, y); };
-    const fs = Math.max(10, Math.min(15, css / 34));
-    if (big) for (const [k, [x, z]] of Object.entries(WATERS())) { text(NN_FISHINFO.waters[k], X(x), Y(z), fs, '#1f5f86'); const n = o.news && o.news[k]; if (n) text(`✨ ${n} new`, X(x), Y(z) + fs * 1.15, fs * .9, '#b0602a'); }
-    for (const p of PLACES()) { g.font = `${big ? fs * 1.7 : 15}px sans-serif`; g.fillStyle = '#000'; g.fillText(p.i, X(p.x), Y(p.z)); if (big) text(p.n, X(p.x), Y(p.z) - fs * 1.5, fs); }
-    for (const m of o.marks || []) { if (!big && Math.hypot(m.x - o.x, m.z - o.z) > 24) continue; g.font = `${(big ? fs * 1.5 : 14) * (m.s || 1)}px sans-serif`; g.fillStyle = '#000'; g.fillText(m.i, X(m.x), Y(m.z)); if (big && m.n) text(m.n, X(m.x), Y(m.z) - fs * 1.35, fs * .85); }
-    for (const p of o.folk || []) { person(g, X(p.x), Y(p.z), big ? 4.5 : 3.5, '#10a898'); if (big && p.name !== 'Barnaby' && p.name !== 'Odalie') text(p.name, X(p.x), Y(p.z) + fs, fs * .82, '#0a6a60'); }
-    for (const p of o.peers || []) { person(g, X(p.x), Y(p.z), big ? 7 : 5, '#7a5ae0'); if (big) text(p.name, X(p.x), Y(p.z) - fs * 1.2, fs, '#5a3ac0'); }
+    const FONT = px => `600 ${px}px Fredoka,"Trebuchet MS",sans-serif`;
+    const fs = Math.max(13, Math.min(16, css / 30));
+    /* Labels on the large map: each sits on a solid rounded backing. They are placed most important first; one that
+       would cover another (or a place's icon, a family member, or you) is nudged to a free side, and dropped if there
+       is no room (its icon or dot still shows). Small things like butterflies and islanders' dots may be covered. */
+    const labels = [], boxes = [];
+    const label = (s, x, y, px, fill, pr, gap, extra) => labels.push({ s, x, y, px, fill: fill || '#4a3526', pr, gap: gap || 0, extra });
+    const icon = (i, x, y, px, solid) => { g.font = `${px}px sans-serif`; g.fillStyle = '#000'; g.fillText(i, x, y); if (big && solid) boxes.push([x - px * .32, y - px * .32, x + px * .32, y + px * .32]); };
+    const hits = b => b[0] < 2 || b[1] < 2 || b[2] > css - 2 || b[3] > css - 2 || boxes.some(q => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
+    function place(L) {
+      g.font = FONT(L.px); const tw = g.measureText(L.s).width; let ew = 0; if (L.extra) { g.font = FONT(L.px * .82); ew = g.measureText(L.extra).width + 5; }
+      const w = tw + ew + 12, h = L.px + 7, d = L.gap + h / 2 + 2;
+      const sx = w / 2 + L.gap + 3;
+      for (const [ox, oy] of [[0, -d], [0, d], [sx, 0], [-sx, 0], [w * .4, -d], [-w * .4, -d], [w * .4, d], [-w * .4, d], [0, -d - h], [0, d + h], [sx, -h], [-sx, -h], [sx, h], [-sx, h], [w * .5, -d - h], [-w * .5, -d - h], [w * .5, d + h], [-w * .5, d + h], [0, -d - h * 2], [0, d + h * 2], [sx + 12, -h * 2], [-sx - 12, -h * 2], [sx + 12, h * 2], [-sx - 12, h * 2]]) {
+        const cx = Math.max(w / 2 + 3, Math.min(css - w / 2 - 3, L.x + ox)), cy = L.y + oy, b = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]; if (hits(b)) continue; boxes.push(b);
+        g.fillStyle = 'rgba(255,250,240,.96)'; g.strokeStyle = 'rgba(74,53,38,.55)'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(b[0], b[1], w, h, h / 2); g.fill(); g.stroke();
+        g.font = FONT(L.px); g.fillStyle = L.fill; g.fillText(L.s, cx - ew / 2, cy + .5); if (L.extra) { g.font = FONT(L.px * .82); g.fillStyle = '#b0602a'; g.fillText(L.extra, cx + tw / 2 + 2.5, cy + .5); }
+        return; }
+    }
+    for (const p of PLACES()) { icon(p.i, X(p.x), Y(p.z), big ? fs * 1.6 : 15, true); if (big) label(p.n, X(p.x), Y(p.z), fs, null, 1, fs * .8); }
+    for (const m of o.marks || []) { if (!big && Math.hypot(m.x - o.x, m.z - o.z) > 24) continue; const px = (big ? fs * 1.4 : 14) * (m.s || 1); icon(m.i, X(m.x), Y(m.z), px, !!m.n); if (big && m.n) label(m.n, X(m.x), Y(m.z), Math.max(13, fs * .9), null, m.top ? 0 : 4, px * .5); }
+    for (const p of o.folk || []) { person(g, X(p.x), Y(p.z), big ? 4.5 : 3.5, '#10a898'); if (big) { if (p.name !== 'Barnaby' && p.name !== 'Odalie') label(p.name, X(p.x), Y(p.z), Math.max(13, fs * .85), '#0a6a60', 5, 5); } }
+    for (const p of o.peers || []) { person(g, X(p.x), Y(p.z), big ? 7 : 5, '#7a5ae0'); if (big) { boxes.push([X(p.x) - 8, Y(p.z) - 8, X(p.x) + 8, Y(p.z) + 8]); label(p.name, X(p.x), Y(p.z), fs, '#5a3ac0', 2, 8); } }
     arrow(g, X(o.x), Y(o.z), o.ry, big ? 9 : 7);
+    if (big) { boxes.push([X(o.x) - 11, Y(o.z) - 11, X(o.x) + 11, Y(o.z) + 11]);
+      for (const [k, [x, z]] of Object.entries(WATERS())) { const n = o.news && o.news[k]; label(NN_FISHINFO.waters[k], X(x), Y(z), fs, '#1f5f86', 1.5, -fs * .6, n ? `✨${n}` : ''); }
+      labels.sort((a, b) => a.pr - b.pr); for (const L of labels) place(L); }
   }
   window.NNMap = { draw };
 })();

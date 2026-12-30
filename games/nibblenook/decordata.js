@@ -55,6 +55,7 @@
   O('o_urn', 'Tipped Urn', 300, 1, 'shop', {}, 'A clay pot on its side: the cosiest hideaway.');
   O('o_clam', 'Pearl Clam', 600, 1, 'shop', {}, 'A happy clam showing off its shiny pearl.');
   O('o_bubbler', 'Bubble Stone', 200, 1, 'shop', { bubbles: true }, 'Sends up a cheerful stream of bubbles all day long.');
+  O('o_welcome', 'Welcome Sign', 60, 1, 'start', {}, 'A tiny driftwood sign that tells every new fish: you live here now.');
   O('o_cave', 'Fish Cottage', 350, 2, 'shop', {}, 'A snug little house with a round front door, fish-sized.');
   O('o_lighthouse', 'Tiny Lighthouse', 550, 2, 'shop', { glow: true }, 'Its little lamp guides lost minnows home.');
   O('o_anchor', 'Lost Anchor', 280, 2, 'shop', {}, 'Some boat is surely still looking for this.');
@@ -97,6 +98,8 @@
   F('f_plant_fern', 'Hanging Fern Stand', 1, 1, 160, 'shop', {}, 'A fluffy fern swinging gently from its hook.');
   F('f_lamp', 'Reading Lamp', 1, 1, 220, 'shop', { light: true }, 'A warm lamp with a handy shelf for your book.');
   F('f_lantern', 'Paper Lantern', 0.5, 0.5, 140, 'shop', { light: true }, 'A small lantern with a gentle, papery glow.');
+  F('f_rug_home', 'Rag Rug', 3, 2, 60, 'start', { solid: false }, 'Plaited from old fishing shirts. It was here when you moved in.');
+  F('f_lamp_home', 'Jar Lantern', 0.5, 0.5, 60, 'start', { light: true }, 'A candle in a jam jar on a log. Small, but it makes the whole room glow.');
   F('f_armchair', 'Squashy Armchair', 1.5, 1.5, 380, 'shop', {}, 'So squashy you may never get up again.');
   F('f_stool', 'Driftwood Stool', 1, 1, 90, 'shop', {}, 'Three legs, one seat, washed up and well loved.');
   F('f_table', 'Tea Table', 1.5, 1.5, 300, 'shop', {}, 'A round table set for tea for two.');
@@ -144,6 +147,7 @@
   Wl('w_clock', 'Tide Clock', 1, 2.7, 240, 'shop', {}, 'Tells you when the tide is in. More or less.');
   Wl('w_shelf', 'Shell Shelf', 2, 2.0, 220, 'shop', { show: 'find' }, 'A small shelf for a special beach find.');
   Wl('w_porthole', 'Porthole Window', 1.5, 2.5, 300, 'shop', {}, 'A round brass window with a view of the sea.');
+  Wl('w_window', 'Cabin Window', 1.5, 2.4, 60, 'start', {}, 'Shows the island sky just as it is right now, from morning gold to deep night blue.');
   Wl('w_bunting', 'Festival Bunting', 4, 3.5, 150, 'shop', {}, 'Bright little flags that make every day a festival.');
   Wl('w_lifering', 'Life Ring', 1, 2.3, 130, 'shop', {}, 'Red and white and ready, just in case.');
   Wl('w_map', 'Treasure Map', 1.5, 2.3, 900, 'treasure', {}, 'X marks the spot. Somebody already dug it up: you!');

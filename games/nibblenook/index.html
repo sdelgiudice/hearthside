@@ -10,8 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=202612301430">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="style.css?v=202612301548">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -25,12 +25,14 @@
     <button class="round" id="bMenu" aria-label="Menu">☰</button>
   </div>
   <div class="chip" id="people"></div>
+  <div class="chip news" id="news"></div>
   <div class="chip ev" id="event"></div>
   <button id="mini" aria-label="Open the map"><canvas id="miniCv"></canvas></button>
 </div>
 <div id="bigmap"><canvas id="bigCv"></canvas><button class="round x" id="mapX" aria-label="Close map">✕</button><div class="mlegend"><span><i style="background:#e8483a"></i>You</span><span><i style="background:#7a5ae0"></i>Family</span><span><i style="background:#10a898"></i>Islanders</span><span>✨ fish you haven't caught, around now</span><span>❌ buried treasure</span><span>🧺 your crab pots</span></div></div>
 <div id="toast"></div>
 <div id="hint"></div>
+<div id="guide"><span id="gTxt"></span><button id="gSkip">Skip</button></div>
 
 <div id="joy"><div id="knob"></div></div>
 <div id="acts">
@@ -42,7 +44,7 @@
 </div>
 
 <div id="reel">
-  <div class="rtitle">Reel it in! <small>hold the button</small></div>
+  <div class="rtitle">Hold to reel. <small>Let go when the bar turns red.</small></div>
   <div class="bar"><div class="zone" id="rZone"></div><div class="mark" id="rMark"></div></div>
   <div class="dist"><div id="rDist"></div><span>🎣</span><span class="fishi">🐟</span></div>
 </div>
@@ -68,8 +70,10 @@
   <div class="cpic"><canvas id="cFish" width="300" height="180"></canvas></div>
   <h2 id="cName"></h2>
   <div class="csize" id="cSize"></div>
-  <div class="cstats" id="cStats"></div>
+  <div class="cmus" id="cMus"></div>
   <p class="cfact" id="cFact"></p>
+  <button class="cmore" id="cMore">More ▾</button>
+  <div class="cstats" id="cStats"></div>
   <div class="btns" id="cBtns"></div>
 </div></div>
 
@@ -83,30 +87,20 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612301430"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../../api.js?v=202612301430"></script>
-<script src="online.js?v=202612301430"></script>
-<!-- The game -->
-<script src="lib/three.min.js?v=202612301430"></script>
-<script src="fishdata.js?v=202612301430"></script>
-<script src="fishart.js?v=202612301430"></script>
-<script src="finddata.js?v=202612301430"></script>
-<script src="findart.js?v=202612301430"></script>
-<script src="decordata.js?v=202612301430"></script>
-<script src="decorart.js?v=202612301430"></script>
-<script src="audio.js?v=202612301430"></script>
-<script src="world.js?v=202612301430"></script>
-<script src="actors.js?v=202612301430"></script>
-<script src="net.js?v=202612301430"></script>
-<script src="interiors.js?v=202612301430"></script>
-<script src="map.js?v=202612301430"></script>
-<script src="finds.js?v=202612301430"></script>
-<script src="nook.js?v=202612301430"></script>
-<script src="town.js?v=202612301430"></script>
-<script src="tour.js?v=202612301430"></script>
-<script src="voyage.js?v=202612301430"></script>
-<script src="social.js?v=202612301430"></script>
-<script src="game.js?v=202612301430"></script>
+<script src="../../config.js?v=202612301548"></script>
+<script>
+/* Start the game without letting a slow network hold it up. The Supabase library comes from a CDN: it gets 6 seconds,
+   then the game starts without it (the hub then runs in its "down" mode and the game saves on this device).
+   Any script added to the game must be added to REST, in order. */
+(function(){
+  var REST = ['../../api.js', 'online.js', 'lib/three.min.js', 'fishdata.js', 'fishart.js', 'finddata.js', 'findart.js', 'decordata.js', 'decorart.js', 'audio.js', 'world.js', 'actors.js', 'net.js', 'interiors.js', 'map.js', 'finds.js', 'nook.js', 'town.js', 'tour.js', 'voyage.js', 'social.js', 'progress.js', 'chatter.js', 'game.js'];
+  var started = false;
+  function start() { if (started) return; started = true; REST.forEach(function (src) { var s = document.createElement('script'); s.src = src; s.async = false; document.body.appendChild(s); }); }
+  var cfg = window.HUB_CONFIG;
+  if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey) return start();   // on its own, or the local test hub: no library needed
+  var lib = document.createElement('script'); lib.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js'; lib.onload = lib.onerror = start; document.head.appendChild(lib);
+  setTimeout(start, 6000);
+})();
+</script>
 </body>
 </html>

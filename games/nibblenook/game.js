@@ -24,7 +24,7 @@
   ];
   const HIGH = .76;   // the camera sits high above and looks down on the island, like a little diorama
   const BAIT_PRICE = 30, SPELL_PRICE = 250, BAG_MAX = 20;
-  const DAY_MS = 6 * 3600 * 1000;                     // one in-game day = 6 real hours
+  const DAY_MS = 340 * 60 * 1000;                     // one in-game day = 5 h 40 min real time: not a neat slice of 24 h, so day parts and seasons drift through everyone's habits (was 6 h)
   const PARTS = ['morning', 'day', 'evening', 'night'], PART_NAME = { morning: 'Morning', day: 'Midday', evening: 'Evening', night: 'Night' };
   const WX_ICON = { sunny: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', fog: '🌫️', snow: '❄️' };
   const RAR = ['Common', 'Uncommon', 'Rare', 'Very rare', 'Legendary'];
@@ -33,6 +33,7 @@
     { id: 'marigold', name: 'Marigold', kind: 'duck', home: [16, 14], hello: 'Why hello, dear! Lovely day for the water, isn\u2019t it?' },
     { id: 'tuck', name: 'Tuck', kind: 'turtle', home: [-20, 16], hello: 'Mm... hello there. No rush. Never any rush.' }
   ];
+  const chat = (id, base) => window.NNChatter ? NNChatter.line(id, base) : base;   // islander small talk (chatter.js)
   const SAYS = ['👋', '😊', '❤️', '🎣', 'Nice catch!', 'Over here!', 'Come see!', 'What a day!', 'Good night!', 'Hehe'];
 
   /* ================= renderer & camera ================= */
@@ -49,6 +50,11 @@
   }
   addEventListener('resize', resize); resize();
   const island = Wd.build(R);
+  /* Close-ups sit low, so grass tufts, lantern posts and other small props can stand right in front of the lens:
+     let them dissolve like trees and roofs do (must happen before the first frame compiles their shaders). */
+  { const bx = new THREE.Box3(), sz = new THREE.Vector3(), plain = THREE.Material.prototype.onBeforeCompile; island.updateMatrixWorld(true);
+    island.traverse(o => { const m = o.material; if (!o.isMesh || !m || !m.isMeshLambertMaterial || m.transparent || m.onBeforeCompile !== plain) return;
+      if (o.isInstancedMesh ? m.map === Wd.TX.tuft : (bx.setFromObject(o).getSize(sz), sz.y > .5 && sz.y < 7 && sz.x < 4 && sz.z < 4)) Wd.fadeable(m); }); }
   function applyQuality() { R.shadowMap.enabled = quality === 'high' || !TOUCH; const s = quality === 'high' ? 2048 : 1024; const sh = island.children.find(o => o.isDirectionalLight && o.castShadow);
     if (sh && sh.shadow.mapSize.x !== s) { sh.shadow.mapSize.set(s, s); if (sh.shadow.map) { sh.shadow.map.dispose(); sh.shadow.map = null; } } resize(); }
   applyQuality();
@@ -81,12 +87,15 @@
     out.story = Object.assign({}, a.story || {}); for (const [k, v] of Object.entries(b.story || {})) out.story[k] = Math.max(out.story[k] || 0, v);
     { const qa = a.quest, qb = b.quest; out.quest = !qa ? qb : !qb ? qa : qa.w !== qb.w ? (qa.w > qb.w ? qa : qb) : { w: qa.w, n: Math.max(qa.n || 0, qb.n || 0), claimed: !!(qa.claimed || qb.claimed) }; if (!out.quest) delete out.quest; }
     out.famClaim = Math.max(a.famClaim || 0, b.famClaim || 0); out.potN = Math.max(a.potN || 0, b.potN || 0);
+    if ((a.seenIntro && a.intro == null) || (b.seenIntro && b.intro == null)) { delete out.intro; delete out.introV; out.seenIntro = true; }   // the welcome: furthest step wins; a save from before it existed never gets it
+    else if (a.intro != null || b.intro != null) { out.intro = Math.max(a.intro || 0, b.intro || 0); out.introV = (a.introV || 0) | (b.introV || 0); out.seenIntro = true; }
+    if (window.NNProgress && NNProgress.merge) NNProgress.merge(out, a, b);
     return out;
   };
-  let saveTimer = null;
+  let saveTimer = null, saveLoaded = false;   // nothing is written until the player's save has been read, so a half-started game can never replace it with an empty one
   function writeSave(now) {
-    save.updated = Date.now();
-    const doit = () => { saveTimer = null; if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {} };
+    if (!saveLoaded) return; save.updated = Date.now();
+    const doit = () => { saveTimer = null; if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) { if (window.NNSafe) NNSafe.storageFail(false); } };
     if (now) { clearTimeout(saveTimer); doit(); } else if (!saveTimer) saveTimer = setTimeout(doit, 600);
   }
   window.writeSave = () => writeSave(true);
@@ -137,15 +146,27 @@
   const npcs = [];
 
   /* ================= toasts & hints ================= */
-  let toastT = null;
-  function toast(msg, ms = 2200) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
-  const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+  /* Your own messages queue up (each gets at least a moment on screen) instead of overwriting each other. What other
+     players are up to goes to news(): a smaller, quieter line under the HUD that panels cover, and that the
+     "Quiet island" setting turns off. */
+  let toastT = null, toastAt = 0, toastCur = null; const toastQ = [];
+  function toastShow() { const q = toastQ.shift(), t = $('toast'); if (!q) { t.classList.remove('on'); toastCur = null; return; } toastCur = q[0]; toastAt = performance.now(); t.textContent = q[0]; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(toastShow, toastQ.length ? Math.min(q[1], 1600) : q[1]); }
+  function toast(msg, ms = 2200) {
+    if (msg === toastCur && !toastQ.length) { clearTimeout(toastT); toastT = setTimeout(toastShow, ms); return; } if (toastQ.some(q => q[0] === msg)) return;
+    if (toastQ.length >= 3) toastQ.shift(); toastQ.push([msg, ms]); if (toastCur === null) return toastShow();
+    clearTimeout(toastT); toastT = setTimeout(toastShow, Math.max(0, 1300 - (performance.now() - toastAt)));
+  }
+  let newsT = null; if (localStorage.getItem('nibblenook-quiet') === 'on') document.body.classList.add('quiet');
+  function news(msg, ms = 3800) { const t = $('news'); if (!t || document.body.classList.contains('quiet')) return; t.textContent = msg; t.classList.add('on'); clearTimeout(newsT); newsT = setTimeout(() => t.classList.remove('on'), ms); }
+  const buzz = p => { try { const ua = navigator.userActivation; if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(p); } catch (e) {} };   // no vibrate on iPhones; browsers refuse (and grumble) before the first tap
 
   /* ================= people: avatars, residents ================= */
   function spawnMe() {
     if (!save.look) { const q = A.paletteFor(G.me.id); save.look = { skin: q.skin, hair: q.hair, hs: q.hs, shirt: q.shirt, overalls: q.overalls, hat: q.hat, hatK: 'sun', body: 'overalls', acc: 'creel' }; }
     me = A.avatar(A.paletteFor(G.me.id, save.look)); A.setRodLook(me, save.rod); island.add(me);
-    const sp = Wd.SPOTS.spawn; G.px = sp.x; G.pz = sp.z; G.py = Wd.walkH(G.px, G.pz);
+    const sp = Wd.SPOTS.spawn; G.px = sp.x; G.pz = sp.z; let hs = 0; for (const ch of String(G.me.id)) hs = (Math.imul(hs, 31) + ch.charCodeAt(0)) | 0;   // everyone lands on their own spot of a small ring, not inside each other
+    for (let i = 0; i < 12; i++) { const a = hash32(hs + i * 7) * 6.283, r = 1.4 + hash32(hs + i * 7 + 3) * 1.8, x = sp.x + Math.sin(a) * r, z = sp.z + Math.cos(a) * r; if (!Wd.waterAt(x, z) && !Wd.blocked(x, z, Wd.walkH(sp.x, sp.z)) && Math.abs(Wd.walkH(x, z) - Wd.walkH(sp.x, sp.z)) < .5) { G.px = x; G.pz = z; break; } }
+    G.py = Wd.walkH(G.px, G.pz);
   }
   const tags = [];   // floating names, hidden during close-ups
   function addNPC(kind, name, x, z, ry, scene) {
@@ -188,7 +209,7 @@
     if (G.deco) { NNNook.pointer('down', e); try { cv.setPointerCapture(e.pointerId); } catch (_) {} return; }
     taps[e.pointerId] = { x: e.clientX, y: e.clientY, t: performance.now() };
     if (TOUCH && e.clientX < innerWidth * .5 && joy.id === null && e.pointerType !== 'mouse') {
-      joy.id = e.pointerId; joy.x = e.clientX; joy.y = e.clientY; joy.dx = joy.dy = 0;
+      joy.id = e.pointerId; joy.x = e.clientX; joy.y = e.clientY; joy.dx = joy.dy = 0; if (document.body.classList.contains('joyghost')) { document.body.classList.remove('joyghost'); try { localStorage.setItem('nibblenook-joyed', '1'); } catch (_) {} }
       const j = $('joy'); j.style.left = e.clientX + 'px'; j.style.top = e.clientY + 'px'; j.classList.add('on'); $('knob').style.transform = '';
     } else if (camDrag.id === null) { camDrag.id = e.pointerId; camDrag.x = e.clientX; camDrag.y = e.clientY; }
     else if (pinch.id === null && e.pointerType !== 'mouse') { pinch.id = e.pointerId; pinch.x = e.clientX; pinch.y = e.clientY; pinch.d0 = Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1; pinch.z0 = G.camD; }   // second finger: pinch to zoom
@@ -250,9 +271,11 @@
     if (!room.faded) { room.faded = true; const bx = new THREE.Box3(), sz = new THREE.Vector3(); room.scene.updateMatrixWorld(true);   // walls and doors dissolve when they'd hide you
       room.scene.traverse(o => { if (o.isMesh && o.material.isMeshLambertMaterial && !o.material.transparent && bx.setFromObject(o).getSize(sz).y > .8 && !npcs.some(n => { let p = o; while (p && p !== n.g) p = p.parent; return p; })) { o.material = Wd.fadeable(o.material.clone()); } }); }
     island.remove(me); room.scene.add(me);
+    if (!room.outTag) { room.outTag = A.label('Way out ▼', { h: .5 }); room.scene.add(room.outTag); } room.outTag.position.set(room.exit.x, .3, room.exit.z + 1.1);   // the door is easy to miss from above
     G.snapCam = true;
     G.interior = room; G.scene = room.scene; G.area = kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
-    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .33 : HIGH;   // the museum is looked at more level, so the cabinets on the back wall are in view document.body.classList.add('inside'); toggleMap(false);
+    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .33 : HIGH;   // the museum is looked at more level, so the cabinets on the back wall are in view
+    document.body.classList.add('inside'); toggleMap(false);
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p);
     if (window.ONLINE) ONLINE.setStatus(kind === 'museum' ? 'Nibble Nook · in the Museum' : opts.visit ? `Nibble Nook · visiting ${opts.visit.name}'s nook` : 'Nibble Nook · at home');
   }
@@ -295,8 +318,9 @@
   let lastCine = null; const _vw = new THREE.Vector3();
   function updateCamera(dt) {
     const port = innerHeight > innerWidth, mode = G.started ? cineMode() : null;
-    if (me) me.visible = mode !== 'view';   // step out of the picture while looking closely at an exhibit
-    if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; }
+    if (me) me.visible = mode !== 'view' && mode !== 'deco';   // step out of the picture while looking closely at an exhibit
+    if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; document.body.classList.toggle('closeup', mode === 'talk' || mode === 'catch' || mode === 'look'); }
+    { const close = mode === 'talk' || mode === 'catch' || mode === 'look'; for (const p of peerViews.values()) p.g.visible = !close || Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) > 9; }   // nobody else's back fills a close-up
     let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
     else if (mode === 'view') { const v = G.view; yaw = v.yaw; pitch = v.pitch; d = port ? v.dp || v.d * 1.3 : v.d; tx = v.tx; ty = v.ty; tz = v.tz; if (port) oy = .2; else oy = .15;   // looking closely at an exhibit (tour.js)
@@ -304,12 +328,15 @@
     else if (mode === 'photo') { const p = G.photo; yaw = p.yaw; pitch = p.pitch; d = p.d * (G.camD / 24) * (port ? 1.25 : 1); ty = G.py + 1.25; }   // photo mode: a free camera round you (social.js)
     else if (mode === 'look') { G.ry = G.yaw - .25; yaw = G.yaw; pitch = .08;   // you turn to face the camera, so nobody you were talking to stands in the way
       d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
-    else if (mode === 'catch') { yaw = G.ry + .22; pitch = .06; d = port ? 7.6 : 6.4; ty = G.py + 1.75; if (port) oy = .25; else ox = .19; }
+    else if (mode === 'catch') { yaw = G.ry + .22; pitch = .08; d = port ? 8.6 : 6.4; ty = G.py + 1.75; if (port) oy = .23; else ox = .19; }
     else if (mode === 'talk') { const n = G.ui.npc.g.position, dx = n.x - G.px, dz = n.z - G.pz, a = Math.atan2(dx, dz);
       const s1 = a + 1.8, s2 = a - 1.8; if (G.ui.side == null) G.ui.side = Math.abs(angTo(C.yaw, s1)) < Math.abs(angTo(C.yaw, s2)) ? 1 : -1;
-      yaw = a + 1.8 * G.ui.side; pitch = .14; d = port ? 7.5 : 6; tx += dx / 2; tz += dz / 2; ty = G.py + 1.5; oy = port ? .12 : .16; if (G.ui.npc.g.userData.kind === 'heron') { d += 1.6; ty += .45; } }
+      yaw = a + 1.57 * G.ui.side; pitch = .2; d = (port ? 9 : 6.4) + Math.hypot(dx, dz) * (port ? .8 : .25); tx += dx / 2; tz += dz / 2; ty = G.py + 1.5; oy = port ? .13 : .16; if (G.ui.npc.g.userData.kind === 'heron') { d += 1.6; ty += .45; } }
     else if (mode === 'fish') { const t = G.fish ? G.fish.tg : { x: G.px + Math.sin(G.ry) * 7, z: G.pz + Math.cos(G.ry) * 7 }, reach = Math.hypot(t.x - G.px, t.z - G.pz);   // stay overhead, framing you and the bobber together
       tx = lerp(G.px, t.x, .45); tz = lerp(G.pz, t.z, .45); ty = G.py + .6; d = Math.max(d * .9, (port ? 15 : 12) + reach * .5); }
+    if (!mode && G.interior) {   // indoors the picture stays on the room: standing at the door no longer leaves the lower part of an upright screen black
+      const b = G.interior.bounds, L = Math.cos(pitch) * d - (ty + Math.sin(pitch) * d) / Math.tan(Math.min(1.5, pitch + cam.fov * Math.PI / 360)), lim = Math.max(b.z1 + (port ? 4.5 : 2.5) - L, b.z0 + (b.z1 - b.z0) * .35);
+      if (tz > lim) tz = lerp(tz, lim, Math.max(0, Math.cos(yaw))); }
     if (!mode && G.bugK > .01 && G.bugAt && !G.interior) { const k = G.bugK; tx = lerp(tx, lerp(G.px, G.bugAt.x, .45), k); tz = lerp(tz, lerp(G.pz, G.bugAt.z, .45), k); d = lerp(d, Math.min(d, port ? 17 : 13), k); pitch = lerp(pitch, Math.min(pitch, .62), k); }   // lean in when a bug is close
     if (mode && mode !== 'deco') { yaw += G.adjY; pitch = clamp(pitch + G.adjP, .05, 1.2); }
     const k = G.snapCam ? 1 : 1 - Math.exp(-dt * (mode ? 3.6 : 7));
@@ -318,8 +345,11 @@
     const cx = C.tx + Math.sin(C.yaw) * Math.cos(C.pitch) * C.d, cz = C.tz + Math.cos(C.yaw) * Math.cos(C.pitch) * C.d; let cy = C.ty + Math.sin(C.pitch) * C.d;
     if (G.area === 'island') cy = Math.max(cy, Wd.H(cx, cz) + .7, (Wd.waterAt(cx, cz) || { y: -9 }).y + .6); else cy = Math.max(cy, .6);
     cam.position.set(cx, cy, cz); cam.lookAt(C.tx, C.ty, C.tz);
+    { const close = mode === 'talk' || mode === 'catch' || mode === 'look', ax = G.px - cx, az = G.pz - cz, al = ax * ax + az * az || 1;   // an islander standing between the lens and you steps out of a close-up
+      for (const n of npcs) { if (n.scene !== G.scene) continue; let hide = false; if (close && !(G.ui && G.ui.npc === n)) { const p = n.g.position, t = clamp(((p.x - cx) * ax + (p.z - cz) * az) / al, 0, .9); hide = Math.hypot(cx + ax * t - p.x, cz + az * t - p.z) < 1.8; }
+        if (hide) { if (n.g.visible) { n.g.visible = false; n.hidCam = true; } } else if (n.hidCam) { n.hidCam = false; n.g.visible = true; } } }
     if (Math.abs(C.ox) > .002 || Math.abs(C.oy) > .002) cam.setViewOffset(innerWidth, innerHeight, C.ox * innerWidth, C.oy * innerHeight, innerWidth, innerHeight); else if (cam.view && cam.view.enabled) cam.clearViewOffset();
-    cam.updateMatrixWorld(); Wd.FADE.uP.value.set(G.px, G.py + 1.3, G.pz).applyMatrix4(cam.matrixWorldInverse); Wd.FADE.uR.value = mode === 'talk' ? 2.6 : 1.8;
+    cam.updateMatrixWorld(); if (mode === 'talk') Wd.FADE.uP.value.set(C.tx, G.py + 1.3, C.tz); else Wd.FADE.uP.value.set(G.px, G.py + 1.3, G.pz); Wd.FADE.uP.value.applyMatrix4(cam.matrixWorldInverse); Wd.FADE.uR.value = mode === 'talk' ? 3.2 : mode === 'catch' || mode === 'look' ? 2.4 : 1.8;
   }
 
   /* ================= fish availability & shadows ================= */
@@ -431,6 +461,7 @@
     return best;
   }
   function facingWater() { return G.area === 'island' && !!castTarget(); }
+  function nearWater() { for (let a = 0; a < 6.2; a += .785) for (const d of [2.5, 4.5]) if (okWater(G.px + Math.sin(a) * d, G.pz + Math.cos(a) * d)) return true; return false; }
   const aimGeo = new THREE.RingGeometry(.5, 1, 32); aimGeo.rotateX(-Math.PI / 2);
   const aimRing = new THREE.Mesh(aimGeo, new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: .9, depthWrite: false, depthTest: false })); aimRing.renderOrder = 6; aimRing.visible = false; island.add(aimRing);
   function aimDist() { const u = ((G.aim.t - .22) / 2.4) % 2; return 2.5 + (u < 1 ? u : 2 - u) * (REACH - 2.5); }
@@ -482,7 +513,7 @@
     if (F) {
       if (F.state === 'bite') { hook(); return; }
       if (F.state === 'reel') return;               // holding handled in update
-      if (F.state === 'nibble' || F.state === 'approach') { tooSoon(); return; }
+      if (F.state === 'nibble' || F.state === 'approach') { if (save.stats.caught < 3) { toast('Not yet… wait for the big tug!', 1600); return; } tooSoon(); return; }   // a new angler's early tap doesn't scare the fish
       if (F.state === 'wait') { stopFishing(); return; }
       return;
     }
@@ -517,7 +548,8 @@
     if (F.state === 'wait') {
       F.wait += dt; F.idle += dt;
       // only a real fish close to the bobber can notice it
-      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && (s.water === F.water || s.f.id === BIG_ID) && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < (s.f.id === BIG_ID ? 4.6 : 3.4));   // the Big One roams between the pier's waters and is easier to reach F.near = near.length;
+      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && (s.water === F.water || s.f.id === BIG_ID) && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < (s.f.id === BIG_ID ? 4.6 : 3.4));   // the Big One roams between the pier's waters and is easier to reach
+      F.near = near.length;
       if (near.length && F.wait > .5 && Math.random() < dt * .9) { const s = near[Math.floor(Math.random() * near.length)]; s.state = 'approach'; F.target = s; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 3); }
     } else if (F.state === 'approach') {
       const s = F.target, dx = F.tg.x - s.x, dz = F.tg.z - s.z, d = Math.hypot(dx, dz);
@@ -527,7 +559,7 @@
       F.next -= dt;
       if (F.next <= 0) {
         if (F.nibbles > 0) { F.nibbles--; F.dip = .18; F.ring = 0; AU.sfx('nibble'); buzz(8); F.next = .7 + Math.random() * 1.1; }
-        else { F.state = 'bite'; F.biteT = clamp(1.0 - F.target.f.rarity * .07, .6, .95); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
+        else { F.state = 'bite'; F.biteT = clamp(1.0 - F.target.f.rarity * .07, .6, .95) * (save.stats.caught < 3 ? 2.4 : 1); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
       }
     } else if (F.state === 'bite') {
       F.biteT -= dt; if (F.biteT <= 0) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('escape'); toast('It got away…'); }
@@ -546,20 +578,21 @@
     if (hold) { F.tension += (.32 + F.pull * fight * .075) * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
     else { F.tension -= .5 * dt; F.tension += F.pull * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05); }
     F.tension = clamp(F.tension, 0, 1.05);
-    const hot = F.tension > F.hi; $('rMark').classList.toggle('hot', hot);
+    const hot = F.tension > F.hi; $('rMark').classList.toggle('hot', hot); $('reel').classList.toggle('hot', hot);
     $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist, 0, 1) * 100 + '%';
     AU.reel(hold, F.tension);
     // the bobber & shadow are pulled toward the player
     const s = F.target, k = clamp(F.dist, 0, 1.3), tx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), tz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k);
     const jx = Math.sin(G.t * 9) * .15 * (F.pull ? 1 : .3);
     const w = Wd.waterAt(tx, tz); bobber.position.set(tx + jx, F.wy - .05, tz); if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5, ux = tx - G.px, uz = tz - G.pz, ul = Math.hypot(ux, uz) || 1; s.x = tx + jx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux); }
+    if (!big && save.stats.caught < 3) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, 1.15); }   // your first few fish can't snap the line or slip away
     if (big && F.tension >= 1) { F.tension = .7; F.dist = Math.min(1.2, F.dist + .1); buzz([40, 30, 40]); toast('Whoa! Ease off when it pulls, or it takes line back.', 2200); }   // the Big One never snaps the line, it just wins some back
     if (F.tension >= 1) { lineSnap(); return; }
     if (big) F.dist = Math.min(F.dist, 1.2);
     if (F.dist >= 1.3) { lost('It swam away with the bait.'); return; }
     if (F.dist <= 0) landed();
   }
-  function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when it pulls hard.'); }
+  function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when the bar turns red.'); }
   function lost(msg) { const F = G.fish; if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
   function landed() {
     const F = G.fish, s = F.target, f = s.f, cm = rollSize(f); removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
@@ -586,16 +619,18 @@
     c.width = 300; c.height = 180; try { const p = NNFishArt.portrait(f, 300, gold); g.drawImage(p, (c.width - p.width) / 2, (c.height - p.height) / 2); } catch (err) {}
     $('cName').textContent = f.name; $('cSize').innerHTML = `${cm} cm <small>· ${rate}${!first && record ? ` · beat ${old}` : ''}</small>`;
     const day = new Date(e.first).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), seen = Object.keys(save.journal).length;
-    $('cStats').innerHTML = `<div><b>${e.n}</b>caught ever</div><div class="${record ? 'up' : ''}"><b>${e.best}</b>your biggest</div><div><b>${e.small}</b>your smallest</div><div><b>${first ? 'Today' : day}</b>first caught</div><div><b>🐚 ${(f.price * (gold ? 5 : 1)).toLocaleString()}</b>${save.museum.includes(f.id) ? 'in museum 🏛️' : 'museum needs it'}</div><div class="${first ? 'up' : ''}" id="cFam"><b>${e.gold ? '✨ ' + e.gold : seen + '/' + FISH.length}</b>${e.gold ? 'golden ones caught' : 'species found'}</div>`;
-    $('cFact').textContent = f.fact;
+    $('cStats').innerHTML = `<div><b>${e.n}</b>caught ever</div><div class="${record ? 'up' : ''}"><b>${e.best}</b>your biggest</div><div><b>${e.small}</b>your smallest</div><div><b>${first ? 'Today' : day}</b>first caught</div><div><b>🐚 ${(f.price * (gold ? 5 : 1)).toLocaleString()}</b>Barnaby pays</div><div class="${first ? 'up' : ''}" id="cFam"><b>${e.gold ? '✨ ' + e.gold : seen + '/' + FISH.length}</b>${e.gold ? 'golden ones caught' : 'species found'}</div>`;
+    $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) m.textContent = save.museum.includes(f.id) ? '🏛️ Already in the museum' : '🏛️ The museum would love one'; }
     if (window.ONLINE && ONLINE.familyBest) { const n = save.stats.caught; ONLINE.familyBest(f.id).then(b => { if (b && n === save.stats.caught && b.user_id !== ONLINE.myId()) $('cFact').textContent = `${b.value >= cm ? 'Family record' : 'You beat the family record'}: ${b.name}, ${b.value} cm. ${f.fact}`; }).catch(() => {}); }
     const full = save.bag.length >= BAG_MAX;
     $('cBtns').innerHTML = `<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep" ${full ? 'disabled' : ''}>${full ? 'Bag full' : 'Keep'}</button>`;
     const done = () => { $('catch').classList.remove('on'); me.userData.heldT = 0; };
     $('cKeep').onclick = () => { if (save.bag.length >= BAG_MAX) return; save.bag.push(gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
-    $('cRel').onclick = () => { AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); };
+    $('cRel').onclick = () => { const why = careWhy({ f: f.id, g: gold }, true); if (why.length && !sure($('cRel'), `Sure? It\u2019s ${why.join(', ')}`)) return; AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); };
     setTimeout(() => { G.showing = false; $('catch').classList.add('on'); tourneyCatch(f, cm); }, f.rarity >= 4 ? 1500 : 1000);
   }
+  { const mb = $('cMore'), set = on => { document.body.classList.toggle('cardmore', on); mb.textContent = on ? 'Less ▴' : 'More ▾'; };   // the numbers are tucked behind "More"; the choice is remembered
+    if (mb) { set(localStorage.getItem('nibblenook-cardmore') === 'on'); mb.onclick = () => { const on = !document.body.classList.contains('cardmore'); localStorage.setItem('nibblenook-cardmore', on ? 'on' : 'off'); set(on); AU.sfx('ui'); }; } }
   function showOff(av, f, gold) {
     if (av.userData.held) { av.remove(av.userData.held); av.userData.held = null; }
     if (!window.NNFishArt) return; let m; try { m = NNFishArt.model(f, gold); } catch (e) { return; }
@@ -652,12 +687,12 @@
     if (!canFeedback() || G.fb) return; if (G.started) { closeAll(); if (G.fish) stopFishing(true); } G.fb = true; G.holding = false; let sent = false;
     try { sent = await Hub.openFeedback('nibblenook'); } catch (e) {} G.fb = false; if (sent && G.started) toast('💌 Thank you! Your note is on its way.', 3000);
   }
-  function closeAll() { if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) ($('cKeep').disabled ? $('cRel') : $('cKeep')).click(); }
+  function closeAll() { if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) { if (!$('cKeep').disabled) $('cKeep').click(); else if (!$('cRel').dataset.sure) $('cRel').click(); } }   // Esc keeps the catch; with a full bag it can ask "Sure?" but never answers it
 
   /* ---------- Barnaby & the shop ---------- */
   function talkBarnaby() {
     const n = save.bag.length + Object.values(save.pack).reduce((a, b) => a + b, 0), hot = hotToday().map(thingName).join(', ');
-    const greet = (n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's Shells & Lines. `) + `Today I'm paying double for: ${hot}.`;
+    const greet = chat('barnaby', n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's Shells & Lines. `) + `Today I'm paying double for: ${hot}.`;
     say('Barnaby', greet, [{ t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], barnaby);
   }
   /* Barnaby's wanted list: one fish and two finds a day (same for everyone) fetch double */
@@ -665,18 +700,27 @@
   function hotToday() { const d = (G.clock || clock()).day; if (hotC && hotC.d === d) return hotC.ids; const fs = FISH.filter(f => f.rarity <= 3 && !f.weather), fl = Object.values(FINDS).filter(f => f.rarity <= 3 && f.kind !== 'treasure' && !f.weather);
     const ids = [fs[Math.floor(hash32(d * 211 + 1) * fs.length)], fl[Math.floor(hash32(d * 223 + 2) * fl.length)], fl[Math.floor(hash32(d * 227 + 3) * fl.length)]].filter(Boolean).map(f => f.id); hotC = { d, ids: [...new Set(ids)] }; return hotC.ids; }
   const thingName = id => (BYID[id] || FINDS[id] || { name: '?' }).name;
-  function price(it) { return BYID[it.f].price * (it.g ? 5 : 1) * (hotToday().includes(it.f) ? 2 : 1); }
+  function price(it) { return Math.round(BYID[it.f].price * (it.g ? 5 : 1) * (hotToday().includes(it.f) ? 2 : 1) * (X.sizeMul ? X.sizeMul(it) : 1)); }
   const findPrice = id => FINDS[id].price * (hotToday().includes(id) ? 2 : 1);
   const fishName = it => (it.g ? '✨ Golden ' : '') + BYID[it.f].name;
+  /* Fish worth a second thought before they leave the bag: golden ones, rare ones, and kinds the museum still needs. */
+  function careWhy(it, rare) { const f = BYID[it.f], w = []; if (it.g) w.push('golden'); if (rare && f.rarity >= 3) w.push(RAR[f.rarity - 1].toLowerCase()); if (!save.museum.includes(it.f)) w.push('new to the museum'); return w; }
+  /* A button that asks once more: the first tap turns it into the question for a few seconds, the second tap does it. */
+  function sure(b, text) { if (b.dataset.sure) return true; const old = b.innerHTML; b.dataset.sure = 1; b.classList.add('sure'); b.textContent = text; AU.sfx('ui');
+    setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.classList.remove('sure'); b.innerHTML = old; } }, 4500); return false; }
+  /* What "Sell all" leaves in the bag: every golden fish, and one (plain) of each kind the museum still needs. */
+  function keepers() { const keep = new Set(), seen = new Set(); save.bag.forEach((it, i) => { if (it.g) keep.add(i); else if (!save.museum.includes(it.f) && !seen.has(it.f)) { seen.add(it.f); keep.add(i); } }); return keep; }
+  const plainFirst = id => { const i = save.bag.findIndex(it => it.f === id && !it.g); return i >= 0 ? i : save.bag.findIndex(it => it.f === id); };   // never hand over a golden fish while a plain one would do
   function openShop(tab) {
     openPanel('Shells & Lines', [['sell', 'Sell'], ['buy', 'Gear'], ...X.shopTabs.map(t => [t.k, t.n])], tab, t => {
       const xt = X.shopTabs.find(x => x.k === t); if (xt) return xt.render();
       if (t === 'sell') {
         const extra = `<p class="small">🔥 <b>Wanted today, double price:</b> ${hotToday().map(thingName).join(', ')}</p>` + (window.NNFinds ? NNFinds.sellHTML() : '');
         if (!save.bag.length) return (extra ? '' : '<p>Your bag is empty. Go catch something!</p>') + extra;
-        const total = save.bag.reduce((a, it) => a + price(it), 0);
-        return extra + `<div class="btns" style="justify-content:space-between;margin:0 0 10px"><b>${save.bag.length}/${BAG_MAX} in bag</b><button class="btn p" data-sellall>Sell all · 🐚 ${total.toLocaleString()}</button></div>` +
-          save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · not in museum yet'}${hotToday().includes(it.f) ? ' · 🔥 wanted' : ''}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
+        const keep = keepers(), spare = save.bag.length - keep.size, total = save.bag.reduce((a, it, i) => a + (keep.has(i) ? 0 : price(it)), 0);
+        return extra + `<div class="btns" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b>${save.bag.length}/${BAG_MAX} in bag</b><button class="btn p" data-sellall ${spare ? '' : 'disabled'}>${spare ? `Sell ${keep.size ? 'the other ' + spare : 'all'} · 🐚 ${total.toLocaleString()}` : 'Nothing spare to sell'}</button></div>` +
+          (keep.size ? `<p class="small keepnote">🧺 Sell all keeps <b>${keep.size}</b> for you: golden fish, and one of each kind the museum still needs. You can still sell those one at a time.</p>` : '') +
+          save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · 🏛️ museum needs one'}${hotToday().includes(it.f) ? ' · 🔥 wanted' : ''}${X.sizeNote ? X.sizeNote(it) : ''}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
       }
       const next = RODS[save.rod + 1];
       const alone = NET ? NET.count() === 0 : true; const c = G.clock || clock();
@@ -689,9 +733,11 @@
       const d = e.target.closest('button'); if (!d) return; const ds = d.dataset;
       if (ds.pot !== undefined && save.potN < 3 && save.shells >= 400) { save.shells -= 400; save.potN++; AU.sfx('coin'); writeSave(); rerender(); toast('A crab pot! Face any water and tap the 🧺 button to drop it.', 3600); }
       if (ds.fsell !== undefined || ds.fsellall !== undefined) { NNFinds.sell(ds.fsell); rerender(); return; }
-      if (ds.sell !== undefined) { const it = save.bag.splice(+ds.sell, 1)[0]; save.shells += price(it); AU.sfx('coin'); writeSave(); rerender(); }
-      if (ds.sellall !== undefined) { const unique = save.bag.filter(it => !save.museum.includes(it.f)).length; const go = () => { const tot = save.bag.reduce((a, it) => a + price(it), 0); save.bag = []; save.shells += tot; AU.sfx('coin'); writeSave(); rerender(); toast(`Sold for 🐚 ${tot.toLocaleString()}`); };
-        if (unique && !d.dataset.sure) { d.dataset.sure = 1; d.textContent = `${unique} not in museum! Sell anyway?`; return; } go(); }
+      if (ds.sell !== undefined) { const it = save.bag[+ds.sell]; if (!it) return; const why = careWhy(it); if (why.length && !sure(d, `Sell? It\u2019s ${why.join(' and ')}`)) return;
+        save.bag.splice(+ds.sell, 1); save.shells += price(it); AU.sfx('coin'); writeSave(); rerender(); return; }
+      if (ds.sellall !== undefined) { const keep = keepers(), n = save.bag.length - keep.size, tot = save.bag.reduce((a, it, i) => a + (keep.has(i) ? 0 : price(it)), 0); if (!n) return;
+        if (!sure(d, `Sell ${n} fish for 🐚 ${tot.toLocaleString()}?`)) return;
+        save.bag = save.bag.filter((it, i) => keep.has(i)); save.shells += tot; AU.sfx('coin'); writeSave(); rerender(); toast(`Sold ${n} for 🐚 ${tot.toLocaleString()}.${keep.size ? ` Kept ${keep.size}: golden, or new to the museum.` : ''}`, 3600); return; }
       if (ds.bait) { const n = +ds.bait, cost = n === 5 ? BAIT_PRICE * 5 - 10 : BAIT_PRICE; if (save.shells >= cost) { save.shells -= cost; save.bait += n; AU.sfx('coin'); writeSave(); rerender(); } }
       if (ds.rod) { const i = +ds.rod; if (save.shells >= RODS[i].price) { save.shells -= RODS[i].price; save.rods.push(i); save.rod = i; A.setRodLook(me, i); AU.sfx('rare'); writeSave(); rerender(); toast(`New rod: ${RODS[i].name}!`);
         if (window.ONLINE) ONLINE.event('rod', { name: RODS[i].name, level: i }); } }
@@ -702,20 +748,20 @@
   }
 
   /* ---------- Odalie & the museum ---------- */
-  function talkOdalieOutside() { say('Odalie', save.museum.length + save.museumF.length ? `Welcome back! ${save.museum.length} fish and ${save.museumF.length} curiosities in our collection, thanks to you. Do come in.` : 'Oh! A visitor. I am Odalie, keeper of the island museum. Bring me fish, shells, bugs, sea creatures and treasures we don\u2019t have yet and I\u2019ll give them a lovely home.', [{ t: 'Go inside', p: true, go: () => enter('museum') }, { t: 'Later' }], odalie); }
+  function talkOdalieOutside() { say('Odalie', chat('odalie', save.museum.length + save.museumF.length ? `Welcome back! ${save.museum.length} fish and ${save.museumF.length} curiosities in our collection, thanks to you. Do come in.` : 'Oh! A visitor. I am Odalie, keeper of the island museum. Bring me fish, shells, bugs, sea creatures and treasures we don\u2019t have yet and I\u2019ll give them a lovely home.'), [{ t: 'Go inside', p: true, go: () => enter('museum') }, { t: 'Later' }], odalie); }
   function tour() { if (window.NNTour) NNTour.museum(0, 'Welcome to the tour! Use the arrows to walk on.'); }
   function talkOdalie() {
     const can = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))];
     const canF = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
     const nF = Object.keys(FINDS).length, all = can.length + canF.length;
-    if (!all) { say('Odalie', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`, [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], odalieIn); return; }
-    say('Odalie', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`, [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], odalieIn);
+    if (!all) { say('Odalie', chat('odalieIn', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`), [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], odalieIn); return; }
+    say('Odalie', chat('odalieIn', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`), [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], odalieIn);
   }
   function openDonate() {
     openPanel('Donate to the museum', null, null, () => { const ids = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))], fids = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
-      return (ids.map(id => `<div class="row">${portraitTag(id, 72)}<div class="grow"><b>${BYID[id].name}</b><small>${INFO.waters[BYID[id].water]} · ${RAR[BYID[id].rarity - 1]}</small></div><button class="btn p" data-don="${id}">Donate</button></div>`).join('') +
+      return (ids.map(id => { const og = !!save.bag[plainFirst(id)].g; return `<div class="row">${portraitTag(id, 72, og)}<div class="grow"><b>${og ? '✨ Golden ' : ''}${BYID[id].name}</b><small>${INFO.waters[BYID[id].water]} · ${RAR[BYID[id].rarity - 1]}${og ? ' · your only one is golden' : ''}</small></div><button class="btn p" data-don="${id}">Donate</button></div>`; }).join('') +
         fids.map(id => `<div class="row">${findTag(id, 56)}<div class="grow"><b>${FINDS[id].name}</b><small>${NN_FINDINFO.kinds[FINDS[id].kind]} · ${RAR[FINDS[id].rarity - 1]}</small></div><button class="btn p" data-donf="${id}">Donate</button></div>`).join('')) || '<p>All donated. Thank you!</p>'; },
-      (e, rerender) => { const b = e.target.closest('[data-don],[data-donf]'); if (!b) return; if (b.dataset.don) donate(b.dataset.don); else donateF(b.dataset.donf); });
+      (e, rerender) => { const b = e.target.closest('[data-don],[data-donf]'); if (!b) return; if (b.dataset.don) { const i = plainFirst(b.dataset.don); if (i >= 0 && save.bag[i].g && !sure(b, 'Give your golden one?')) return; donate(b.dataset.don); } else donateF(b.dataset.donf); });
   }
   function donateF(id) {
     if (!save.pack[id] || save.museumF.includes(id)) return; const f = FINDS[id];
@@ -727,7 +773,7 @@
     closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${done ? ` And that completes our ${NN_FINDINFO.kinds[f.kind]} cabinet!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], odalieIn);
   }
   function donate(id) {
-    const i = save.bag.findIndex(it => it.f === id); if (i < 0 || save.museum.includes(id)) return;
+    const i = plainFirst(id); if (i < 0 || save.museum.includes(id)) return;
     save.bag.splice(i, 1); save.museum.push(id); writeSave(); X.emit('donated'); AU.sfx('donate');
     const f = BYID[id]; museumRoom && museumRoom.setFish(save.museum, BYID);
     const wingTotal = FISH.filter(x => x.water === f.water).length, wingHave = save.museum.filter(x => BYID[x].water === f.water).length;
@@ -755,8 +801,9 @@
   function requestFor(v) {
     const day = G.clock.day; let r = save.requests[v.id];
     if (!r || (r.done && r.day !== day) || (!r.done && day - r.day > 2)) {
-      const pool = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather);
-      const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights'].includes(x.where));
+      const easy = !!(window.NNChatter && NNChatter.easy(v.id)), near = f => !easy || (f.rarity <= 2 && ['pond', 'river', 'sea'].includes(f.water));   // first favours are for things close to home
+      const pool0 = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather), pool = pool0.some(near) ? pool0.filter(near) : pool0;
+      const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && (easy ? x.where === 'beach' : ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights'].includes(x.where)));
       const wantFind = fpool.length && hash32(seed + 5) < .4, f = wantFind ? fpool[Math.floor(hash32(seed) * fpool.length)] : pool[Math.floor(hash32(seed) * pool.length)];
       if (!f) return null; r = save.requests[v.id] = { f: f.id, day, done: false }; writeSave();
     }
@@ -764,20 +811,20 @@
   }
   function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); return `in the ${INFO.waters[f.water]}, ${parts}`; }
   function talkVillager(n) {
-    const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return;
+    const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return; const hi = chat(v.id, v.hello);
     const vn = window.NNSocial ? `${v.name} ${NNSocial.heartStr(v.id)}` : v.name, tipTx = window.NNSocial ? NNSocial.tip(v) : '';
-    const r = requestFor(v); if (!r) { say(vn, v.hello + tipTx, [], n); return; }
+    const r = requestFor(v); if (!r) { say(vn, hi + tipTx, [], n); return; }
     if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * 2 + 80);
       if (r.done) { say(vn, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
       if (save.pack[r.f]) { say(vn, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n); return; }
-      say(vn, `${v.hello} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
-    const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(vn, v.hello, [], n); return; }
+      say(vn, `${hi} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
+    const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(vn, hi, [], n); return; }
     if (r.done) { say(vn, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
-    const has = save.bag.findIndex(it => it.f === r.f);
-    if (has >= 0) { const reward = Math.round(f.price * 1.6 + 60);
-      say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { save.bag.splice(has, 1); save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
+    const has = plainFirst(r.f);
+    if (has >= 0) { const reward = Math.round(f.price * 1.6 + 60), og = !!save.bag[has].g;
+      say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.${og ? '\n(Your only one is a golden one. A plain one would make me just as happy!)' : ''}`, [{ t: og ? 'Give my golden one' : 'Give it', p: !og, go: () => { const k = plainFirst(r.f); if (k < 0) return; save.bag.splice(k, 1); save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
       return; }
-    say(vn, `${v.hello} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
+    say(vn, `${hi} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
   }
   /* Each islander has a gift set of their own. Every request you fulfil earns one piece you don't have yet, picked at random;
      since an islander asks for one thing a day, that is one piece per islander per day. save.setGot lists the pieces. */
@@ -845,12 +892,13 @@
   function openMenu(tab) {
     openPanel('Menu', [['bag', 'Bag'], ['journal', 'Fish'], ...X.menuTabs.map(t => [t.k, t.n]), ['say', 'Say'], ['settings', 'Settings']], tab || 'bag', t => {
       const xt = X.menuTabs.find(x => x.k === t); if (xt) return xt.render();
-      if (t === 'bag') return `<p><b>${save.bag.length}/${BAG_MAX}</b> fish · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small><br><button class="btn" style="padding:2px 8px;font-size:12px;margin-top:4px" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + (window.NNFinds ? NNFinds.packHTML() : '');
+      if (t === 'bag') return `<p><b>${save.bag.length}/${BAG_MAX}</b> fish · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small><button class="btn rel" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + (window.NNFinds ? NNFinds.packHTML() : '');
       if (t === 'journal') return journalHTML();
       if (t === 'say') return sayHTML();
       const st = AU.state();
       return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
+        <div class="toggle"><span>Quiet island<small class="tsub">Hides family news and the "on the island" strip</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
         <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
         <div class="toggle">Graphics <button class="btn" data-set="q">${quality === 'high' ? 'Pretty' : 'Fast'}</button></div>
         <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
@@ -858,10 +906,12 @@
     }, (e, rerender) => {
       const xt = X.menuTabs.find(x => x.k === X.cur.tab); if (xt) { xt.click(e, rerender); return; }
       const b = e.target.closest('button,.cell'); if (!b) return; const d = b.dataset;
-      if (d.rel !== undefined) { const it = save.bag.splice(+d.rel, 1)[0]; AU.sfx('splash'); toast(`Released the ${BYID[it.f].name}.`); writeSave(); rerender(); }
+      if (d.rel !== undefined) { const it0 = save.bag[+d.rel]; if (!it0) return; const why = careWhy(it0, true); if (!sure(b, why.length ? `Sure? It\u2019s ${why.join(', ')}` : 'Sure?')) return;
+        const it = save.bag.splice(+d.rel, 1)[0]; AU.sfx('splash'); toast(`Released the ${BYID[it.f].name}.`); writeSave(); rerender(); }
       if (d.set === 'music') { AU.music(!AU.state().music); rerender(); }
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
+      if (d.set === 'quiet') { const on = document.body.classList.toggle('quiet'); localStorage.setItem('nibblenook-quiet', on ? 'on' : 'off'); if (on) $('news').classList.remove('on'); rerender(); }
       if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
       if (d.set === 'q') { quality = quality === 'high' ? 'low' : 'high'; localStorage.setItem('nibblenook-quality', quality); applyQuality(); rerender(); }
       if (d.feedback !== undefined) { feedback(); return; }
@@ -873,7 +923,7 @@
   function journalHTML() {
     const n = Object.keys(save.journal).length;
     const byWater = Object.keys(INFO.waters).map(w => `<div class="sec">${INFO.waters[w]}</div><div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
-      return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}${j && j.gold ? ' gold' : ''}" data-j="${f.id}">${!j && isOut(f) ? '<span class="now">✨</span>' : ''}${save.museum.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${portraitTag(f.id, 92)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }).join('')}</div>`).join('');
+      return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}${j && j.gold ? ' gold' : ''}" data-j="${f.id}">${!j && isOut(f) ? '<span class="now">✨</span>' : ''}${save.museum.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.medalTag ? X.medalTag(f.id) : ''}${portraitTag(f.id, 92)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }).join('')}</div>`).join('');
     return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.values(save.journal).filter(j => j.gold).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${byWater}`;
   }
   function openJournal() { openMenu('journal'); }
@@ -883,7 +933,7 @@
     const seasons = f.seasons.length === 4 ? 'All year' : f.seasons.map(s => INFO.seasons[s]).join(', ');
     $('pBody').innerHTML = `<button class="btn" data-back>← Back</button><div class="detail" style="margin-top:10px">${portraitTag(id, 180)}<div class="info">${j ? `<b style="font-size:20px">${f.name}</b><br>` : '<b style="font-size:20px">???</b><br>'}
       <span class="tag2 r${f.rarity}">${RAR[f.rarity - 1]}</span><span class="tag2">${INFO.waters[f.water]}</span>${j ? `<span class="tag2">${seasons}</span><span class="tag2">${parts}</span>${f.weather ? `<span class="tag2">${f.weather.map(w => WX_ICON[w] + ' ' + w).join(', ')}</span>` : ''}<span class="tag2">${RODS[f.rod].name}+</span><br>
-      Caught: <b>${j.n}</b>${j.gold ? ` · Golden: <b>✨ ${j.gold}</b>` : ''} · Biggest: <b>${j.best} cm</b> · Smallest: <b>${j.small || j.best} cm</b><br>First caught: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${f.price}<br>${save.museum.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>` : '<p>Not caught yet. Try fishing here at different times, seasons and weather.</p>'}</div></div>`;
+      Caught: <b>${j.n}</b>${j.gold ? ` · Golden: <b>✨ ${j.gold}</b>` : ''} · Biggest: <b>${j.best} cm</b> · Smallest: <b>${j.small || j.best} cm</b>${X.medalNote ? X.medalNote(id) : ''}<br>First caught: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${f.price}<br>${save.museum.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>` : '<p>Not caught yet. Try fishing here at different times, seasons and weather.</p>'}</div></div>`;
     paintPortraits($('pBody')); const c = $('pBody').querySelector('canvas'); if (c && !j) c.style.filter = 'brightness(0) opacity(.35)';
     $('pBody').querySelector('[data-back]').onclick = () => { $('pBody').innerHTML = journalHTML(); paintPortraits($('pBody')); };
   }
@@ -905,7 +955,7 @@
     NET.tick();
     for (const [id, info] of NET.peers()) {
       const st = info.state; if (!st) continue; const p = peerView(id);
-      { const pk = JSON.stringify(info.pal || 0); if (pk !== p.palKey) { p.palKey = pk; const ng = A.avatar(A.paletteFor(id, info.pal)); ng.position.copy(p.g.position); ng.rotation.y = p.g.rotation.y; ng.add(p.tag); if (p.g.parent) { p.g.parent.add(ng); p.g.parent.remove(p.g); } p.g = ng; } }
+      { const pk = JSON.stringify(info.pal || 0); if (pk !== p.palKey) { p.palKey = pk; const ng = A.avatar(A.paletteFor(id, info.pal)); ng.position.copy(p.g.position); ng.rotation.y = p.g.rotation.y; ng.add(p.tag); if (p.g.parent) { p.g.parent.add(ng); p.g.parent.remove(p.g); } A.free(p.g); p.g = ng; } }
       if (p.area !== st.a) { p.area = st.a; placePeer(p); p.g.position.set(st.x, st.y, st.z); }
       const g = p.g; g.position.x += (st.x - g.position.x) * Math.min(1, dt * 10); g.position.z += (st.z - g.position.z) * Math.min(1, dt * 10); g.position.y += (st.y - g.position.y) * Math.min(1, dt * 10);
       let dr = st.r - g.rotation.y; while (dr > Math.PI) dr -= 6.283; while (dr < -Math.PI) dr += 6.283; g.rotation.y += dr * Math.min(1, dt * 10);
@@ -916,19 +966,19 @@
       else if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob);
       updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; }
     }
-    for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); peerViews.delete(id); }
+    for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); A.free(p.g); { const ti = tags.indexOf(p.tag); if (ti >= 0) tags.splice(ti, 1); } peerViews.delete(id); }
     const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
     NET.send({ a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
       b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null });
   }
   function netEvents(kind, id, d) {
     const p = peerViews.get(id) || (NET.peers().has(id) ? peerView(id) : null); const name = (NET.peers().get(id) || {}).name || 'Someone';
-    if (kind === 'join') toast(`${name} arrived on the island!`);
-    if (kind === 'leave') toast(`${name} headed home.`);
+    if (kind === 'join') news(`${name} arrived on the island`);
+    if (kind === 'leave') news(`${name} headed home`);
     if (kind === 'status') { X.emit('net', kind, null, d, ''); return; }
     if (!p) return;
     if (kind === 'say' && d && SAYS.includes(d.text)) { bubbleOn(p.g, d.text); if (p.area === G.area) AU.sfx('pop'); }
-    if (kind === 'show' && d && BYID[d.f]) { showOff(p.g, BYID[d.f], !!d.g); if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 25) toast(`${name} caught a ${d.g ? '✨ golden ' : ''}${BYID[d.f].name} (${d.cm} cm)!`); }
+    if (kind === 'show' && d && BYID[d.f]) { showOff(p.g, BYID[d.f], !!d.g); if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 25) news(`${name} caught a ${d.g ? '✨ golden ' : ''}${BYID[d.f].name} (${d.cm} cm)`); }
     X.emit('net', kind, p, d, name);
   }
 
@@ -947,15 +997,17 @@
   /* ================= HUD ================= */
   function updateHUD() {
     const c = G.clock; $('clock').textContent = clockText(c); $('shells').textContent = '🐚 ' + save.shells.toLocaleString();
-    const F = G.fish; let lab = 'Cast', dim = false, hint = '';
-    if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : 'Reel in'; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
-    else { const it = nearInteract(); if (it) lab = it.label; else if (G.interior) { lab = '·'; dim = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1) hint = ''; } }
+    const F = G.fish; let lab = 'Cast', dim = false, none = false, hint = '';
+    document.body.classList.toggle('bite', !!(F && F.state === 'bite'));   // a strong picture cue for the bite: iPhones don't vibrate for web games
+    if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : F.state === 'wait' ? 'Reel in' : 'Wait…'; if (F.state === 'reel') hint = F.tension > F.hi ? 'Too tight! Let go for a moment' : !G.holding && F.tension < F.lo + .06 ? (TOUCH ? 'Hold the button to reel' : 'Hold Space to reel') : ''; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
+    else { const it = nearInteract(); if (it) { lab = it.label; if (it.label === 'Leave') hint = TOUCH ? 'The door. Tap Leave to go outside' : 'The door. Press E to go outside'; } else if (G.interior) { lab = ''; none = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1 && nearWater()) hint = 'Turn to face the water to cast'; } }
     if (F && F.state === 'reel' && F.target && F.target.f.id === BIG_ID && G.bigMsg) hint = G.bigMsg;
     if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
-    else if (!F && !hint && TOUCH && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = 'Tap the water to cast there';
-    if (bAct.firstChild.textContent !== lab) bAct.firstChild.textContent = lab; bAct.classList.toggle('dim', dim);
-    $('hint').textContent = hint;
+    else if (!F && !hint && !G.guide && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = TOUCH ? 'Tap the water to cast there' : 'Tap Space to cast at the nearest fish';
+    if (bAct.firstChild.textContent !== lab) bAct.firstChild.textContent = lab; bAct.classList.toggle('dim', dim); bAct.classList.toggle('none', none);
+    if (uiOpen() || (G.guide && F && F.state !== 'reel' && F.state !== 'bite')) hint = '';   // not over a card or a chat, and not twice while the welcome's guide line is saying it
+    if ($('hint').textContent !== hint) $('hint').textContent = hint;
     $('bBait').classList.toggle('on', G.area === 'island' && save.bait > 0 && (!!G.fish || facingWater()) && !(F && F.state === 'reel'));
     $('bBait').innerHTML = `🪱<b>${save.bait}</b>`;
     $('bSay').classList.toggle('on', !!(NET && NET.count() > 0));
@@ -973,8 +1025,11 @@
 
   /* ================= main loop ================= */
   let last = performance.now(), statusT = 0, saveT = 0;
-  function loop(now) {
-    requestAnimationFrame(loop);
+  function loop(now) {   // a frame that goes wrong is noted once and the picture is still drawn, so the game never just freezes
+    requestAnimationFrame(loop); const S = window.NNSafe; if (S && S.lost) { last = now; return; }   // the 3D picture is gone for a moment: wait
+    try { frame(now); } catch (e) { if (S) S.oops(e, 'frame'); try { R.render(G.scene, cam); } catch (_) {} }
+  }
+  function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now; G.t += dt;
     // personal time offset only while alone; eases back with company
     const alone = !NET || NET.count() === 0;
@@ -982,7 +1037,7 @@
     offsetLive = save.clockOffset || 0;
     const c = G.clock = clock(); if (window.NNTown) G.ev = NNTown.events(c);
     if (G.started) {
-      save.stats.playSec += dt; move(dt); updateFishing(dt); updateShadows(dt); updateNPCs(dt); updatePeers(dt); updateAim(dt); for (const h of X.hooks.update) h(dt, c); updateMap(dt); updateHUD();
+      save.stats.playSec += dt; move(dt); updateFishing(dt); updateShadows(dt); updateNPCs(dt); updatePeers(dt); updateAim(dt); for (const h of X.hooks.update) try { h(dt, c); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on'); } updateMap(dt); updateHUD();
       A.animate(me, dt, { speed: G.speed, fishing: !!G.fish, cast: G.fish && G.fish.state === 'cast' ? G.fish.t / .55 : null, reel: !!(G.fish && G.fish.state === 'reel' && G.holding), bite: !!(G.fish && G.fish.state === 'bite'), show: !!me.userData.held, net: G.netOut });
       updateHeld(me, dt); if (me.userData.bub && (me.userData.bubT -= dt) < 0) { me.remove(me.userData.bub); me.userData.bub = null; }
       if (G.baitT > 0) G.baitT -= dt;
@@ -998,7 +1053,7 @@
     let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (['sea', 'pier', 'deep', 'reef', 'cave'].includes(w.type)) sea += .2; else if (w.type !== 'pond' && w.type !== 'lake') river += .2; } }
       sea = Math.max(sea, clamp(1 - Wd.islandInland(G.px, G.pz) / 14, 0, 1) * .8); const fd = Math.hypot(G.px - Wd.fall.x, G.pz - Wd.fall.z); river = Math.max(river, clamp(1 - fd / 18, 0, 1)); }
     AU.setScene({ part: c.part, weather: c.weather, season: c.season, sea: clamp(sea, 0, 1), river: clamp(river, 0, 1), indoors: G.area !== 'island' });
-    R.render(G.scene, cam);
+    if (!window.NNSafe || NNSafe.draw(now)) R.render(G.scene, cam);   // skipped or slowed while a panel covers the view
   }
   Wd.onThunder = () => {};
 
@@ -1007,30 +1062,33 @@
     let loaded = null;
     if (window.ONLINE) { try { loaded = await ONLINE.boot(); } catch (e) {} const id = ONLINE.myId && ONLINE.myId(); if (id) { G.me.id = id; G.me.name = ONLINE.myName(); } }
     else { try { loaded = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {} let lid = localStorage.getItem('nibblenook-localid'); if (!lid) { lid = 'local-' + Math.random().toString(36).slice(2, 9); localStorage.setItem('nibblenook-localid', lid); } G.me.id = lid + (sessionStorage.getItem('nn-tab') || (sessionStorage.setItem('nn-tab', Math.random().toString(36).slice(2, 5)), sessionStorage.getItem('nn-tab'))); }
-    save = normalize(loaded);
+    save = normalize(loaded); saveLoaded = true;
     offsetLive = save.clockOffset || 0;
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
-    Object.assign(X, { toast, say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
+    Object.assign(X, { toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager, makeShadow, removeShadow, BIG_ID,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
-      rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
+      rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); A.free(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial]) if (m && m.init) m.init(X);
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
     if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
     X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';
   }
   $('bStart').onclick = () => {
     AU.unlock(); AU.sfx('chime'); $('boot').classList.remove('on'); G.started = true; G.yaw = 0; G.snapCam = true; statusNow();
-    if (!save.seenIntro) { save.seenIntro = true; writeSave();
-      { const bx = G.px - 1.4, bz = G.pz + 1.7; barnaby.g.position.set(bx, Wd.walkH(bx, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bx, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
-      say('Barnaby', 'Welcome to the island, friend! Look for fish shadows in the water and tap the water to cast there (or tap the big button to cast at the nearest fish). When the bobber dips hard, hook it, then hold to reel. Ease off when the line gets tight!', [{ t: 'Let\u2019s fish!', p: true }], barnaby); }
+    if (TOUCH && !localStorage.getItem('nibblenook-joyed')) document.body.classList.add('joyghost');
+    if (!save.seenIntro) { save.seenIntro = true; save.intro = 0; writeSave(); }
+    if (save.intro === 0) {   // a brand-new islander: the welcome (tour.js) takes it one idea at a time
+      { const ux = G.px - Wd.POND.x, uz = G.pz - Wd.POND.z, ul = Math.hypot(ux, uz) || 1, bx = G.px + ux / ul * 1.5 + uz / ul * 1.4, bz = G.pz + uz / ul * 1.5 - ux / ul * 1.4; barnaby.g.position.set(bx, Wd.walkH(bx, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bx, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
+      if (window.NNTour && NNTour.welcome) NNTour.welcome(barnaby); else { save.intro = 9; say('Barnaby', `Welcome to the island, friend! Look for fish shadows in the water, then ${TOUCH ? 'tap the water' : 'face the water and tap Space'} to cast. When the bobber dips hard, hook it, then hold to reel. Let go when the bar turns red!`, [{ t: 'Let\u2019s fish!', p: true }], barnaby); } }
   };
   $('bHub0').onclick = () => window.ONLINE && ONLINE.exit();
   { const b = $('bFeed0'); if (b) { b.style.display = canFeedback() ? '' : 'none'; b.onclick = feedback; } }
+  { const c0 = clock(); if (c0.season === 3 && Wd.env) Wd.env.snowCover = c0.weather === 'snow' ? 1 : .75; }   // the title screen opens in the real season, no easing in
   requestAnimationFrame(loop);
-  boot();
+  boot().catch(e => { if (window.NNSafe) { NNSafe.oops(e, 'boot'); NNSafe.fail('boot'); } else console.error(e); });
   window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, catchFish, available };
 })();

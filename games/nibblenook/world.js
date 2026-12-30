@@ -245,6 +245,18 @@
   const W = { flowerSpots: [], lanterns: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, CAVE, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
   let scene, sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, clouds = [], seaMat, riverMat, pondMat, lakeMat, reefMat, caveMat, caveGlows = [], boats = [], beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat, flowerMesh;
   let rain, snow, lanternGlows = [], lanternLights = [], fireflies, foam = [];
+  let snowMat = null, pineMat, frostMat, tuftMesh, tuftN = 0, capGeos = {}; const snowCaps = [], capParts = [], winMats = [];
+  /* winter: one shared snow material for every roof and treetop cap. It dithers in as the snow settles (uCover) and
+     dissolves like the rest of the scenery when it would hide the player. */
+  function snowM() {
+    if (snowMat) return snowMat; const m = fadeable(lam({ map: TX.snow, color: '#f4f8ff', emissive: '#6a7ea8', emissiveIntensity: .12 })), base = m.onBeforeCompile; m.userData.cover = { value: 0 };
+    m.onBeforeCompile = sh => { base(sh); sh.uniforms.uCover = m.userData.cover;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCover;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n{ float sz = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy) + 11., vec2(.06711056, .00583715)))); if (sz > uCover) discard; }'); };
+    return snowMat = m;
+  }
+  function snowCap(geo, par, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) { const m = new THREE.Mesh(geo, snowM()); m.position.set(x, y, z); m.rotation.y = ry; m.scale.set(sx, sy, sz); m.receiveShadow = true; m.visible = false; par.add(m); snowCaps.push(m); return m; }
+  const capGeo = (k, f) => capGeos[k] || (capGeos[k] = f());
 
   function build(renderer) {
     makeTextures(); makeDecks();
@@ -255,7 +267,7 @@
     Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 120 }); scene.add(sun); scene.add(sun.target);
     fill = new THREE.DirectionalLight('#ffe2c4', .7); scene.add(fill); scene.add(fill.target); moon = new THREE.DirectionalLight('#8fb0ff', 0); scene.add(moon); scene.add(moon.target);
 
-    buildSky(); buildTerrain(); buildWater(); buildNature(); buildDecks(); buildBuildings(); buildPlaces(); buildWeather();
+    buildSky(); buildTerrain(); buildWater(); buildNature(); buildDecks(); buildBuildings(); buildPlaces(); buildWeather(); buildWinter();
     return scene;
   }
 
@@ -348,7 +360,7 @@
 
   function buildNature() {
     // trees: trunks merged, canopies merged (season tints the canopy material)
-    const trunks = [], leaves = [], trees = [];
+    const trunks = [], leaves = [], pines = [], trees = [];
     const okTree = (x, z) => islandInland(x, z) > 9 && riverDist(x, z)[0] > riverW(z) + 3.5 && PONDS.every(P => Math.hypot(x - P.x, z - P.z) > P.r + 3) && Math.hypot(x - POINT.x, z - POINT.z) > 12 && pathDist(x, z) > 2.5 && slope(x, z) < .35 &&
       !deckAt(x, z) && [...Object.values(SPOTS), ...SPOTS.lane].every(s => !s.r || Math.hypot(x - s.x, z - s.z) > s.r + 3.5) && Math.hypot(x, z - 6) > 6 && trees.every(t => Math.hypot(x - t.x, z - t.z) > 4.6);
     let tries = 0; while (trees.length < 58 && tries++ < 12000) { const x = (rnd() - .5) * 90, z = (rnd() - .5) * 85 - 4; if (okTree(x, z)) trees.push({ x, z, s: .85 + rnd() * .5, kind: rnd() < .3 ? 1 : 0 }); }
@@ -357,16 +369,20 @@
       trunks.push({ geo: new THREE.CylinderGeometry(.22 * s, .34 * s, 2.6 * s, 7), m: M4(t.x, y + 1.3 * s, t.z) });
       const tint = new THREE.Color(['#ffffff', '#fff4d8', '#ffe0d0', '#e8ffe0', '#fff0b0'][Math.floor(rnd() * 5)]).multiplyScalar(.82 + rnd() * .18);
       if (t.kind === 1) { // tall conifer-ish
-        for (let k = 0; k < 3; k++) leaves.push({ geo: new THREE.ConeGeometry((1.7 - k * .45) * s, 1.9 * s, 8), m: M4(t.x, y + (2.2 + k * 1.1) * s, t.z, rnd() * 3), c: tint });
+        for (let k = 0; k < 3; k++) { const ry = rnd() * 3, R = (1.7 - k * .45) * s, hh = 1.9 * s, cy = y + (2.2 + k * 1.1) * s; pines.push({ geo: new THREE.ConeGeometry(R, hh, 8), m: M4(t.x, cy, t.z, ry), c: tint });
+          capParts.push({ geo: new THREE.ConeGeometry(R * .66, hh * .6, 8), m: M4(t.x, cy + hh * .2 + .05, t.z, ry) }); }
       } else {
         for (const [dx, dy, dz, r] of [[0, 3, 0, 1.55], [-.85, 2.5, .3, 1.1], [.85, 2.6, -.2, 1.15], [0, 3.75, .1, 1.0], [.2, 2.4, .9, .9]])
-          leaves.push({ geo: new THREE.IcosahedronGeometry(r * s, 1), m: M4(t.x + dx * s, y + dy * s, t.z + dz * s, rnd() * 3, 1, 1, 1, rnd() * 3), c: tint });
+          { leaves.push({ geo: new THREE.IcosahedronGeometry(r * s, 1), m: M4(t.x + dx * s, y + dy * s, t.z + dz * s, rnd() * 3, 1, 1, 1, rnd() * 3), c: tint });
+            capParts.push({ geo: new THREE.SphereGeometry(r * s * 1.05, 8, 3, 0, 6.2832, 0, .95), m: M4(t.x + dx * s, y + dy * s + .03, t.z + dz * s) }); }
       }
       COLLIDERS.push({ x: t.x, z: t.z, r: .55 * s });
     }
     const tm = new THREE.Mesh(merge(trunks), fadeable(lam({ map: TX.bark }))); tm.castShadow = true; tm.receiveShadow = true; scene.add(tm);
     leafMat = fadeable(lam({ map: TX.leaf, vertexColors: true, color: '#5fa046' }));
     const lm = new THREE.Mesh(merge(leaves), leafMat); lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
+    pineMat = fadeable(lam({ map: TX.leaf, vertexColors: true, color: '#5fa046' }));   // the conifers keep their needles: dark evergreen in winter
+    if (pines.length) { const pm = new THREE.Mesh(merge(pines), pineMat); pm.castShadow = true; pm.receiveShadow = true; scene.add(pm); }
     W.trees = trees;
     // rocks
     const rocks = []; for (let i = 0; i < 26; i++) { const x = (rnd() - .5) * 85, z = (rnd() - .5) * 80 - 4; if (islandInland(x, z) < 3 || waterAt(x, z) || pathDist(x, z) < 2 || deckAt(x, z) || [SPOTS.tank, ...SPOTS.lane].some(s => Math.hypot(x - s.x, z - s.z) < s.r + 1.5)) continue;
@@ -380,7 +396,7 @@
     const N = 900, tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, N); let k = 0;
     for (let i = 0; i < 5000 && k < N; i++) { const x = (rnd() - .5) * 90, z = (rnd() - .5) * 85 - 4, h = H(x, z); if (h < .8 || slope(x, z) > .5 || pathDist(x, z) < 1.3 || waterAt(x, z) || deckAt(x, z)) continue;
       tufts.setMatrixAt(k++, M4(x, h - .05, z, rnd() * 3, .8 + rnd() * .6, .7 + rnd() * .7, .8 + rnd() * .6)); }
-    tufts.count = k; scene.add(tufts);
+    tufts.count = k; scene.add(tufts); tuftMesh = tufts; tuftN = k;
     // flowers: instanced little blossoms with per-instance colour
     const petals = [], pw = new THREE.Color('#ffffff'), pc = new THREE.Color('#ffd040'), pg = new THREE.Color('#5a9a3a');
     for (let k = 0; k < 5; k++) { const a = k / 5 * 6.283; petals.push({ geo: new THREE.SphereGeometry(.075, 7, 5), m: M4(Math.cos(a) * .085, .3, Math.sin(a) * .085, 0, 1, .45, 1), c: pw }); }
@@ -427,6 +443,7 @@
     const box = new THREE.Mesh(new THREE.BoxGeometry(.28, .34, .28), new THREE.MeshLambertMaterial({ color: '#ffe0a0', emissive: '#ffb050', emissiveIntensity: .2 })); box.position.y = 1.75; g.add(box);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(.25, .18, 4), lam({ color: '#4a3020' })); cap.position.y = 2.0; cap.rotation.y = Math.PI / 4; g.add(cap);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .0 })); glow.scale.set(2.2, 2.2, 1); glow.position.y = 1.75; g.add(glow);
+    snowCap(capGeo('lan', () => new THREE.ConeGeometry(.21, .13, 4)), g, 0, 2.06, 0, Math.PI / 4);
     lanternGlows.push({ glow, box }); scene.add(g); COLLIDERS.push({ x, z, r: .3 }); W.lanterns.push([x, z]);
   }
 
@@ -438,6 +455,7 @@
     { const s = SPOTS.shop, y = H(s.x, s.z);
       add(new THREE.CylinderGeometry(2.6, 2.75, 2.6, 10), woodM, s.x, y + 1.2, s.z);
       add(new THREE.ConeGeometry(3.6, 2.4, 10), strawM, s.x, y + 3.6, s.z, .2);
+      capParts.push({ geo: new THREE.ConeGeometry(3.6 * .72, 2.4 * .72, 10), m: M4(s.x, y + 3.6 + 1.2 * .28 + .07, s.z, .2) }, { geo: new THREE.BoxGeometry(3.7, .1, 1.5), m: M4(s.x, y + 2.42, s.z + 3.0, 0, 1, 1, 1, .25) });
       add(new THREE.BoxGeometry(3.4, 1.0, .9), woodM, s.x, y + .5, s.z + 2.9);
       const aw = add(new THREE.BoxGeometry(3.8, .1, 1.6), lam({ color: '#e0704a' }), s.x, y + 2.35, s.z + 3.0); aw.rotation.x = .25;
       sign(s.x, y + 2.9, s.z + 2.65, 'Shells & Lines', '#f6e6b4', '#7a4a28');
@@ -450,6 +468,7 @@
       const roof = add(new THREE.CylinderGeometry(.01, 6.4, 2.4, 4, 1), roofM, s.x, y + 5.3, s.z, Math.PI / 4); roof.scale.set(1.12, 1, .88);
       for (const dx of [-3.6, -1.2, 1.2, 3.6]) add(new THREE.CylinderGeometry(.32, .36, 4, 10), stoneM, s.x + dx, y + 2.2, s.z + 4.4);
       add(new THREE.BoxGeometry(10.4, .5, 1.4), stoneM, s.x, y + 4.4, s.z + 4.4);
+      capParts.push({ geo: new THREE.CylinderGeometry(.01, 6.4, 2.4, 4, 1), m: M4(s.x, y + 5.3 + 1.2 * .28 + .07, s.z, Math.PI / 4, 1.12 * .72, .72, .88 * .72) }, { geo: new THREE.BoxGeometry(10.3, .14, 1.3), m: M4(s.x, y + 4.72, s.z + 4.4) });
       add(new THREE.BoxGeometry(1.8, 2.6, .15), darkM, s.x, y + 1.5, s.z + 4.05);
       const vane = add(new THREE.ConeGeometry(.25, 1.1, 4), lam({ color: '#d4ae66' }), s.x, y + 7.2, s.z); vane.rotation.z = Math.PI / 2;
       sign(s.x, y + 4.4, s.z + 5.15, 'Museum', '#fff3d8', '#6a4a2a');
@@ -459,7 +478,7 @@
     // --- notice board for the weekly tourney
     { const s = SPOTS.board, y = H(s.x, s.z);
       for (const dx of [-.8, .8]) add(new THREE.CylinderGeometry(.08, .08, 2, 6), lam({ map: TX.bark }), s.x + dx, y + 1, s.z);
-      add(new THREE.BoxGeometry(1.9, 1.1, .1), woodM, s.x, y + 1.5, s.z);
+      add(new THREE.BoxGeometry(1.9, 1.1, .1), woodM, s.x, y + 1.5, s.z); capParts.push({ geo: new THREE.BoxGeometry(2.0, .1, .2), m: M4(s.x, y + 2.1, s.z) });
       sign(s.x, y + 1.5, s.z + .07, 'Tourney', '#fff3d8', '#7a4a28', 1.6);
       COLLIDERS.push({ x: s.x, z: s.z, r: .9 }); }
   }
@@ -487,7 +506,9 @@
     add(new THREE.BoxGeometry(.7, 1.6, .7), stoneM, 1.6, 4.6, -.6);
     add(new THREE.BoxGeometry(1.4, 2.25, .1), trimM, 0, 1.08, 2.4); add(new THREE.BoxGeometry(1.2, 2.1, .12), doorM, 0, 1.05, 2.43);
     add(new THREE.SphereGeometry(.07, 8, 6), lam({ color: '#f0c850' }), .42, 1.05, 2.52);
-    for (const dx of [-1.8, 1.8]) { add(new THREE.BoxGeometry(1.16, 1.06, .08), trimM, dx, 1.7, 2.4); add(new THREE.BoxGeometry(1, .9, .1), new THREE.MeshLambertMaterial({ color: '#ffe8a8', emissive: '#ffb860', emissiveIntensity: .25 }), dx, 1.7, 2.42); }
+    const winM = new THREE.MeshLambertMaterial({ color: '#ffe8a8', emissive: '#ffb860', emissiveIntensity: .25 }); winMats.push(winM);   // the windows glow warmer after dark and in winter
+    for (const dx of [-1.8, 1.8]) { add(new THREE.BoxGeometry(1.16, 1.06, .08), trimM, dx, 1.7, 2.4); add(new THREE.BoxGeometry(1, .9, .1), winM, dx, 1.7, 2.42); }
+    snowCap(capGeo('cab', () => merge([{ geo: new THREE.CylinderGeometry(.01, 4.4, 2.2, 4, 1), m: M4(0, 3.9 + 1.1 * .28 + .06, 0, Math.PI / 4, .72, .72, .82 * .72) }, { geo: new THREE.BoxGeometry(.82, .14, .82), m: M4(1.6, 5.46, -.6) }, { geo: new THREE.BoxGeometry(1.5, .08, .16), m: M4(0, 2.24, 2.44) }])), g, 0, 0, 0);
     const garden = new THREE.Group(); g.add(garden);
     let sg = null;
     const api = { g, x, z,
@@ -517,7 +538,7 @@
       for (let k = 0; k < 4; k++) { const r0 = 1.5 - k * .16, r1 = r0 - .16; add(new THREE.CylinderGeometry(r1, r0, 1.7, 14), k % 2 ? red : white, x, y + .7 + .85 + k * 1.7, z); }
       add(new THREE.CylinderGeometry(1.25, 1.25, .14, 14), fadeable(lam({ color: '#4a4a54' })), x, y + 7.57, z);
       const lampM = new THREE.MeshLambertMaterial({ color: '#fff0b0', emissive: '#ffc850', emissiveIntensity: .3 }); add(new THREE.CylinderGeometry(.6, .6, 1, 10), lampM, x, y + 8.14, z);
-      add(new THREE.ConeGeometry(1.05, .9, 14), red, x, y + 9.1, z); add(new THREE.BoxGeometry(.8, 1.5, .12), fadeable(lam({ color: '#4a2e1a' })), x, y + 1.4, z + 1.52);
+      add(new THREE.ConeGeometry(1.05, .9, 14), red, x, y + 9.1, z); capParts.push({ geo: new THREE.ConeGeometry(1.05 * .74, .9 * .74, 14), m: M4(x, y + 9.1 + .45 * .26 + .05, z) }, { geo: new THREE.TorusGeometry(1.12, .09, 5, 14), m: M4(x, y + 7.68, z, 0, 1, 1, 1, Math.PI / 2) }); add(new THREE.BoxGeometry(.8, 1.5, .12), fadeable(lam({ color: '#4a2e1a' })), x, y + 1.4, z + 1.52);
       beam = new THREE.Group(); beam.position.set(x, y + 8.14, z); scene.add(beam);
       const bm = new THREE.MeshBasicMaterial({ color: '#fff2c0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
       for (const sd of [1, -1]) { const c = new THREE.Mesh(new THREE.ConeGeometry(3.4, 34, 12, 1, true), bm); c.rotation.z = sd * Math.PI / 2; c.position.x = sd * 17; beam.add(c); }
@@ -595,7 +616,7 @@
       const glass = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 3, 24, 1, true), new THREE.MeshPhongMaterial({ color: '#7fd0e8', transparent: true, opacity: .3, shininess: 90, depthWrite: false, side: THREE.DoubleSide })); glass.position.y = 2.28; glass.renderOrder = 5; g.add(glass);
       add(new THREE.TorusGeometry(2.62, .09, 6, 24), wood, 0, 3.8, 0, 0, g).rotation.x = Math.PI / 2;
       for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283 + .52; add(new THREE.CylinderGeometry(.13, .15, 4.3, 7), wood, Math.cos(a) * 3.05, 2.4, Math.sin(a) * 3.05, 0, g); }
-      add(new THREE.ConeGeometry(4.3, 2, 12), straw, 0, 5.5, 0, 0, g);
+      add(new THREE.ConeGeometry(4.3, 2, 12), straw, 0, 5.5, 0, 0, g); snowCap(new THREE.ConeGeometry(4.3 * .72, 2 * .72, 12), g, 0, 5.5 + .28 + .07, 0);
       for (let k = 0; k < 7; k++) { const a = rnd() * 6.28, d = rnd() * 2, w = add(new THREE.ConeGeometry(.12, .7 + rnd() * .9, 5), lam({ color: k % 2 ? '#4a9a5a' : '#6ab86a' }), Math.cos(a) * d, 1.2, Math.sin(a) * d, 0, g); w.castShadow = false; }
       const sg = sign(0, 4.25, 3.3, 'Family Aquarium', '#fff3d8', '#6a4a2a', 3); scene.remove(sg); g.add(sg);
       COLLIDERS.push({ x: s.x, z: s.z, r: 3.5 }); W.bigTank = { g, x: s.x, z: s.z, y: y + .95, r: 2.2, h: 2.6 }; }
@@ -649,6 +670,21 @@
     snow = new THREE.Points(sg, new THREE.PointsMaterial({ map: TX.dot, color: '#ffffff', size: .28, transparent: true, opacity: 0, depthWrite: false })); snow.frustumCulled = false; scene.add(snow);
   }
 
+  /* winter dressing: every treetop and fixed roof cap in one merged mesh, and a frosted rim round the pond and the lake */
+  function buildWinter() {
+    if (capParts.length) snowCap(merge(capParts), scene, 0, 0, 0);
+    const pos = [], col = [], idx = []; let v = 0;
+    for (const P of PONDS) { const N = 44, base = v;
+      for (let i = 0; i <= N; i++) { const a = i / N * 6.2832, cx = Math.cos(a), sz = Math.sin(a); let rs = P.r + 2;
+        for (let r = P.r - 2.5; r < P.r + 2.4; r += .1) if (H(P.x + cx * r, P.z + sz * r) >= P.y - .03) { rs = r; break; }
+        const wob = .25 * Math.sin(i * 2.7) + .15 * Math.sin(i * 5.3 + 1);
+        for (const [dr, al] of [[-1.5 + wob, 0], [-.75 + wob * .5, .55], [.12, .95]]) { pos.push(P.x + cx * (rs + dr), P.y + .035, P.z + sz * (rs + dr)); col.push(1, 1, 1, al); v++; }
+        if (i) { const b = base + (i - 1) * 3; for (const o of [0, 1]) idx.push(b + o, b + o + 1, b + o + 3, b + o + 1, b + o + 4, b + o + 3); } } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
+    frostMat = new THREE.MeshBasicMaterial({ color: '#eaf5ff', vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    const fm = new THREE.Mesh(g, frostMat); fm.renderOrder = 2; fm.visible = false; scene.add(fm); W.frost = fm;
+  }
+
   /* ---------------- environment: time of day, season, weather ---------------- */
   // key frames by hour: sky top, sky mid, horizon, sun colour, sun intensity, hemi intensity, fog
   const KEYS = [
@@ -665,11 +701,13 @@
   ].map(k => [k[0], new THREE.Color(k[1]), new THREE.Color(k[2]), new THREE.Color(k[3]), new THREE.Color(k[4]), k[5], k[6]]);
   const SEASON = {
     grass: ['#9ed468', '#86c250', '#d8ae58', '#d0d4c4'].map(c => new THREE.Color(c)),
-    leaf: ['#a4e878', '#7cc858', '#f0a04a', '#b8c8b0'].map(c => new THREE.Color(c)),
-    tuft: ['#8cc85a', '#6aa840', '#c8a450', '#b8c0b0'].map(c => new THREE.Color(c))
+    leaf: ['#a4e878', '#7cc858', '#f0a04a', '#d2e0ea'].map(c => new THREE.Color(c)),
+    pine: ['#8fd86c', '#6cb850', '#9fae4a', '#3c8460'].map(c => new THREE.Color(c)),
+    tuft: ['#8cc85a', '#6aa840', '#c8a450', '#e2ecf2'].map(c => new THREE.Color(c))
   };
   const env = { hour: 12, season: 0, weather: 'sunny', flash: 0, wet: 0, snowCover: 0, cloud: 0 };
   const tmpC = new THREE.Color(), tmpC2 = new THREE.Color(), grey = new THREE.Color('#8a94a0'), fogGrey = new THREE.Color('#b8c0c8');
+  const WHITE = new THREE.Color('#ffffff'), EARTH = new THREE.Color('#6a5a3a'), SNOWSHADE = new THREE.Color('#7f9ad8');
   function setEnv(o) { Object.assign(env, o); }
   function nightness() { const h = env.hour; return h < 5 ? 1 : h < 6.5 ? 1 - (h - 5) / 1.5 : h < 19.5 ? 0 : h < 21 ? (h - 19.5) / 1.5 : 1; }
 
@@ -679,6 +717,7 @@
     const h = env.hour; let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1][0] <= h) i++;
     const a = KEYS[i], b = KEYS[i + 1], t = clamp((h - a[0]) / (b[0] - a[0]), 0, 1);
     const wx = env.weather, overcast = wx === 'cloudy' ? .45 : wx === 'rain' ? .65 : wx === 'storm' ? .85 : wx === 'fog' ? .55 : wx === 'snow' ? .5 : 0;
+    if (!env.ready) env.cloud = overcast;   // the first frame starts in today's real weather and season, not on a summer's day
     env.cloud += (overcast - env.cloud) * Math.min(1, dt * .5);
     const oc = env.cloud;
     const top = tmpC.copy(a[1]).lerp(b[1], t).lerp(tmpC2.copy(grey).multiplyScalar(1 - nightness() * .8), oc * .8); skyMat.uniforms.top.value.copy(top);
@@ -706,11 +745,16 @@
     for (const c of clouds) { c.userData.a += dt * .004; c.position.x = cp.x + Math.cos(c.userData.a) * c.userData.r; c.position.z = cp.z + Math.sin(c.userData.a) * c.userData.r;
       c.material.opacity = .45 + oc * .5; c.material.color.copy(hor).lerp(new THREE.Color(1, 1, 1), .5 - night * .4).lerp(grey, oc * .5); }
     // seasons
-    const s = env.season, snowTarget = s === 3 ? (wx === 'snow' ? 1 : .75) : 0;
+    const s = env.season, snowTarget = s === 3 ? (wx === 'snow' ? 1 : .92) : 0;
+    if (!env.ready) { env.ready = true; env.snowCover = snowTarget; }
     env.snowCover += (snowTarget - env.snowCover) * Math.min(1, dt * .2);
+    const sc = env.snowCover;
     terrainMat.userData.u.uGrass.value.copy(SEASON.grass[s]); terrainMat.userData.u.uSnow.value = env.snowCover;
-    leafMat.color.copy(SEASON.leaf[s]).lerp(new THREE.Color('#ffffff'), env.snowCover * .45);
-    tuftMat.color.copy(SEASON.tuft[s]);
+    leafMat.color.copy(SEASON.leaf[s]).lerp(WHITE, sc * .25); pineMat.color.copy(SEASON.pine[s]);
+    tuftMat.color.copy(SEASON.tuft[s]); tuftMesh.count = s === 3 ? Math.round(tuftN * .4) : tuftN;   // most of the grass sleeps under the snow
+    snowM().userData.cover.value = sc * 1.12; const capsOn = sc > .02; for (const m of snowCaps) m.visible = capsOn;
+    frostMat.opacity = sc * .85; W.frost.visible = capsOn;
+    hemi.groundColor.copy(EARTH).lerp(SNOWSHADE, sc * .85); if (sc > .01) hemi.color.lerp(tmpC2.setRGB(.62, .78, 1), sc * .6);   // snow throws blue light back up into the shadows
     flowerMesh.visible = s !== 3;
     // water
     const wc = tmpC.set('#5fb8cc').lerp(new THREE.Color('#1a3050'), night * .8).lerp(grey, oc * .3);
@@ -722,8 +766,9 @@
     sp.needsUpdate = true;
     for (const fo of foam) { fo.userData.p = (fo.userData.p + dt * .5) % 1; const p = fo.userData.p; fo.position.set(fo.userData.x, LAWN - .2 + p * .9, fo.userData.z + p * 1.2); fo.scale.setScalar(.6 + p * 1.4); fo.material.opacity = .6 * (1 - p); }
     // lanterns & fireflies
-    const lit = clamp(night * 1.3 + oc * .4, 0, 1);
-    for (const l of lanternGlows) { l.glow.material.opacity = lit * (.75 + .1 * Math.sin(time * 3 + l.box.id)); l.box.material.emissiveIntensity = .2 + lit * 1.2; }
+    const lit = clamp(night * 1.3 + oc * .4 + sc * .3, 0, 1), gs = 2.2 + sc * (.5 + night * .5);   // lanterns stay softly lit all through a winter's day
+    for (const l of lanternGlows) { l.glow.material.opacity = lit * (.75 + .1 * Math.sin(time * 3 + l.box.id)); l.glow.scale.set(gs, gs, 1); l.box.material.emissiveIntensity = .2 + lit * 1.2; }
+    for (const m of winMats) m.emissiveIntensity = .25 + lit * .95;
     fireflies.material.opacity = (s === 1 || s === 0 ? night : 0) * (wx === 'rain' || wx === 'storm' ? 0 : .9);
     if (fireflies.material.opacity > 0) { const fp = fireflies.geometry.attributes.position, fb = fireflies.geometry.userData.base;
       for (let k = 0; k < fp.count; k++) fp.setXYZ(k, fb[k * 3] + Math.sin(time * .5 + k) * .8, fb[k * 3 + 1] + Math.sin(time * .9 + k * 2) * .4, fb[k * 3 + 2] + Math.cos(time * .4 + k) * .8); fp.needsUpdate = true; }

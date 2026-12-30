@@ -8,7 +8,7 @@
   const $ = id => document.getElementById(id);
   const D = () => (window.NN_DECORINFO && NN_DECORINFO.byId) || {}, ART = () => window.NNDecorArt;
   const SIZES = [[12, 9], [15, 11], [18, 13], [22, 16]], SIZE_PRICE = [0, 2500, 7000, 16000], SIZE_NAME = ['Snug', 'Roomy', 'Grand', 'Great Hall'], HH = 4.4;
-  const START = { t_small: 2, f_bed: 1, s_sand: 1, b_plain: 1, l_white: 1, p_wood: 1, r_planks: 1 };
+  const START = { t_small: 2, f_bed: 1, s_sand: 1, b_plain: 1, l_white: 1, p_wood: 1, r_planks: 1, f_rug_home: 1, f_lamp_home: 1, w_window: 1, o_welcome: 1 };
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   let FM = null; const FIND = id => { if (!FM) { FM = {}; for (const f of window.NN_FINDS || []) FM[f.id] = f; } return FM[id]; }, ofind = o => typeof o === 'string' && o.indexOf('find:') === 0 ? FIND(o.slice(5)) : null;
   const critCap = d => Math.max(1, Math.floor(d.cap / 2));
@@ -26,6 +26,34 @@
     if (!s.nook || s.nook.v !== 2) { const old = s.nook && Array.isArray(s.nook.tanks) ? s.nook.tanks.filter(Boolean) : []; s.nook = fromTanks(old); s.decor = s.decor || {}; s.decor.t_small = Math.max(s.decor.t_small || 0, Math.max(2, old.length)); }
     s.decor = s.decor || {}; for (const k in START) s.decor[k] = Math.max(s.decor[k] || 0, START[k]);
     s.nook.items = (s.nook.items || []).filter(it => it && D()[it.id]); for (const it of s.nook.items) if (D()[it.id].kind === 'tank') { it.fish = (it.fish || []).filter(f => f && X_BY(f.f)); it.orn = it.orn || []; }
+    kit(s);
+  }
+  /* The starter home kit: a rag rug, a jar lantern, a window and a welcome sign for the tank. Every player gets it once
+     (nook.kit marks it done). Pieces only ever go into free floor and wall space, so a layout someone has already made is
+     left exactly as it was; anything that finds no room simply waits in the decorate tray. */
+  const KIT = [['f_rug_home', [[0, -1.5], [0, .5], [2.5, -1]]], ['f_lamp_home', [[-5.75, -.25], [1.25, -4.25], [5.75, -4.25]]], ['w_window', [[3.5], [-3.5], [0]]]];
+  function freeSpot(nook, id, prefs) {
+    const d = D()[id], [W, Dp] = SIZES[nook.size] || SIZES[0], items = nook.items, bx = it => { const q = D()[it.id], w = (it.r & 1) ? q.d : q.w, dd = (it.r & 1) ? q.w : q.d; return { x0: it.x - w / 2, x1: it.x + w / 2, z0: it.z - dd / 2, z1: it.z + dd / 2 }; };
+    const floor = items.filter(o => D()[o.id].kind !== 'wall');
+    if (d.kind === 'wall') {
+      const lenOf = wl => wl === 0 ? W : Dp, fits = (wl, x) => x - d.w / 2 >= -lenOf(wl) / 2 + .1 && x + d.w / 2 <= lenOf(wl) / 2 - .1 && !items.some(o => D()[o.id].kind === 'wall' && (o.wl | 0) === wl && Math.abs(o.x - x) < (D()[o.id].w + d.w) / 2 - .05);
+      const hidden = (wl, x) => floor.some(o => { if (D()[o.id].solid === false) return false; const b = bx(o); return wl === 0 ? b.z0 < -Dp / 2 + 1.6 && b.x0 < x + d.w / 2 && b.x1 > x - d.w / 2 : wl === 1 ? b.x0 < -W / 2 + 1.6 && b.z0 < x + d.w / 2 && b.z1 > x - d.w / 2 : b.x1 > W / 2 - 1.6 && b.z0 < x + d.w / 2 && b.z1 > x - d.w / 2; });
+      const c = prefs.map(p => [0, p[0]]); for (const wl of [0, 1, 2]) for (let x = -lenOf(wl) / 2 + 1; x <= lenOf(wl) / 2 - 1; x += .5) c.push([wl, x]);
+      const hit = c.find(([wl, x]) => fits(wl, x) && !hidden(wl, x)) || c.find(([wl, x]) => fits(wl, x)); return hit ? { id, wl: hit[0], x: hit[1] } : null;
+    }
+    const v = { x: Math.min(3.4, W / 2 - 2), z: Dp / 2 - 1.1 }, solid = d.solid !== false;
+    const ok = (x, z) => { const b = { x0: x - d.w / 2, x1: x + d.w / 2, z0: z - d.d / 2, z1: z + d.d / 2 }, hits = q => b.x0 < q.x1 - .01 && b.x1 > q.x0 + .01 && b.z0 < q.z1 - .01 && b.z1 > q.z0 + .01;
+      if (b.x0 < -W / 2 - .01 || b.x1 > W / 2 + .01 || b.z0 < -Dp / 2 - .01 || b.z1 > Dp / 2 + .01) return false;
+      if (hits({ x0: -1.3, x1: 1.3, z0: Dp / 2 - 2.4, z1: Dp / 2 }) || hits({ x0: v.x - .5, x1: v.x + .5, z0: v.z - .5, z1: v.z + .5 })) return false;
+      return !floor.some(o => (D()[o.id].solid === false) === !solid && hits(bx(o))); };
+    const c = prefs.slice(); for (let x = -W / 2 + d.w / 2; x <= W / 2 - d.w / 2 + .01; x += .5) for (let z = -Dp / 2 + d.d / 2; z <= Dp / 2 - d.d / 2 + .01; z += .5) c.push([x, z, Math.hypot(x - prefs[0][0], z - prefs[0][1])]);
+    const rest = c.slice(prefs.length).sort((a, b) => a[2] - b[2]), hit = [...prefs, ...rest].find(p => ok(p[0], p[1])); return hit ? { id, x: hit[0], z: hit[1], r: 0 } : null;
+  }
+  function kit(s) {
+    const nook = s.nook; if (!nook || nook.kit || !D().o_welcome) return; nook.kit = 1;
+    const has = id => nook.items.some(it => it.id === id || (it.orn || []).includes(id));
+    for (const [id, prefs] of KIT) { if (!D()[id] || has(id)) continue; const it = freeSpot(nook, id, prefs); if (it) nook.items.push(it); }
+    if (!has('o_welcome')) for (const it of nook.items) { const d = D()[it.id]; if (d.kind !== 'tank') continue; it.orn = it.orn || []; let i = 0; while (i < d.slots && it.orn[i]) i++; if (i < d.slots) { it.orn[i] = 'o_welcome'; break; } }
   }
   const X_BY = id => (window.NN_FISH || []).some(f => f.id === id);
   function clean(nook) { if (!nook || nook.v !== 2) return fromTanks((nook && nook.tanks || []).filter(Boolean)); nook.items = (nook.items || []).filter(it => it && D()[it.id]); return nook; }
@@ -81,7 +109,9 @@
     return R;
   }
   function buildShell() {
-    const sh = R.shell; while (sh.children.length) { const m = sh.children[0]; sh.remove(m); }
+    const sh = R.shell, key = [R.layout.size, R.layout.flr, R.layout.paper].join(); if (R.shellKey === key && sh.children.length) return; R.shellKey = key;   // same room as last time: keep it
+    NNActors.freeAll(sh, [NNWorld.TX.wood, NNWorld.TX.bark]);   // the old shell's meshes, materials and its own copies of the floor and wall pictures
+    while (sh.children.length) { const m = sh.children[0]; sh.remove(m); }
     const [w, d] = SIZES[R.layout.size] || SIZES[0]; R.W = w; R.Dp = d;
     const ft = ART().floorTex(R.layout.flr || 'r_planks').clone(); ft.needsUpdate = true; ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(w / 4, d / 4);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lam({ map: ft })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; sh.add(floor);
@@ -144,13 +174,14 @@
       for (const c of o.crit || []) { const u = c.userData, a = t * u.sp + u.ph, r = T.round ? T.w * .3 : T.w * .38; c.position.set(Math.sin(a) * r, u.y + Math.abs(Math.sin(t * 1.7 + u.ph)) * .025, T.round ? Math.cos(a) * r * .8 : u.z); }
       for (const b of o.bub) { const u = b.userData; u.p = (u.p + dt * .45) % 1; b.position.set(u.x + Math.sin(u.p * 9) * .03, T.y0 + .2 + u.p * (T.h - .3), u.z); b.material.opacity = .7 * (1 - u.p * .6); }
       if (o.cycle && o.lamp) { o.lamp.material.emissive.setHSL((t * .06) % 1, .8, .6); if (o.water) o.water.material.color.setHSL((t * .06) % 1, .55, .72); } }
+    if (ART().sky && NNWorld.sky) { const u = NNWorld.sky.material.uniforms; ART().sky(u.mid.value, u.hor.value); }   // the cabin window shows the real sky
     if (held) { const b = heldBox(); R.mark.visible = true; R.mark.position.x = (b.x0 + b.x1) / 2; R.mark.position.z = (b.z0 + b.z1) / 2; R.mark.scale.set(b.x1 - b.x0, b.z1 - b.z0, 1); R.mark.material.color.set(valid() ? '#58d070' : '#e8503a'); } else R.mark.visible = false;
   }
 
   /* ---------- walking-around interactions ---------- */
-  function nearObj(px, pz, test) { let best = null, bd = 1.05; for (const o of R.objs) { if (!test(o)) continue; let d; if (o.d.kind === 'wall') { const p = o.g.position; d = Math.hypot(px - p.x, pz - p.z) - .9; } else { const b = box(o.it); d = Math.hypot(Math.max(b.x0 - px, 0, px - b.x1), Math.max(b.z0 - pz, 0, pz - b.z1)); } if (d < bd) { bd = d; best = o; } } return best; }
+  function nearObj(px, pz, test, reach) { let best = null, bd = reach || 1.05; for (const o of R.objs) { if (!test(o)) continue; let d; if (o.d.kind === 'wall') { const p = o.g.position; d = Math.hypot(px - p.x, pz - p.z) - .9; } else { const b = box(o.it); d = Math.hypot(Math.max(b.x0 - px, 0, px - b.x1), Math.max(b.z0 - pz, 0, pz - b.z1)); } if (d < bd) { bd = d; best = o; } } return best; }
   function interact(px, pz, visiting) {
-    const o = nearObj(px, pz, o => o.d.kind === 'tank' || (!visiting && o.d.show)); if (!o) return null;
+    const o = nearObj(px, pz, o => o.d.kind === 'tank' || (!visiting && o.d.show)) || (visiting ? null : nearObj(px, pz, o => o.d.kind === 'tank', 1.95)); if (!o) return null;   // your own tanks open from a step back too
     if (o.d.kind === 'tank') return visiting ? ((o.it.fish && o.it.fish.length) || (o.it.crit && o.it.crit.length) ? { label: 'Look', go: () => lookTank(o) } : null) : { label: 'Tank', go: () => openTank(o) };
     return { label: 'Display', go: () => openShow(o) };
   }
@@ -158,7 +189,7 @@
   function lookTank(o) { X.openPanel(o.d.name, null, null, () => o.it.fish.map(f => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${fname(f)}</b><small>${f.cm} cm · ${X.RAR[X.BYID[f.f].rarity - 1]}</small></div></div>`).join('') + (o.it.crit || []).filter(FIND).map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}</b><small>${X.RAR[FIND(id).rarity - 1]}</small></div></div>`).join(''), () => {}); }
   function openTank(o, tab) {
     const it = o.it, d = o.d, again = () => { dress(o); X.writeSave(); X.AU.sfx('pop'); dirty = true; };
-    it.crit = it.crit || [];
+    it.crit = it.crit || []; lookAt(o);
     X.openPanel(d.name, [['fish', `Fish ${it.fish.length}/${d.cap}`], ['crit', 'Creatures'], ['orn', 'Ornaments'], ['style', 'Style']], tab || 'fish', t => {
       if (t === 'crit') { const mine = Object.keys(save.pack).filter(id => X.FINDS[id].kind === 'creature'), cc = critCap(d);
         return `<p>Sea creatures from your pockets can live on the floor of this tank: room for ${cc}.</p>` + it.crit.filter(FIND).map((id, i) => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}</b><small>living here</small></div><button class="btn" data-ctake="${i}">Take back</button></div>`).join('') +
@@ -183,6 +214,22 @@
       else if (ds.sty) { const [k, id] = ds.sty.split(':'); it[k] = id; }
       again(); $('pTabs').children[0].textContent = `Fish ${it.fish.length}/${d.cap}`; rerender();
     });
+  }
+  /* While a tank's panel is open the camera frames that tank from the front (the same close-up the museum tour uses, so you
+     step out of the picture). When it closes, you take a step to one side if your head would be hiding the tank. */
+  let tankView = null;
+  function lookAt(o) { const T = o.g.userData.tank || { h: 1, y0: .9 }, w = Math.max(o.d.w, o.d.d), fl = o.d.id === 't_pond';
+    tankView = { o, title: o.d.name, v: { yaw: fl ? 0 : (o.it.r | 0) * Math.PI / 2, pitch: fl ? .7 : .2, d: 3.6 + w * 1.5, dp: 5 + w * 2, tx: o.it.x, ty: 0, ty0: fl ? .4 : T.y0 + T.h * .45, tz: o.it.z, spin: 0 } }; tankView.v.ty = tankView.v.ty0; G.view = tankView.v; G.adjY = G.adjP = 0; }
+  function tankCam() {
+    if (!tankView) return; const open = $('panel').classList.contains('on') && X.cur && X.cur.title === tankView.title && G.interior === R && !G.deco;
+    if (open) { const v = tankView.v; if (G.view !== v) G.view = v; v.ty = v.ty0 + (innerHeight > innerWidth ? v.dp * .36 : v.d * (innerHeight < 520 ? .27 : .1)); return; }   // aim above the tank so it sits below the panel, which is at the top of the screen
+    const o = tankView.o; if (G.view === tankView.v) G.view = null; tankView = null; if (G.interior !== R || !R.objs.includes(o)) return;
+    const fx = -Math.sin(G.yaw), fz = -Math.cos(G.yaw), rx = -fz, rz = fx, dx = o.it.x - G.px, dz = o.it.z - G.pz, ahead = dx * fx + dz * fz, side = dx * rx + dz * rz, b = box(o.it), half = Math.abs(rx) * (b.x1 - b.x0) / 2 + Math.abs(rz) * (b.z1 - b.z0) / 2;
+    if (ahead < .2 || ahead > 3.2 || Math.abs(side) > half + .5) return;   // the tank isn't behind you as the camera sees it
+    const bd = R.bounds, free = (x, z) => x > bd.x0 && x < bd.x1 && z > bd.z0 && z < bd.z1 && !R.cols.some(c => x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1);
+    const deep = Math.abs(fx) * (b.x1 - b.x0) / 2 + Math.abs(fz) * (b.z1 - b.z0) / 2, back = deep + 1.7 - ahead;   // a step back, so the tank shows over your hat
+    if (back <= 0) return; if (back < 1.6 && free(G.px - fx * back, G.pz - fz * back)) { G.px -= fx * back; G.pz -= fz * back; G.ry = Math.atan2(o.it.x - G.px, o.it.z - G.pz); return; }
+    for (const sg of side > 0 ? [1, -1] : [-1, 1]) { const k = side - sg * (half + .95), x = G.px + rx * k, z = G.pz + rz * k; if (free(x, z)) { G.px = x; G.pz = z; G.ry = Math.atan2(o.it.x - x, o.it.z - z); return; } }
   }
   function openShow(o) {
     const it = o.it, kind = o.d.show;
@@ -218,22 +265,22 @@
   function pickAt(p) {
     let o = R.objs.find(o => o.d.kind === 'wall' && Math.hypot(o.g.position.x - p.x, o.g.position.z - p.z) < Math.max(.9, o.d.w / 2));
     if (!o) { const inb = o => { const b = box(o.it); return o.d.kind !== 'wall' && p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1; }; o = R.objs.find(o => inb(o) && o.d.solid !== false) || R.objs.find(inb); }
-    if (!o) return false; R.objs = R.objs.filter(x => x !== o); save.nook.items = save.nook.items.filter(x => x !== o.it); held = { o, it: o.it, back: Object.assign({}, o.it) }; cols(); X.AU.sfx('ui'); tray(); return true;
+    if (!o) return false; R.objs = R.objs.filter(x => x !== o); held = { o, it: o.it, back: Object.assign({}, o.it) };   // it stays in save.nook.items while held, so charm doesn't dip and nothing is lost if the game closes mid-move cols(); X.AU.sfx('ui'); tray(); return true;
   }
   function pointer(kind, e) {
     if (!R || !G.deco) return; const p = floorPoint(e); if (!p) return;
     if (kind === 'down') { if (!held && !pickAt(p)) return; dragging = true; moveHeld(p); }
     else if (kind === 'move' && dragging && held) moveHeld(p); else if (kind === 'up') dragging = false;
   }
-  function drop() { if (!held) return; if (!valid()) { msg('It doesn\u2019t fit there. Try another spot or turn it.'); X.AU.sfx('escape'); return; } const o = held.o; place(o.g, o.it, o.d); save.nook.items.push(o.it); R.objs.push(o); held = null; cols(); X.writeSave(); X.AU.sfx('plop'); dirty = true; tray(); }
+  function drop() { if (!held) return; if (!valid()) { msg('It doesn\u2019t fit there. Try another spot or turn it.'); X.AU.sfx('escape'); return; } const o = held.o; place(o.g, o.it, o.d); if (!save.nook.items.includes(o.it)) save.nook.items.push(o.it); R.objs.push(o); held = null; cols(); X.writeSave(); X.AU.sfx('plop'); dirty = true; tray(); }
   function stash() {
     if (!held) return; const it = held.it;
     if (it.fish && it.fish.length) { if (save.bag.length + it.fish.length > X.BAG_MAX) { msg('Your bag is too full for its fish. Take them out or sell some first.'); return; } save.bag.push(...it.fish); it.fish = []; }
     if (it.show && typeof it.show === 'string') save.pack[it.show] = (save.pack[it.show] || 0) + 1;
     for (const o of it.orn || []) { const fd = ofind(o); if (fd) save.pack[fd.id] = (save.pack[fd.id] || 0) + 1; } if (it.orn) it.orn = it.orn.filter(o => o && !ofind(o)); for (const k of it.crit || []) save.pack[k] = (save.pack[k] || 0) + 1; if (it.crit) it.crit = [];
-    R.stuff.remove(held.o.g); held = null; X.writeSave(); X.AU.sfx('pop'); dirty = true; tray();
+    save.nook.items = save.nook.items.filter(x => x !== it); R.stuff.remove(held.o.g); held = null; X.writeSave(); X.AU.sfx('pop'); dirty = true; tray();
   }
-  function cancel() { if (!held) return; if (held.back) { Object.assign(held.it, held.back); const o = held.o; place(o.g, o.it, o.d); save.nook.items.push(o.it); R.objs.push(o); cols(); } else R.stuff.remove(held.o.g); held = null; tray(); }
+  function cancel() { if (!held) return; if (held.back) { Object.assign(held.it, held.back); const o = held.o; place(o.g, o.it, o.d); if (!save.nook.items.includes(o.it)) save.nook.items.push(o.it); R.objs.push(o); cols(); } else R.stuff.remove(held.o.g); held = null; tray(); }
   function turn() { if (!held || held.o.d.kind === 'wall') return; held.it.r = ((held.it.r | 0) + 1) % 4; moveHeld({ x: held.it.x, z: held.it.z }); X.AU.sfx('ui'); }
   function take(id) { cancel(); const d = D()[id]; if (avail(id) <= 0) return; const it = { id, x: 0, z: 0, r: 0 }; if (d.kind === 'tank') Object.assign(it, { fish: [], orn: [], crit: [], sub: 's_sand', back: 'b_plain', light: 'l_white' }); if (d.kind === 'wall') it.wl = 0;
     const o = makeObj(it); R.objs.pop ? 0 : 0; held = { o, it }; moveHeld({ x: 0, z: d.kind === 'wall' ? -99 : 0 }); X.AU.sfx('ui'); tray(); }
@@ -281,7 +328,8 @@
     migrate, fishCount, charm, clean, paintThumbs, thumb, thumbTag, pointer, key, cam, decorate,
     room() { return R || build(); },
     init(x) {
-      X = x; G = X.G; save = X.save; X.hooks.update.push(() => { save = X.save; const on = G.area.indexOf('nook') === 0 && !G.visiting && !G.deco && !X.uiOpen(); const b = $('bDeco'); if (b) b.classList.toggle('on', on); });
+      X = x; G = X.G; save = X.save; migrate(save);   // a brand-new player's save has no nook yet: give it the starting room (and the starter kit) straight away
+      X.hooks.update.push(() => { save = X.save; tankCam(); const on = G.area.indexOf('nook') === 0 && !G.visiting && !G.deco && !X.uiOpen(); const b = $('bDeco'); if (b) b.classList.toggle('on', on); });
       if (window.NN_DECOR) X.shopTabs.push({ k: 'decor', n: 'Decor', render: shopHTML, click: shopClick });
       $('bDeco').onclick = () => decorate(true); $('dDone').onclick = () => decorate(false); $('dOk').onclick = drop; $('dRot').onclick = turn; $('dStore').onclick = stash;
       $('dCats').onclick = e => { const b = e.target.closest('[data-cat]'); if (b) { cat = b.dataset.cat; X.AU.sfx('ui'); tray(); } };

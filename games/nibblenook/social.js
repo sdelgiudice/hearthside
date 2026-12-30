@@ -6,63 +6,84 @@
    2. Islander friendships: hearts for Pip, Marigold and Tuck that grow from a daily hello and from bringing
       what they ask for. Each heart tells a bit of their story and unlocks a perk (daily present, tips, visits).
    3. Photo mode: a free camera round you, poses, a framed snapshot you can save or share, a small album.
-   Save: save.quest {w, n, claimed}, save.stars, save.friend {id: points}, save.friendDay {id: day},
+   Save: save.quest {w, n, claimed, h, star2}, save.stars, save.friend {id: points}, save.friendDay {id: day},
          save.story {id: hearts told}, save.bigKey, save.bigHelps. The album lives on this device only (localStorage). */
 (function () {
   const $ = id => document.getElementById(id);
   let X, G, save;
 
   /* ================= 1. family quests ================= */
+  /* `goal` is what one person can do in a gentle week. The real goal grows with how many people joined in last week
+     (`grow` says how fast: the museum and favours grow slowly because there is only so much to give). Reaching the goal
+     earns a quest star; reaching twice the goal earns a second one. save.quest = { w, n, claimed, h, star2 }: h is how
+     many helpers the goal was sized for (missing = not looked up yet, counts as one), star2 = second star claimed. */
   const QUESTS = [
-    { k: 'fish', goal: 60, text: 'Catch 60 fish together', unit: 'fish' },
-    { k: 'water', goal: 30, text: w => `Catch 30 fish from the ${w} together`, unit: 'fish' },
-    { k: 'metres', goal: 25, text: 'Land 25 metres of fish together', unit: 'm' },
-    { k: 'rare', goal: 10, text: 'Catch 10 rare (or rarer) fish together', unit: 'fish' },
-    { k: 'bugs', goal: 20, text: 'Net 20 bugs together', unit: 'bugs' },
-    { k: 'beach', goal: 30, text: 'Gather 30 shells, treasures and sea creatures together', unit: 'finds' },
-    { k: 'donate', goal: 12, text: 'Give the museum 12 new things together', unit: 'things' },
-    { k: 'help', goal: 8, text: 'Bring islanders 8 things they asked for, together', unit: 'favours' }
+    { k: 'fish', goal: 60, grow: 1, text: g => `Catch ${g} fish together`, unit: 'fish' },
+    { k: 'water', goal: 30, grow: 1, text: (g, w) => `Catch ${g} fish from the ${w} together`, unit: 'fish' },
+    { k: 'metres', goal: 25, grow: 1, text: g => `Land ${g} metres of fish together`, unit: 'm' },
+    { k: 'rare', goal: 10, grow: 1, text: g => `Catch ${g} rare (or rarer) fish together`, unit: 'fish' },
+    { k: 'bugs', goal: 20, grow: 1, text: g => `Net ${g} bugs together`, unit: 'bugs' },
+    { k: 'beach', goal: 30, grow: 1, text: g => `Gather ${g} shells, treasures and sea creatures together`, unit: 'finds' },
+    { k: 'donate', goal: 12, grow: .3, text: g => `Give the museum ${g} new things together`, unit: 'things' },
+    { k: 'help', goal: 8, grow: .5, text: g => `Bring islanders ${g} things they asked for, together`, unit: 'favours' }
   ];
-  const REWARD = { shells: 800, bait: 5 };
+  const REWARD = { shells: 800, bait: 5 }, REWARD2 = { shells: 600, bait: 5 }, STRETCH = 2, HELPERS_MAX = 8;
   let fam = [], famWeek = -1, loading = false;
-  function quest(week) { const q = QUESTS[Math.floor(X.hash32(week * 131 + 7) * QUESTS.length) % QUESTS.length], ws = Object.keys(X.INFO.waters), w = ws[Math.floor(X.hash32(week * 57 + 3) * ws.length) % ws.length];
-    return { k: q.k, goal: q.goal, unit: q.unit, water: w, text: typeof q.text === 'function' ? q.text(X.INFO.waters[w]) : q.text }; }
-  function mine() { const w = X.weekIdx(); if (!save.quest || save.quest.w !== w) { const old = save.quest; save.quest = { w, n: 0, claimed: false }; if (old && old.n > 0 && !old.claimed) settleOld(old); } return save.quest; }
+  const pickQ = week => QUESTS[Math.floor(X.hash32(week * 131 + 7) * QUESTS.length) % QUESTS.length];
+  /* the goal for h helpers: one helper (or not known, or playing on your own) gets the plain goal */
+  function goalFor(q, h) { h = Math.max(1, Math.min(HELPERS_MAX, Math.floor(Number(h)) || 1)); const g = q.goal * (1 + (h - 1) * .8 * q.grow); return g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); }
+  function quest(week, h) { const q = pickQ(week), ws = Object.keys(X.INFO.waters), w = ws[Math.floor(X.hash32(week * 57 + 3) * ws.length) % ws.length];
+    if (h === undefined) h = save && save.quest && save.quest.w === week ? save.quest.h : 1; const goal = goalFor(q, h);
+    return { k: q.k, goal, goal2: goal * STRETCH, base: q.goal, helpers: Math.max(1, Math.min(HELPERS_MAX, Math.floor(Number(h)) || 1)), unit: q.unit, water: w, text: q.text(goal, X.INFO.waters[w]) }; }
+  function mine() { const w = X.weekIdx(); if (!save.quest || save.quest.w !== w) { const old = save.quest; save.quest = { w, n: 0, claimed: false }; if (old && old.n > 0 && !(old.claimed && old.star2)) settleOld(old); } return save.quest; }
   const shown = n => Math.floor(n * 10) / 10;
   function total() { const me = window.ONLINE ? ONLINE.myId() : null; let t = mine().n; if (famWeek === mine().w) for (const r of fam) if (r.user_id !== me) t += r.n; return t; }
+  /* how many people really joined in during a week: anyone who did at least a tenth of the one-person goal */
+  async function helpersOf(week) { const rows = await ONLINE.board('quest-' + week, 50), need = pickQ(week).goal * .1; return Math.max(1, rows.filter(r => Number(r.value) / 10 >= need).length); }
   async function load() {
     if (loading || !window.ONLINE || !ONLINE.board) return; loading = true; const w = mine().w;
+    try { if (!save.quest.h) { const h = await helpersOf(w - 1); if (save.quest.w === w && !save.quest.h) { save.quest.h = h; X.writeSave(); } } } catch (e) {}
     try { const rows = await ONLINE.board('quest-' + w, 50); fam = rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero || 'Family', n: Number(r.value) / 10 })); famWeek = w; } catch (e) {}
     loading = false; announce();
   }
   /* last week's quest: if the family made it and I helped but never claimed, the reward still comes */
   async function settleOld(old) {
     if (!window.ONLINE || !ONLINE.board) return;
-    try { const rows = await ONLINE.board('quest-' + old.w, 50), t = rows.reduce((a, r) => a + Number(r.value) / 10, 0);
-      if (t >= quest(old.w).goal) { give(); X.toast('🌟 Last week\u2019s family quest was finished! Your reward is here.', 4200); } } catch (e) {}
+    try { const rows = await ONLINE.board('quest-' + old.w, 50), t = rows.reduce((a, r) => a + Number(r.value) / 10, 0), q = quest(old.w, old.h || 1);
+      const one = !old.claimed && t >= q.goal, two = !old.star2 && t >= q.goal2;
+      if (one) give(REWARD); if (two) give(REWARD2);
+      if (one || two) X.toast(`🌟 Last week\u2019s family quest ${two ? 'went twice as far as it needed to' : 'was finished'}! Your reward is here.`, 4200); } catch (e) {}
   }
-  function give() { save.shells += REWARD.shells; save.bait += REWARD.bait; save.stars = (save.stars || 0) + 1; X.writeSave(); X.AU.sfx('rare'); }
-  function announce() { const q = quest(mine().w); if (total() < q.goal) return; const flag = 'nibblenook-quest-done-' + mine().w;
-    if (!localStorage.getItem(flag)) { localStorage.setItem(flag, '1'); if (mine().n > 0) { X.toast('🌟 The family quest is complete! Claim your reward at the notice board.', 5000); if (window.ONLINE && fam.length) ONLINE.event('quest', { text: q.text }); } } }
+  function give(r) { r = r || REWARD; save.shells += r.shells; save.bait += r.bait; save.stars = (save.stars || 0) + 1; X.writeSave(); X.AU.sfx('rare'); }
+  function announce() { const q = quest(mine().w), t = total(); if (t < q.goal || mine().n <= 0) return;
+    const flag = 'nibblenook-quest-done-' + mine().w, flag2 = 'nibblenook-quest-twice-' + mine().w;
+    if (!localStorage.getItem(flag)) { localStorage.setItem(flag, '1'); if (!mine().claimed) X.toast('🌟 The family quest is complete! Claim your reward at the notice board.', 5000); if (window.ONLINE && fam.length) ONLINE.event('quest', { text: q.text }); }
+    else if (t >= q.goal2 && !localStorage.getItem(flag2)) { localStorage.setItem(flag2, '1'); if (!mine().star2) X.toast('🌟🌟 Twice the family quest! A second star is waiting at the notice board.', 5000); } }
   function add(n) {
     const q = quest(mine().w), before = total(); save.quest.n = Math.round((save.quest.n + n) * 10) / 10; X.writeSave();
     if (window.ONLINE) ONLINE.event('questN', { board: 'quest-' + save.quest.w, n: Math.round(save.quest.n * 10) });
     const after = total(); for (const m of [.25, .5, .75]) if (before < q.goal * m && after >= q.goal * m) X.toast(`🌟 Family quest: ${Math.round(m * 100)}% of the way there!`, 3000);
-    if (before < q.goal && after >= q.goal) announce();
+    if ((before < q.goal && after >= q.goal) || (before < q.goal2 && after >= q.goal2)) announce();
   }
   function questHTML() {
-    const q = quest(mine().w), t = Math.min(total(), q.goal), done = total() >= q.goal, me = window.ONLINE ? ONLINE.myId() : null;
-    const rows = [{ name: 'You', n: mine().n }, ...(famWeek === mine().w ? fam.filter(r => r.user_id !== me) : [])].filter(r => r.n > 0).sort((a, b) => b.n - a.n);
-    const left = Math.max(0, Math.ceil(((mine().w + 1) * 604800000 + 345600000 - Date.now()) / 86400000));
+    const q = quest(mine().w), all = total(), done = all >= q.goal, twice = all >= q.goal2, m = mine(), me = window.ONLINE ? ONLINE.myId() : null;
+    const rows = [{ name: 'You', n: m.n }, ...(famWeek === m.w ? fam.filter(r => r.user_id !== me) : [])].filter(r => r.n > 0).sort((a, b) => b.n - a.n);
+    const left = Math.max(0, Math.ceil(((m.w + 1) * 604800000 + 345600000 - Date.now()) / 86400000));
+    const rw = r => `🐚 ${r.shells}, ${r.bait} bait and a quest star`, bar = (t, g, tx) => `<div class="prog"><i style="width:${Math.min(100, t / g * 100)}%"></i><b>${shown(Math.min(t, g))} / ${g} ${q.unit}${tx}</b></div>`;
+    const claim = (k, title, r) => `<div class="row"><div class="grow"><b>${title}</b><small>${rw(r)} for everyone who helped.</small></div><button class="btn p" data-qclaim="${k}">Claim</button></div>`;
     setTimeout(load, 0);
     return `<p>One goal for the whole family each week. Everything you each do counts towards it, whenever you play.</p>
       <div class="sec">This week · ${left} day${left === 1 ? '' : 's'} left</div><p><b>${q.text}</b></p>
-      <div class="prog"><i style="width:${Math.min(100, t / q.goal * 100)}%"></i><b>${shown(t)} / ${q.goal} ${q.unit}${done ? ' · done!' : ''}</b></div>
-      ${done ? (mine().claimed ? '<p>✅ You\u2019ve claimed this week\u2019s reward. A new quest starts on Monday.</p>' : mine().n > 0 ? `<div class="row"><div class="grow"><b>🎁 Quest complete!</b><small>🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star for everyone who helped.</small></div><button class="btn p" data-qclaim>Claim</button></div>` : '<p>The family finished it! Help with next week\u2019s quest to share the reward.</p>') : `<p class="small dim">Reward for everyone who helps: 🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star.</p>`}
+      ${bar(all, q.goal, done ? ' · done!' : '')}
+      ${done ? (m.n <= 0 ? '<p>The family finished it! Join in to share the reward.</p>' : m.claimed ? '<p>✅ You\u2019ve claimed this week\u2019s reward.</p>' : claim(1, '🎁 Quest complete!', REWARD)) : `<p class="small dim">Reward for everyone who helps: ${rw(REWARD)}.</p>`}
+      ${done ? `<div class="sec">🌟🌟 Going further (only if you feel like it)</div>${bar(all, q.goal2, twice ? ' · done!' : '')}${twice && m.n > 0 ? (m.star2 ? '<p>✅ Second star claimed. A new quest starts on Monday.</p>' : claim(2, '🎁 Twice the goal!', REWARD2)) : `<p class="small dim">Reach twice the goal for a second star: ${rw(REWARD2)}.</p>`}` : ''}
+      <p class="small dim">${q.helpers > 1 ? `This goal is sized for ${q.helpers} helpers, because that many joined in last week.` : 'This goal is sized for one helper. It grows a little when more of the family join in.'} Twice the goal earns a second star.</p>
       <div class="sec">Who has helped</div>${rows.map(r => `<div class="row"><div class="grow"><b>${X.esc(r.name)}</b></div><b>${shown(r.n)} ${q.unit}</b></div>`).join('') || '<p class="dim">No one yet. Be the first!</p>'}
       <p class="small dim">🌟 Your quest stars: <b>${save.stars || 0}</b></p>`;
   }
-  function questClick(e, rerender) { if (!e.target.closest('[data-qclaim]')) return; const q = quest(mine().w); if (mine().claimed || total() < q.goal || mine().n <= 0) return; save.quest.claimed = true; give(); X.toast(`🌟 🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star!`, 3600); rerender(); }
+  function questClick(e, rerender) { const b = e.target.closest('[data-qclaim]'); if (!b) return; const q = quest(mine().w), m = mine(), two = b.dataset.qclaim === '2'; if (m.n <= 0) return;
+    if (two) { if (m.star2 || total() < q.goal2) return; m.star2 = true; give(REWARD2); } else { if (m.claimed || total() < q.goal) return; m.claimed = true; give(REWARD); }
+    const r = two ? REWARD2 : REWARD; X.toast(`🌟 🐚 ${r.shells}, ${r.bait} bait and a quest star!`, 3600); rerender(); }
 
   /* ================= 2. islander friendships ================= */
   const HEARTS = [3, 8, 15, 25, 40];   // points needed for each heart
@@ -83,7 +104,7 @@
       'My old ship\u2019s bell is in my shell somewhere. I ring it when the house is too quiet. Perhaps I\u2019ll visit yours instead. It sounds lively.',
       'In all my years I\u2019ve learned one thing worth keeping: go slowly, and go with a friend. I\u2019m glad it\u2019s you. Mm. Very glad.']
   };
-  const PERK = ['', 'a small present every day', 'tips about what\u2019s out there right now', 'visits to your nook', 'a best friend forever'];
+  const PERK = ['', 'a small present every island day', 'tips about what\u2019s out there right now', 'visits to your nook', 'a best friend forever'];
   const pts = id => (save.friend && save.friend[id]) || 0, hearts = id => HEARTS.filter(h => pts(id) >= h).length;
   const heartStr = id => '♥'.repeat(hearts(id)) + '♡'.repeat(5 - hearts(id));
   function gain(id, n) { save.friend = save.friend || {}; save.friend[id] = pts(id) + n; X.writeSave(); }
@@ -119,8 +140,12 @@
 
   /* ================= 3. photo mode ================= */
   let bar = null, shot = null, pose = 0;
+  /* The album is kept on this device, one per player ('nibblenook-album-<player id>'), so someone else signing in
+     on a shared phone never sees your photos. An album from before that (plain 'nibblenook-album') moves to the
+     first player who opens theirs. */
   const ALBUM = 'nibblenook-album';
-  const album = () => { try { return JSON.parse(localStorage.getItem(ALBUM)) || []; } catch (e) { return []; } };
+  const albumKey = () => { let id = null; try { id = (window.ONLINE && ONLINE.myId && ONLINE.myId()) || localStorage.getItem('nibblenook-localid'); } catch (e) {} return ALBUM + '-' + (id || 'local'); };
+  const album = () => { try { const k = albumKey(); let v = localStorage.getItem(k); if (v == null) { const old = localStorage.getItem(ALBUM); if (old != null) { localStorage.setItem(k, old); localStorage.removeItem(ALBUM); v = old; } } return JSON.parse(v) || []; } catch (e) { return []; } };
   function bestFish() { let best = null; for (const id of Object.keys(save.journal)) { const j = save.journal[id], f = X.BYID[id]; if (f && (!best || (j.last || j.first || 0) > best.t)) best = { f, t: j.last || j.first || 0, cm: j.best, gold: !!j.gold }; } return best; }
   function setPose(i) {
     pose = i; const me = X.me; if (me.userData.held) { me.remove(me.userData.held); me.userData.held = null; } G.netOut = false;
@@ -146,7 +171,7 @@
     g.textAlign = 'right'; g.font = `700 ${Math.round(foot * .3)}px Fredoka, system-ui, sans-serif`; g.fillStyle = '#3f74b8'; g.fillText('🎣 Nibble Nook', out.width - pad * 1.4, H + pad + foot * .52);
     X.AU.sfx('pop'); X.buzz && X.buzz([15]);
     const url = out.toDataURL('image/jpeg', .9);
-    try { const th = document.createElement('canvas'); th.width = 320; th.height = Math.round(320 * out.height / out.width); th.getContext('2d').drawImage(out, 0, 0, th.width, th.height); const a = album(); a.unshift(th.toDataURL('image/jpeg', .7)); localStorage.setItem(ALBUM, JSON.stringify(a.slice(0, 8))); } catch (e) {}
+    try { const th = document.createElement('canvas'); th.width = 320; th.height = Math.round(320 * out.height / out.width); th.getContext('2d').drawImage(out, 0, 0, th.width, th.height); const a = album(); a.unshift(th.toDataURL('image/jpeg', .7)); localStorage.setItem(albumKey(), JSON.stringify(a.slice(0, 8))); } catch (e) {}
     $('phImg').src = url; shot.classList.add('on'); shot._c = out;
   }
   function saveShot() {
@@ -191,7 +216,7 @@
     if (kind !== 'big' || !d || !isFinite(d.cm) || Date.now() - landedAt < 20000) return; landedAt = Date.now();
     save.bigKey = bigKey(G.clock);
     if (G.t - helpedT < 12) { save.bigHelps = (save.bigHelps || 0) + 1; save.shells += 600; X.AU.sfx('rare'); X.buzz && X.buzz([30, 60, 30]); X.toast(`🐋 You helped ${X.esc(name)} land the Big One! ${Math.round(d.cm)} cm. 🐚 600 for your strong arms.`, 6000); }
-    else X.toast(`🐋 ${X.esc(name)} landed the Big One! ${Math.round(d.cm)} cm.`, 5000);
+    else (X.news || X.toast)(`🐋 ${X.esc(name)} landed the Big One! ${Math.round(d.cm)} cm.`, 5000);
     X.writeSave();
   }
 

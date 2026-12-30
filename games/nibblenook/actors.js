@@ -3,10 +3,14 @@
    Player avatars (yours and family members'), island residents, name tags and bubbles.
    Exposes window.NNActors. All characters are original designs. */
 (function(){
-  const lam = o => new THREE.MeshLambertMaterial(o);
+  /* Who frees what: geometries made for one character (everything passed to part) and one-off materials (lam, own)
+     are marked userData.own, and free(avatar) disposes exactly those. Materials from the colour caches (mat, glow)
+     are shared by every character and are never disposed; nor is anything a character merely holds (a fish model). */
+  const own = m => { m.userData.own = 1; return m; };
+  const lam = o => own(new THREE.MeshLambertMaterial(o));
   const matCache = {};
-  const mat = c => matCache[c] || (matCache[c] = lam({ color: c }));
-  function part(parent, geo, material, x, y, z) { const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
+  const mat = c => matCache[c] || (matCache[c] = new THREE.MeshLambertMaterial({ color: c }));
+  function part(parent, geo, material, x, y, z) { geo.userData.own = 1; const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; }
   function eye(parent, x, y, z, r = .06) { r *= 1.45; part(parent, new THREE.SphereGeometry(r, 10, 8), mat('#231a14'), x, y, z); part(parent, new THREE.SphereGeometry(r * .35, 6, 5), mat('#ffffff'), x - r * .25, y + r * .35, z + r * .7); }
 
   /* ---------- player palettes: stable per player id ---------- */
@@ -73,8 +77,8 @@
     else if (k === 'flower') { hat.position.set(0, .34, -.03); hat.rotation.x = -.2; const fc = ['#ff8ab0', '#ffe070', '#ffffff', '#c8a8ff', '#ff9a60']; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; part(hat, new THREE.SphereGeometry(i % 3 ? .1 : .075, 8, 6), mat(i % 3 ? fc[i % 5] : '#5a9a3a'), Math.cos(a) * .5, 0, Math.sin(a) * .5); } }
     else if (k === 'frog') { hat.position.set(0, .06, -.04); const fm = mat('#7ac85a'); part(hat, new THREE.SphereGeometry(.7, 22, 12, 0, Math.PI * 2, 0, Math.PI * .62), fm, 0, 0, 0).rotation.x = -.5; for (const s of [-1, 1]) { part(hat, new THREE.SphereGeometry(.17, 12, 10), fm, s * .28, .58, .12); part(hat, new THREE.SphereGeometry(.11, 12, 10), mat('#ffffff'), s * .28, .6, .22); part(hat, new THREE.SphereGeometry(.055, 8, 6), mat('#231a14'), s * .28, .61, .31); } }
     else if (k === 'captain') { hat.position.set(0, .34, -.02); hat.rotation.x = -.14; part(hat, new THREE.CylinderGeometry(.56, .46, .26, 20), mat('#fbf6ea'), 0, .16, 0); part(hat, new THREE.CylinderGeometry(.47, .47, .1, 20), mat('#22324a'), 0, 0, 0); const br = part(hat, new THREE.CylinderGeometry(.38, .38, .04, 16, 1, false, -1.57, 3.14), mat('#22324a'), 0, -.03, .34); part(hat, new THREE.SphereGeometry(.08, 8, 6), mat('#f0c040'), 0, .14, .5).scale.z = .4; }
-    else if (k === 'crown') { hat.position.set(0, .46, -.04); hat.rotation.x = -.16; const gm = new THREE.MeshPhongMaterial({ color: '#f6c840', shininess: 90, emissive: '#6a4400' }); part(hat, new THREE.CylinderGeometry(.34, .32, .16, 14, 1, true), gm, 0, 0, 0).material.side = THREE.DoubleSide; for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283; part(hat, new THREE.ConeGeometry(.07, .2, 4), gm, Math.cos(a) * .33, .16, Math.sin(a) * .33); } part(hat, new THREE.SphereGeometry(.05, 8, 6), mat('#e8405a'), 0, .02, .34); }
-    else if (k === 'star') { const sm = new THREE.MeshLambertMaterial({ color: '#fff0a0', emissive: '#ffd040', emissiveIntensity: .8 }); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283, c = part(hat, new THREE.ConeGeometry(.06, .2, 4), sm, .38 + Math.sin(a) * .09, .42 + Math.cos(a) * .09, .26); c.rotation.z = -a; c.scale.z = .5; } part(hat, new THREE.SphereGeometry(.08, 8, 6), sm, .38, .42, .26).scale.z = .5; }
+    else if (k === 'crown') { hat.position.set(0, .46, -.04); hat.rotation.x = -.16; const gm = own(new THREE.MeshPhongMaterial({ color: '#f6c840', shininess: 90, emissive: '#6a4400' })); part(hat, new THREE.CylinderGeometry(.34, .32, .16, 14, 1, true), gm, 0, 0, 0).material.side = THREE.DoubleSide; for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283; part(hat, new THREE.ConeGeometry(.07, .2, 4), gm, Math.cos(a) * .33, .16, Math.sin(a) * .33); } part(hat, new THREE.SphereGeometry(.05, 8, 6), mat('#e8405a'), 0, .02, .34); }
+    else if (k === 'star') { const sm = lam({ color: '#fff0a0', emissive: '#ffd040', emissiveIntensity: .8 }); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283, c = part(hat, new THREE.ConeGeometry(.06, .2, 4), sm, .38 + Math.sin(a) * .09, .42 + Math.cos(a) * .09, .26); c.rotation.z = -a; c.scale.z = .5; } part(hat, new THREE.SphereGeometry(.08, 8, 6), sm, .38, .42, .26).scale.z = .5; }
     else if (k === 'derby') { hat.position.set(0, .3, -.03); hat.rotation.x = -.25; for (let i = 0; i < 14; i++) { const a = i / 14 * 5 + .64, l = part(hat, new THREE.SphereGeometry(.1, 8, 6), mat(i % 2 ? '#6ab04a' : '#4a8a3a'), Math.sin(a) * .56, 0, -Math.cos(a) * .56); l.scale.set(.6, .4, 1.2); l.rotation.y = a; } }
     else if (k === 'lily') { hat.position.set(0, .4, -.06); hat.rotation.x = -.22; const pad = part(hat, new THREE.CylinderGeometry(.78, .74, .05, 22, 1, false, .35, 5.6), lam({ color: '#5aae4e', side: THREE.DoubleSide }), 0, 0, 0); pad.rotation.y = 1.4;
       part(hat, new THREE.SphereGeometry(.36, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#4c9a44'), 0, .01, 0).scale.set(1, .7, 1);
@@ -128,7 +132,7 @@
     // bug net, held in the left hand while sneaking up on something
     const net = new THREE.Group(); net.position.set(0, -.46, .05); net.rotation.x = 1.75; arms[0].add(net); net.visible = false;
     part(net, new THREE.CylinderGeometry(.03, .035, 1.7, 6), mat('#c8a35a'), 0, .8, 0); const hoop = part(net, new THREE.TorusGeometry(.3, .03, 6, 16), mat('#c8a35a'), 0, 1.92, 0);
-    const bag = part(net, new THREE.SphereGeometry(.29, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: .55, side: THREE.DoubleSide }), 0, 1.92, 0); bag.rotation.x = Math.PI / 2; bag.scale.z = 1.4; bag.castShadow = false;
+    const bag = part(net, new THREE.SphereGeometry(.29, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lam({ color: '#ffffff', transparent: true, opacity: .55, side: THREE.DoubleSide }), 0, 1.92, 0); bag.rotation.x = Math.PI / 2; bag.scale.z = 1.4; bag.castShadow = false;
     Object.assign(g.userData, { legs, arms, head, eyes, rod, tip, pole, hat, net, pal, walkT: 0, blink: 2, swing: 0 });
     return g;
   }
@@ -237,9 +241,32 @@
     g.fillStyle = opts.fg || '#fff8e6'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, c.height / 2 + 1);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.renderOrder = 20;
-    const h = opts.h || .42; s.scale.set(h * w / c.height, h, 1); s.userData.text = text; return s;
+    const h = opts.h || .42; s.scale.set(h * w / c.height, h, 1); s.userData.text = text; s.userData.nnLabel = 1;
+    // a label taken off its parent and not put anywhere else frees its picture by itself (speech bubbles, room titles, cabinet signs)
+    s.addEventListener('removed', () => setTimeout(() => { if (!s.parent) freeLabel(s); }, 0));
+    return s;
+  }
+  function freeLabel(s) { const m = s && s.material; if (!m || !s.userData.nnLabel) return; if (m.map) m.map.dispose(); m.dispose(); }
+  /* free a character that is being thrown away (an avatar rebuilt after a change of look, a family member who left) */
+  function free(root) {
+    if (!root) return;
+    root.traverse(o => {
+      if (o.isSprite) { freeLabel(o); return; } if (!o.isMesh) return;
+      if (o.geometry && o.geometry.userData.own) o.geometry.dispose();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && m.userData.own) m.dispose();
+    });
+  }
+  /* free a throwaway piece of scenery whose meshes and materials were all made just for it (a room shell, a cabinet).
+     Textures are left alone unless keepTex is given: then every map not in that list is freed too. Labels free themselves. */
+  function freeAll(root, keepTex) {
+    if (!root) return;
+    root.traverse(o => {
+      if (o.isSprite) { if (o.userData.nnLabel) freeLabel(o); else if (o.material) o.material.dispose(); return; } if (!o.isMesh) return;
+      if (o.geometry) o.geometry.dispose();
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { if (keepTex && m.map && !keepTex.includes(m.map)) m.map.dispose(); m.dispose(); }
+    });
   }
   function bubble(text) { return label(text, { bg: '#fffaf0', fg: '#4a3526', border: '#4a3526', fs: 30, h: .55 }); }
 
-  window.NNActors = { WEAR, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, hash };
+  window.NNActors = { WEAR, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, hash, free, freeLabel, freeAll };
 })();

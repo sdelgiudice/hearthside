@@ -46,9 +46,10 @@
     const r = rng(K * 7919 + 13), wet = c.weather === 'rain' || c.weather === 'storm', n = 8 + (wet ? 3 : 0), low = c.part === 'morning' || c.part === 'evening';
     const shells = LIST.filter(f => f.where === 'beach' && out(f, c)), tide = LIST.filter(f => f.where === 'tidepool' && out(f, c)), stars = LIST.filter(f => f.where === 'star');
     const add = (f, p, id) => { if (!f || !p || save.picked.ids.includes(id)) return; const s = sprite(NNFindArt.texture(f), f.where === 'star' ? .95 : .78); const y = Math.max(Wd.H(p[0], p[1]), 0) + .36; s.position.set(p[0], y, p[1]); X.island.add(s); items.push({ id, f, s, x: p[0], z: p[1], y, t0: r() * 6 }); };
-    for (let i = 0; i < n; i++) { const tp = low && tide.length && r() < .4, f = weighted(tp ? tide : shells, r(), wet ? 2 : 1), src = tp ? pools : beach; add(f, src[Math.floor(r() * src.length)], i); }
-    if (G.ev.meteor) for (let i = 0; i < 4; i++) add(weighted(stars, r()), lawn[Math.floor(r() * lawn.length)], 100 + i);
-    if (save.bottleDay !== c.day && beach.length) { const b = rng(c.day * 104729 + 7), p = beach[Math.floor(b() * beach.length)], s = sprite(bottleTex, .8); s.position.set(p[0], Wd.H(p[0], p[1]) + .36, p[1]); X.island.add(s); bottle = { s, x: p[0], z: p[1], day: c.day }; }
+    const taken = [], spot = (src, u) => { const k = Math.floor(u * src.length); for (let j = 0; j < src.length; j++) { const p = src[(k + j) % src.length]; if (taken.every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) > 1.3)) { taken.push(p); return p; } } return null; };   // no two finds on the same spot
+    for (let i = 0; i < n; i++) { const tp = low && tide.length && r() < .4, f = weighted(tp ? tide : shells, r(), wet ? 2 : 1), src = tp ? pools : beach; add(f, spot(src, r()), i); }
+    if (G.ev.meteor) for (let i = 0; i < 4; i++) add(weighted(stars, r()), spot(lawn, r()), 100 + i);
+    if (save.bottleDay !== c.day && beach.length) { const b = rng(c.day * 104729 + 7), p = spot(beach, b()) || beach[0], s = sprite(bottleTex, .8); s.position.set(p[0], Wd.H(p[0], p[1]) + .36, p[1]); X.island.add(s); bottle = { s, x: p[0], z: p[1], day: c.day }; }
   }
   function got(f, quiet) {
     const j = save.finds[f.id], first = !j; save.finds[f.id] = { n: (j ? j.n : 0) + 1, first: j ? j.first : Date.now() }; save.pack[f.id] = (save.pack[f.id] || 0) + 1;
@@ -134,7 +135,7 @@
         b.a = Math.min(1, b.a + dt * 1.5);
         b.ring.material.color.set(b.alert > .05 ? '#ff9a3a' : reach ? '#7be36a' : '#ffffff'); const sc = (reach ? 1.25 : 1) * (1 + Math.sin(t * 3.4) * .07); b.ring.scale.set(sc, sc, 1);
         b.ring.material.opacity = b.a * (d < 16 ? 1 : .6); b.dot.material.opacity = b.a * .22; b.mark.position.set(b.x, b.gy, b.z);
-        { const ps = .5 * big, show = b.alert <= .05 && !reach; b.ptr.material.opacity += ((show ? b.a : 0) - b.ptr.material.opacity) * Math.min(1, dt * 6); b.ptr.scale.set(ps, ps, 1); b.ptr.position.set(b.x, b.s.position.y + (.7 + Math.abs(Math.sin(t * 3)) * .25) * big, b.z); }   // a bouncing pointer so it catches the eye
+        { const ps = .5 * big, show = b.alert <= .05 && !reach && !document.body.classList.contains('closeup'); b.ptr.material.opacity += ((show ? b.a : 0) - b.ptr.material.opacity) * Math.min(1, dt * 6); b.ptr.scale.set(ps, ps, 1); b.ptr.position.set(b.x, b.s.position.y + (.7 + Math.abs(Math.sin(t * 3)) * .25) * big, b.z); }   // a bouncing pointer so it catches the eye
         b.bang.visible = b.alert > .05; if (b.bang.visible) { b.bang.position.set(b.x, b.s.position.y + .75 * big, b.z); const bs = .7 * big * (1 + Math.sin(G.t * 18) * .08); b.bang.scale.set(bs, bs, 1); }
       } else { b.tm += dt; b.x += Math.sin(b.dir) * dt * 5; b.z += Math.cos(b.dir) * dt * 5; b.s.position.set(b.x, b.s.position.y + dt * 2.6, b.z); b.a = Math.max(0, 1 - b.tm / 1.2); b.bang.visible = false; b.ptr.material.opacity = 0; b.ring.material.opacity = b.a * .5; b.dot.material.opacity = 0; if (b.tm > 1.2 || d > 40) { drop(b); bugs.splice(i, 1); continue; } }
       if (d > 44) { drop(b); bugs.splice(i, 1); continue; }
@@ -227,7 +228,7 @@
       });
       X.tapHooks.push(tapBug);
       X.hooks.marks.push((m, big) => { for (const b of bugs) if (b.state === 'idle') m.push({ x: b.x, z: b.z, i: '🦋', s: .7 }); for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
-      X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && X.FINDS[d.id] && p.area === G.area) X.toast(`${name} found a ${X.FINDS[d.id].name}!`); });
+      X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && X.FINDS[d.id] && p.area === G.area) (X.news || X.toast)(`${name} found a ${X.FINDS[d.id].name}!`); });
       const bp = $('bPot'); if (bp) bp.onclick = dropPot;
       addEventListener('keydown', e => { if (e.code === 'KeyP' && G.started && !X.uiOpen()) dropPot(); });
     }

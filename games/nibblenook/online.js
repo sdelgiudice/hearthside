@@ -6,6 +6,111 @@
 
    Boards:  biggest (per species: heroId = fish id, cls = water), museum, caught, tw-<week> (weekly tourney)
    Hidden:  nook (value = save time so the newest wins; meta = displayed tanks) so family can visit your nook. */
+/* ============ Nibble Nook · safety net (window.NNSafe) ============
+   Lives here because this is the first game script to load, and it runs with or without the hub.
+   - quiet error log: each distinct problem is logged once, the player is never nagged (NNSafe.oops, NNSafe.errors)
+   - a friendly full-screen message with a Reload button when the game cannot start, there is no WebGL,
+     or the 3D picture is lost and does not come back (NNSafe.fail); Reload writes the save first (NNSafe.reload)
+   - WebGL context loss: pause drawing, say "one moment", carry on when the browser gives the picture back
+   - NNSafe.draw(now): should this frame be drawn? No while the page is hidden or the picture is lost, only now
+     and then while a panel covers the view, every other frame behind a dimmed panel
+   - NNSafe.storageFail(cloudOk): tell the player once, gently, that this device is not saving */
+(function(){
+  if (window.NNSafe) return;
+  const S = window.NNSafe = { errors: [], lost: false, ready: false, failed: null };
+  const seen = {}; let runtimeErr = false, screen = null, banner = null, lostT = null;
+  const el = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; };
+
+  S.oops = function (e, where) {
+    const k = (where ? where + ': ' : '') + String(e && (e.message || e)).slice(0, 200);
+    if (seen[k]) { seen[k]++; return; } seen[k] = 1; if (S.errors.length < 40) S.errors.push(k);
+    try { console.error('Nibble Nook' + (where ? ' (' + where + ')' : '') + ':', e); } catch (_) {}
+  };
+  const record = (msg, where) => { const k = where + ': ' + String(msg).slice(0, 200); if (!seen[k]) { seen[k] = 1; if (S.errors.length < 40) S.errors.push(k); } else seen[k]++; };
+  addEventListener('error', ev => {
+    if (!ev || (!ev.message && !ev.error)) return;                       // a file that did not load (the hub files when standalone): not a crash
+    const msg = ev.message || String(ev.error); record(msg, 'error'); runtimeErr = true;
+    if (!S.ready && /webgl/i.test(msg)) S.fail('webgl');
+  });
+  addEventListener('unhandledrejection', ev => { record(ev && ev.reason && (ev.reason.message || ev.reason), 'promise'); });
+
+  /* ---------- messages ---------- */
+  const TEXT = {
+    webgl: ['Nibble Nook needs 3D graphics', 'This browser could not start the 3D picture. Closing other tabs or apps and trying again often fixes it.'],
+    boot: ['The island did not load', 'Something went wrong while getting things ready. Your progress is safe. Shall we try again?'],
+    slow: ['Still getting things ready\u2026', 'This is taking longer than usual. You can keep waiting, or try again.'],
+    lost: ['The picture needs a fresh start', 'Your device took the 3D picture away for a moment and it did not come back. Your progress is saved.']
+  };
+  S.fail = function (kind) {
+    if (screen && S.failed !== 'slow') return; S.hide(); S.failed = kind; const t = TEXT[kind] || TEXT.boot;
+    screen = el('div', 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,36,60,.92);font-family:Fredoka,"Trebuchet MS",system-ui,sans-serif');
+    const card = el('div', 'background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:24px;padding:22px 22px 18px;max-width:420px;width:100%;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.3)');
+    card.appendChild(el('div', 'font-size:24px;font-weight:700;margin-bottom:8px', t[0])); card.appendChild(el('div', 'font-size:16px;line-height:1.4;margin-bottom:16px', t[1]));
+    const btn = 'font:inherit;font-size:18px;font-weight:600;border:3px solid #4a3526;border-radius:16px;padding:10px 22px;margin:4px;cursor:pointer;color:#4a3526;';
+    const again = el('button', btn + 'background:#f0a83a', 'Reload'); again.onclick = () => { again.disabled = true; again.textContent = 'Reloading\u2026'; S.reload(); }; card.appendChild(again);
+    if (kind === 'slow') { const w = el('button', btn + 'background:#fff', 'Keep waiting'); w.onclick = () => S.hide(); card.appendChild(w); }
+    screen.setAttribute('role', 'alertdialog'); screen.appendChild(card); (document.body || document.documentElement).appendChild(screen); try { again.focus(); } catch (_) {}
+  };
+  S.hide = function () { if (screen) { screen.remove(); screen = null; } S.failed = null; };
+  /* write the newest save, give the cloud a moment to take it, then reload */
+  S.reload = function () {
+    let gone = false; const go = () => { if (!gone) { gone = true; location.reload(); } };
+    try { if (typeof window.writeSave === 'function') window.writeSave(); } catch (_) {}
+    try { if (window.ONLINE && ONLINE.flush) Promise.resolve(ONLINE.flush()).then(go, go); else return go(); } catch (_) { return go(); }
+    setTimeout(go, 2500);
+  };
+  S.tell = function (msg, ms) {
+    let tries = 0; const show = () => { const X = window.NNX;
+      if (X && X.toast && X.G && X.G.started) return X.toast(msg, ms || 6000);
+      if (++tries < 120) setTimeout(show, 1000); };
+    show();
+  };
+  S.storageFail = function (cloudOk) {
+    if (S.warned) return; S.warned = true;
+    S.tell(cloudOk ? 'This device could not keep its own copy of your game just now. Your progress is still saved online.'
+      : 'Heads up: this device is not letting the game save right now, so new progress may not be kept. Freeing up some space, or leaving private browsing, usually fixes it.', 8000);
+  };
+
+  /* ---------- did the game start? ---------- */
+  const t0 = Date.now();
+  const watch = setInterval(() => {
+    const b = document.getElementById('bStart'); if (b && !b.disabled) { S.ready = true; clearInterval(watch); if (S.failed === 'slow' || S.failed === 'boot') S.hide(); return; }
+    const dt = Date.now() - t0; if (S.failed || S.waited) return;
+    if (runtimeErr && dt > 6000 && !window.NN_DEBUG) S.fail('boot');     // game.js itself never finished starting
+    else if (dt > 30000) { S.waited = true; S.fail('slow'); }
+  }, 500);
+
+  /* ---------- losing and getting back the 3D picture ---------- */
+  const cv = document.getElementById('cv');
+  if (cv) {
+    cv.addEventListener('webglcontextlost', ev => {
+      ev.preventDefault(); S.lost = true; try { if (typeof window.writeSave === 'function') window.writeSave(); } catch (_) {}
+      if (!banner) { banner = el('div', 'position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:9998;background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:20px;padding:14px 22px;font:600 18px Fredoka,"Trebuchet MS",system-ui,sans-serif;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.3)', 'One moment\u2026 getting the picture back'); banner.setAttribute('role', 'status'); document.body.appendChild(banner); }
+      clearInterval(lostT); let shown = 0; lostT = setInterval(() => { if (!document.hidden && ++shown >= 8) { clearInterval(lostT); if (S.lost) { if (banner) { banner.remove(); banner = null; } S.fail('lost'); } } }, 1000);   // 8 seconds in view
+    });
+    cv.addEventListener('webglcontextrestored', () => { S.lost = false; clearInterval(lostT); if (banner) { banner.remove(); banner = null; } if (S.failed === 'lost') S.hide(); });
+  }
+
+  /* ---------- should this frame be drawn? ---------- */
+  let cover = 0, coverT = -1e9, lastDraw = 0, flip = false;
+  function measure() {
+    const X = window.NNX, G = X && X.G, b = document.body.classList;
+    if (G && (G.view || G.photo || G.deco || G.showing) || b.contains('looking')) return 0;     // these show the 3D scene on purpose
+    let most = 0; const vw = innerWidth, vh = innerHeight;
+    for (const ov of document.querySelectorAll('.ov.on')) { if (ov.id === 'catch' || ov.id === 'boot') continue; const s = ov.firstElementChild; if (!s) continue;
+      const r = s.getBoundingClientRect(), w = Math.min(r.right, vw) - Math.max(r.left, 0), h = Math.min(r.bottom, vh) - Math.max(r.top, 0); if (w > 0 && h > 0) most = Math.max(most, w * h / (vw * vh)); }
+    return most;
+  }
+  S.draw = function (now) {
+    if (S.lost || document.hidden) return false;
+    if (!document.querySelector('.ov.on:not(#catch):not(#boot)')) { cover = 0; coverT = -1e9; lastDraw = now; return true; }   // nothing in the way: every frame, at once
+    if (now - coverT > 250) { coverT = now; cover = measure(); }
+    if (!cover) { lastDraw = now; return true; }
+    if (cover >= .8) { if (now - lastDraw < 500) return false; lastDraw = now; return true; }      // almost nothing of the island shows: two frames a second
+    flip = !flip; if (flip) lastDraw = now; return flip;                                            // dimmed behind a panel: every other frame
+  };
+})();
+
 (function(){
   if (typeof window.Hub === 'undefined') return;           // standalone: no hub
   const GAME = 'nibblenook', NAME = 'Nibble Nook', HUB_URL = '../../index.html';
@@ -13,33 +118,69 @@
   if (!uid && Hub.mode !== 'down') { location.replace(HUB_URL); return; }
   const KEY = GAME + '-save-' + (uid || 'offline');
   let ready = false, timer = null, pending = null, status = 'Playing ' + NAME;
-  document.addEventListener('DOMContentLoaded', () => document.body.classList.add('online'));
+  let booted = false, floor = 0, synced = false, flushing = null, lastSig = '', leaving = false, soonQ = false;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const within = (p, ms) => Promise.race([p, wait(ms).then(() => { throw new Error('timeout'); })]);
+  const sig = s => s.replace(/"updated":\d+/, '');                     // a save's contents without its time stamp
+  if (document.body) document.body.classList.add('online'); else document.addEventListener('DOMContentLoaded', () => document.body.classList.add('online'));   // works however late this script is loaded
 
-  async function push() {
-    clearTimeout(timer); timer = null; if (!pending) return; const d = pending; pending = null;
-    try { await Hub.putSave(GAME, d); } catch (e) { pending = pending || d; timer = setTimeout(push, 20000); }
+  /* Send the newest save to the cloud. One send at a time: anything saved meanwhile goes out right after, so
+     saves can never land out of order. Returns a promise that settles when nothing is left to send (or a send failed
+     and a retry is booked). If the cloud copy could not be read at boot, each send first reads it and merges, so an
+     older copy on this device can never overwrite newer progress made elsewhere. */
+  function push() { clearTimeout(timer); timer = null; if (!flushing) flushing = run().then(() => { flushing = null; }, () => { flushing = null; }); return flushing; }
+  async function run() {
+    while (pending) {
+      const raw = pending; pending = null; let d = raw;
+      try {
+        lastSig = sig(JSON.stringify(raw));
+        if (!synced) { const cloud = await within(Hub.loadSave(GAME), 15000); if (cloud && window.NN_MERGE) d = window.NN_MERGE(JSON.parse(JSON.stringify(raw)), cloud); }
+        await Hub.putSave(GAME, d);
+      } catch (e) { lastSig = ''; pending = pending || raw; if (!timer) timer = setTimeout(push, 20000); return; }
+    }
   }
+  const soon = () => { if (soonQ) return; soonQ = true; Promise.resolve().then(() => { soonQ = false; push(); }); };
+  function start() { ready = true; beat(); setInterval(beat, 45000); }
   const beat = () => Hub.heartbeat(status).catch(() => {});
   const me = () => Hub.me() || {};
   const score = (board, heroId, hero, value, extra) => Hub.postScore(Object.assign({ game: GAME, board, heroId, hero: String(hero).slice(0, 24), value }, extra || {})).catch(() => {});
   const post = (kind, text) => Hub.postActivity({ game: GAME, kind, text: text.slice(0, 200) }).catch(() => {});
   const RARE = ['', '', '', 'rare', 'very rare', 'legendary'];
 
-  window.ONLINE = {
-    async boot() {
-      try { await Hub.init(); } catch (e) {}
+  async function load() {
+      /* never wait on the network for ever: after 10 s play from this device's copy, and join the cloud if it answers later */
+      const init = Promise.resolve().then(() => Hub.init()).catch(() => null);
+      if (!(await Promise.race([init.then(() => true), wait(10000).then(() => false)]))) {
+        init.then(() => { const m = Hub.me(); if (m && m.id === uid && !ready) { synced = false; start(); if (typeof window.writeSave === 'function') window.writeSave(); } });
+        return readLocal();
+      }
       const m = Hub.me();
       if (!m) { if (Hub.mode === 'down') return readLocal(); location.replace(HUB_URL); return new Promise(() => {}); }
       if (m.id !== uid) { localStorage.setItem('hub-uid', m.id); location.reload(); return new Promise(() => {}); }
-      let cloud = null; try { cloud = await Hub.loadSave(GAME); } catch (e) { /* offline: play from the local copy */ }
-      ready = true; beat(); setInterval(beat, 45000);
-      return window.NN_MERGE ? window.NN_MERGE(readLocal(), cloud) : (cloud || readLocal());
+      let cloud = null; try { cloud = await within(Hub.loadSave(GAME), 10000); synced = true; } catch (e) { synced = false; /* offline: play from the local copy; sends merge with the cloud first (see run) */ }
+      start();
+      const local = readLocal();
+      try { return window.NN_MERGE ? window.NN_MERGE(local, cloud) : (cloud || local); }
+      catch (e) { NNSafe.oops(e, 'merging saves'); const ps = x => (x && x.stats && x.stats.playSec) || 0; return ps(cloud) > ps(local) ? cloud : (local || cloud); }   // could not merge: the one with more play time, untouched
+  }
+  window.ONLINE = {
+    /* Read this player's save: this device's copy merged with the cloud's. Until this has answered, and for any save
+       that holds less play time than the one read here, save() writes nothing: a half-started game must never
+       replace real progress with an empty save. */
+    async boot() {
+      let got = null;
+      try { got = await load(); } catch (e) { NNSafe.oops(e, 'reading the save'); ready = false; got = readLocal(); }   // something unexpected: this device's copy, and no cloud writes this time
+      floor = (got && got.stats && +got.stats.playSec) || 0; booted = true; return got;
     },
     myId() { return me().id || null; },
     myName() { return me().display || me().username || 'Angler'; },
     save(data) {
-      localStorage.setItem(KEY, JSON.stringify(data));
-      if (!ready) return; pending = data; if (!timer) timer = setTimeout(push, 3000);
+      if (!booted || !data || !data.stats || !(data.stats.playSec >= floor)) { NNSafe.oops('a save with less progress than the one loaded was not written', 'save'); return; }
+      let s = ''; try { s = JSON.stringify(data); } catch (e) { NNSafe.oops(e, 'save'); return; }
+      try { localStorage.setItem(KEY, s); } catch (e) { NNSafe.oops(e, 'local save'); NNSafe.storageFail(ready); }   // full or blocked storage must not stop cloud saving
+      if (!ready) return; if (!pending && sig(s) === lastSig) return;       // nothing new since the last send
+      pending = data;
+      if (document.hidden || leaving) soon(); else if (!timer) timer = setTimeout(push, 3000);   // a hidden page may be frozen before a timer runs
     },
     event(kind, d) {
       if (!ready) return; const id = me().id;
@@ -94,6 +235,9 @@
     async exit() { if (typeof window.writeSave === 'function') window.writeSave(); try { await push(); } catch (e) {} location.href = HUB_URL; }
   };
   function readLocal() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
-  addEventListener('visibilitychange', () => { if (document.hidden) push(); });
-  addEventListener('pagehide', () => push());
+  /* Hiding or leaving the page: write the newest save first, then send it, whatever order the scripts' handlers run in. */
+  function hide() { try { if (typeof window.writeSave === 'function') window.writeSave(); } catch (e) {} push(); }
+  addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
+  addEventListener('pagehide', () => { leaving = true; hide(); });
+  addEventListener('pageshow', () => { leaving = false; });
 })();

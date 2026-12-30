@@ -92,7 +92,7 @@
     else X.toast(`The ${crit(id).name} settles into the family aquarium!`); rerender();
   }
   function famHTML() {
-    const n = famIds.size, next = MILE[level], can = save.bag.map((it, i) => [it, i]).filter(([it]) => !famIds.has(it.f)), seen = new Set(), claim = save.famClaim < level, canC = Object.keys(save.pack).filter(id => crit(id) && !famIds.has(id));
+    const n = famIds.size, next = MILE[level], can = save.bag.map((it, i) => [it, i]).filter(([it]) => !famIds.has(it.f)).sort((a, b) => (a[0].g ? 1 : 0) - (b[0].g ? 1 : 0)), seen = new Set(), claim = save.famClaim < level, canC = Object.keys(save.pack).filter(id => crit(id) && !famIds.has(id));
     return `<p>One great tank the whole family fills together with fish and sea creatures. Each kind only needs to be given once, by anyone.</p>
       <div class="row"><div class="grow"><b>👀 Look inside</b><small>Watch the fish up close and see who gave each one.</small></div><button class="btn p" data-look>Look</button></div>
       <div class="prog"><i style="width:${Math.min(100, n / (next || n) * 100)}%"></i><b>${n} species${next ? ` · ${next - n} more for: ${MNAME[level]}` : ' · every upgrade unlocked!'}</b></div>
@@ -122,16 +122,18 @@
   function todayHTML() {
     const c = G.clock, pi = X.PARTS.indexOf(c.part), lg = legend(), rows = [];
     for (let k = 1; k <= 4; k++) { const ms = c.ms + k * X.DAY_MS / 4, day = Math.floor(ms / X.DAY_MS), hr = (ms % X.DAY_MS) / X.DAY_MS * 24, part = X.partOf(hr), q = X.PARTS.indexOf(part), season = Math.floor(day / 7) % 4;
-      const base = X.pick(X.WX_TABLE[season], hash(day * 7 + 3)), wx = hash(day * 13 + q * 101) < .35 ? X.pick(X.WX_TABLE[season], hash(day * 31 + q)) : base; rows.push(`<span class="tag2">${X.PART_NAME[part]} ${X.WX_ICON[wx]}</span>`); }
+      const base = X.pick(X.WX_TABLE[season], hash(day * 7 + 3)), wx = hash(day * 13 + q * 101) < .35 ? X.pick(X.WX_TABLE[season], hash(day * 31 + q)) : base; rows.push(`<span class="tag2">${X.PART_NAME[part]} ${part === 'night' && wx === 'sunny' ? '🌙' : X.WX_ICON[wx]}</span>`); }
     const toDerby = ((4 - c.dayOfSeason) + 7) % 7, toFest = (8 - c.dayOfSeason) % 7;
+    /* an island day is six real hours, so say both: "in 2 island days (about 9 hours)" */
+    const inDays = n => { const hrs = (n * X.DAY_MS - c.ms % X.DAY_MS) / 3600000, real = hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} minutes` : hrs < 1.5 ? 'an hour' : hrs < 21 ? `${Math.round(hrs)} hours` : hrs < 28 ? 'a day' : `${Math.round(hrs / 12) / 2} days`; return `in ${n} island day${n > 1 ? 's' : ''}<br>(about ${real})`; };
     const nw = window.NNFinds ? NNFinds.newNow() : {}, hot = X.hotToday().map(X.thingName).join(', ');
     return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>
       <p>🔥 <b>Barnaby pays double today for:</b> ${hot}</p>
       <p>✨ <b>New to you and around right now:</b> ${[['bug', 'bugs'], ['shell', 'beach finds'], ['creature', 'sea creatures']].map(([k, n]) => `${nw[k] || 0} ${n}`).join(' · ')}</p>
       <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p>
       <div class="sec">Island calendar</div>
-      <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small>${G.ev.derby ? 'today!' : 'in ' + toDerby + ' day' + (toDerby > 1 ? 's' : '')}</small></div>
-      <div class="row"><div class="grow"><b>🎉 Season festival</b><small>Day 1 of each season: bunting, 20% off Barnaby\u2019s decor, and a gift from Marigold.</small></div><small>${G.ev.festival ? 'today!' : 'in ' + toFest + ' day' + (toFest > 1 ? 's' : '')}</small></div>
+      <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small style="text-align:right">${G.ev.derby ? 'today!' : inDays(toDerby)}</small></div>
+      <div class="row"><div class="grow"><b>🎉 Season festival</b><small>Day 1 of each season: bunting, 20% off Barnaby\u2019s decor, and a gift from Marigold.</small></div><small style="text-align:right">${G.ev.festival ? 'today!' : inDays(toFest)}</small></div>
       <div class="row"><div class="grow"><b>🌠 Meteor nights</b><small>Some clear nights. Golden fish are three times as likely, and fallen stars land on the grass.</small></div><small>${G.ev.meteor ? 'tonight!' : 'watch the sky'}</small></div>
       <div class="row"><div class="grow"><b>✨ Golden hour</b><small>Sunny evenings: golden fish twice as likely. A golden shadow glitters.</small></div></div>
       <div class="sec">Legend of the week</div><div class="detail ${save.journal[lg.id] ? '' : 'sil'}">${X.portraitTag(lg.id, 150)}<div class="info"><b style="font-size:18px">${save.journal[lg.id] ? lg.name : 'A legend'}</b><br>Whispers say something enormous has been seen ${X.whenHint(lg)}${lg.weather ? ', in ' + lg.weather.join(' or ') : ''}, in ${lg.seasons.map(s => X.INFO.seasons[s]).join(' or ')}. It needs the ${X.RODS[lg.rod].name}. This week it is far easier to meet.</div></div>`;

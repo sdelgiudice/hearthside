@@ -217,3 +217,62 @@ body.viewing #hud,body.viewing #acts,body.viewing #hint,body.viewing #joy{displa
 body.photo #hud,body.photo #acts,body.photo #hint,body.photo #joy,body.photo #toast.off{display:none!important}
 #photoshot .sheet{width:min(560px,100%)}#photoshot img{width:100%;border-radius:10px;border:3px solid var(--ink);display:block}#photoshot .btns{display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.album img{width:100%;border-radius:8px;border:3px solid var(--ink)}
+
+/* ---- pass 6: safety, first minutes, readability ---- */
+/* the hint line sits on a soft dark pill so it reads on snow, sand and pale water */
+#hint{background:rgba(46,32,22,.82);color:#fff8e6;border:2px solid rgba(255,250,240,.55);border-radius:16px;padding:5px 14px;font-size:15px;line-height:1.25;text-shadow:none;box-shadow:0 3px 0 rgba(0,0,0,.2);max-width:min(440px,calc(100vw - 130px))}
+#hint:empty{display:none}
+body.port #hint{bottom:calc(126px + var(--sab));max-width:calc(100vw - 24px)}
+@media (max-height:480px){#hint{max-width:38vw;font-size:14px;padding:4px 12px}}
+/* family news: a small quiet line under the HUD (panels cover it); "Quiet island" hides it and the people strip */
+#hud .chip.news{top:200px;background:rgba(255,250,240,.8);border-width:1.5px;font-weight:500;font-size:13px;max-width:min(70vw,360px);opacity:0;transition:opacity .3s;display:block;pointer-events:none}
+#hud .chip.news.on{opacity:.95}
+body.nomap #hud .chip.news,body.inside #hud .chip.news{top:76px}
+body.quiet #people,body.quiet #news{display:none!important}
+@media (max-height:480px){#hud .chip.news{top:158px}body.nomap #hud .chip.news,body.inside #hud .chip.news{top:70px}}
+.tsub{display:block;font-weight:500;font-size:13px;opacity:.7}
+/* buttons that ask once more */
+.btn.sure{background:linear-gradient(#ffd0c0,#f09078);white-space:normal}
+.btn.rel{display:block;width:100%;min-height:40px;padding:6px 4px;font-size:13px;margin-top:6px;line-height:1.15}
+.keepnote{background:var(--cream);border:2px dashed var(--ink);border-radius:12px;padding:6px 10px;margin:0 0 10px}
+.act.none{visibility:hidden}
+#reel.hot{border-color:#c02020;box-shadow:0 0 0 3px rgba(216,88,74,.45)}#reel.hot .bar{border-color:#c02020}
+/* catch card: the picture, name, size and fact up front; the numbers behind "More" */
+body:not(.cardmore) .cstats{display:none}
+.cmus{font-size:13.5px;font-weight:600;opacity:.85;margin-top:2px}.ccard.find .cmus{display:none}
+.cmore{background:none;color:var(--ink);font-weight:600;font-size:14px;text-decoration:underline;padding:8px 18px 4px;min-height:36px;opacity:.8}
+@media (max-height:480px){.cmus{font-size:13px}.cmore{padding:3px 18px 0;min-height:28px}body:not(.cardmore) .cfact{display:block;margin-top:4px;font-size:13px}}
+/* bigger things to tap, bigger words to read */
+.ptabs button{min-height:42px;padding:6px 13px;font-size:15px}
+.dcats button{min-height:42px;padding:6px 12px}
+.chip2{min-height:42px;padding:6px 12px}
+.sw{width:42px;height:42px}
+.cell{font-size:13px}.tag2{font-size:13px}.stars{font-size:12px}.ditem,.ditem b{font-size:12px}.cstats div{font-size:13px}.vnow{font-size:13px}.cell .now{font-size:13px}
+.mlegend{font-size:13px;gap:5px 12px;padding:6px 10px}
+#panel .sheet{--pt:max(0px,calc((100dvh - 760px) / 2));align-self:flex-start;margin-top:var(--pt);max-height:calc(100% - var(--pt))}   /* the sheet's top stays put when tabs change its height */
+body.looking #panel .sheet{align-self:auto;margin-top:0;max-height:100%}
+.vhead h3{white-space:normal;line-height:1.1}
+@media (max-width:480px){.vhead h3{font-size:16px}.vhead h3 small{display:none}}
+/* the large map: the canvas paints its own see-through sea and land, so the labels on it can stay solid */
+#bigmap canvas{opacity:1}
+/* a faint ghost of the walk stick until it is first used */
+body.joyghost #joy:not(.on){display:block;left:calc(86px + var(--sal));top:calc(100% - 112px - var(--sab));opacity:.5;animation:ghost 2.4s ease-in-out infinite}
+body.joyghost #joy:not(.on)::after{content:"drag to walk";position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:4px;white-space:nowrap;font-size:13px;font-weight:600;color:#fff8e6;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+@keyframes ghost{50%{opacity:.25}}
+body.deco.joyghost #joy,body.viewing.joyghost #joy,body.looking.joyghost #joy,body.mapbig.joyghost #joy{display:none!important}
+/* the welcome's guide line */
+#guide{position:fixed;left:50%;top:calc(58px + var(--sat));transform:translateX(-50%);z-index:6;display:none;align-items:center;gap:10px;background:var(--cream);border:3px solid var(--ink);border-radius:18px;padding:6px 8px 6px 14px;font-weight:600;font-size:15px;line-height:1.25;box-shadow:0 4px 0 rgba(0,0,0,.25);width:max-content;max-width:min(520px,calc(100vw - 20px))}
+#guide.on{display:flex}
+#guide button{flex:none;background:transparent;border:2px solid var(--ink);border-radius:12px;min-height:40px;padding:4px 12px;font-weight:600;font-size:14px;color:var(--ink);opacity:.75}
+#guide s{text-decoration:none;opacity:.45}
+body.inside #guide,body.deco #guide,body.viewing #guide,body.looking #guide,body.photo #guide,body.mapbig #guide{display:none}
+@media (max-height:480px){#guide{top:calc(46px + var(--sat));font-size:14px;max-width:min(440px,calc(100vw - 260px))}}
+body.port #guide{top:auto;bottom:calc(196px + var(--sab))}
+@media (max-width:480px){.ptabs{gap:5px;padding:0 10px}.ptabs button{padding:6px 9px;font-size:14px}}
+body.closeup #mini,body.closeup #hud .chip{display:none!important}   /* nothing sits over faces in a close-up */
+body.mapbig #hud .chip:not(.ev){display:none}
+/* ---- the bite: a cue you can't miss with the sound off ---- */
+@keyframes bitePulse{from{transform:scale(1)}to{transform:scale(1.14)}}
+body.bite #bAct{animation:bitePulse .22s ease-in-out infinite alternate;background:linear-gradient(#fff3a0,#ffb52e);box-shadow:0 0 0 6px rgba(255,216,74,.55),0 6px 0 rgba(0,0,0,.3)}
+body.bite::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:6;box-shadow:inset 0 0 0 7px rgba(255,216,74,.85);border-radius:4px}
+@media (prefers-reduced-motion:reduce){body.bite #bAct{animation:none}}

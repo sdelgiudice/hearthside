@@ -726,6 +726,26 @@
     for (let i = 0; i < 8; i++) k.push(0, 0, .1, 0, 0, i * PI / 4).c(W2, .045, .03, .14, 0, .6, 0, 8).s(W2, .045, 0, .67, 0).pop();
     k.c(BRASS, .1, .1, .14, 0, 0, .1, 12, PI / 2).s('#f2d078', .05, 0, 0, .17, 1, 1, .5); };
 
+  /* ---------------- the starter home kit (yours from the start) ---------------- */
+  PIC.rug_home = (g, w, h) => { const cx = w / 2, cy = h / 2, cols = ['#b8483e', '#f0dcae', '#4f9a8c', '#f0a83a', '#f6ead0', '#d8584a', '#3f6fb0', '#f0dcae'];
+    cols.forEach((c, i) => { const k = 1 - i / cols.length * .92; g.fillStyle = c; g.beginPath(); g.ellipse(cx, cy, (cx - 4) * k, (cy - 4) * k, 0, 0, TAU); g.fill(); });
+    g.strokeStyle = 'rgba(74,53,38,.28)'; g.lineWidth = 1.5; g.setLineDash([5, 4]); cols.forEach((c, i) => { const k = 1 - i / cols.length * .92; g.beginPath(); g.ellipse(cx, cy, (cx - 4) * k - 2, (cy - 4) * k - 2, 0, 0, TAU); g.stroke(); }); g.setLineDash([]); };
+  DEF.f_rug_home = rug('home', 256, 176, () => geo('rugh', () => new THREE.PlaneGeometry(2.94, 1.94)), { alphaTest: .5 });
+  DEF.f_lamp_home = k => { k.c('@bark', .17, .19, .46, 0, .23, 0, 10).c('#e8c890', .165, .165, .012, 0, .466, 0, 10).t('#c8a070', .09, .008, 0, .474, 0, PI / 2)
+    .c('=*#ffe6a8', .115, .125, .27, 0, .61, 0, 12).c('=*#ffe6a8', .085, .115, .05, 0, .77, 0, 12).c(BRASS, .09, .09, .04, 0, .815, 0, 12).t(IRON, .08, .01, 0, .835, 0, 0, 0, 0, PI);
+    return { glow: ['#ffa840', .85] }; };
+  PIC.sky = (g, w, h) => { g.fillStyle = grad(g, 0, 0, 0, h, ['#e6e6e6', '#ffffff', '#fff6e4']); g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,.55)'; for (const [x, y, r] of [[30, 30, 12], [44, 26, 16], [60, 31, 11], [92, 50, 9], [102, 47, 12]]) { g.beginPath(); g.ellipse(x, y, r, r * .5, 0, 0, TAU); g.fill(); }
+    g.fillStyle = '#8fa68c'; g.beginPath(); g.moveTo(0, h); g.lineTo(0, h * .8); g.quadraticCurveTo(w * .25, h * .66, w * .5, h * .82); g.quadraticCurveTo(w * .78, h * .96, w, h * .74); g.lineTo(w, h); g.fill();
+    g.fillStyle = '#6f8a70'; g.beginPath(); g.moveTo(w * .16, h * .76); g.lineTo(w * .2, h * .58); g.lineTo(w * .24, h * .76); g.fill(); };
+  const skyMat = () => MC.sky || (MC.sky = new THREE.MeshBasicMaterial({ map: pic('sky', 128, 112), color: '#a8d4f0' }));
+  DEF.w_window = k => { const Wd = '@wood#c89868';
+    for (const s of [-1, 1]) k.b(Wd, 1.4, .1, .1, 0, s * .55, .05).b(Wd, .1, 1.2, .1, s * .65, 0, .05).b('#f6e6c8', .17, .98, .03, s * .5, .02, .09).b('#d8584a', .19, .05, .04, s * .5, -.2, .095);
+    k.b(Wd, .05, 1.0, .05, 0, 0, .045).b(Wd, 1.2, .05, .05, 0, 0, .045).b(Wd, 1.56, .06, .2, 0, -.62, .1).c('#c8643a', .07, .055, .11, .42, -.535, .12, 8).s('#6ab86a', .075, .42, -.44, .12, 1, .8, 1).s('#ff9ab8', .03, .45, -.39, .15);
+    return { fin: g => mesh(g, geo('wing', () => new THREE.PlaneGeometry(1.22, 1.02)), skyMat(), 0, 0, .02) }; };
+  DEF.o_welcome = k => { k.c('@bark#d8b898', .012, .016, .2, 0, .1, 0, 6, 0, 0, .06).b('@wood#e8c890', .2, .1, .022, 0, .19, .004, 0, 0, .06).g('#e8604c', STAR(), 0, .19, .018, 0, 0, .06, .032)
+    .s('#f6d8c0', .034, .075, .014, .03, 1, .5, 1).s('#9aa8b4', .04, -.07, .016, -.02, 1, .5, 1).s('#dfe8ee', .022, -.03, .01, .05, 1, .5, 1).n('=#6ab86a', .02, .12, .1, .06, -.03, 5).n('=#58a858', .018, .09, .12, .045, -.01, 5); };
+
   /* ---------------- build ---------------- */
   const BAKED = {};
   function build(id) {
@@ -742,6 +762,7 @@
 
   window.NNDecorArt = {
     build, backdrop, wallTex, floorTex, subTex,
+    sky(mid, hor) { skyMat().color.copy(mid).lerp(hor, .3); },   // tints the Cabin Window's pane with the real sky colour
     ids: () => Object.keys(DEF),
     texIds: () => ['b_plain'].concat(Object.keys(BACK), Object.keys(PAPER), Object.keys(FLOOR), Object.keys(SUBC))
   };

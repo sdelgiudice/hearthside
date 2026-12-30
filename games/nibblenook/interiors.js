@@ -87,9 +87,10 @@
     const curator = { x: 4, z: 6 };
     // the cabinet of curiosities: everything that isn't a fish, along the back wall above the tanks
     const cab = new THREE.Group(); scene.add(cab); let cabLabel = null;
-    const cabs = [];
+    const cabs = []; let cabKey = null, fishKey = null;   // what the cabinets and tanks show now, so a visit with nothing new rebuilds nothing
     function setFinds(ids, byId) {
-      while (cab.children.length) cab.remove(cab.children[0]); cabs.length = 0; const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
+      if (cabKey === ids.join() && cab.children.length) return; cabKey = ids.join();
+      NNActors.freeAll(cab); while (cab.children.length) cab.remove(cab.children[0]); cabs.length = 0; const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
       const kinds = Object.keys(NN_FINDINFO.kinds), groups = kinds.map(k => all.filter(f => f.kind === k)), cols = groups.map(g => Math.ceil(g.length / 2)), step = Math.min(1.3, (Wd - 6) / (cols.reduce((a, b) => a + b, 0) + kinds.length * .8));
       let x = -(cols.reduce((a, b) => a + b, 0) + (kinds.length - 1) * .8) * step / 2;
       groups.forEach((g, gi) => { const w = cols[gi] * step, have = g.filter(f => ids.includes(f.id)).length;
@@ -106,11 +107,12 @@
       spawn: { x: 0, z: D / 2 - 2.2, ry: Math.PI }, exit: { x: 0, z: D / 2 - .4, r: 1.6 },
       bounds: { x0: -Wd / 2 + .7, x1: Wd / 2 - .7, z0: -D / 2 + .7, z1: D / 2 - .6 },
       setFish(museumIds, byId) {
+        if (fishKey === museumIds.join()) return; fishKey = museumIds.join();
         for (const tk of tanks) {
           const list = museumIds.map(id => byId[id]).filter(f => f && f.water === tk.water).map(f => ({ fish: f, cm: (f.size[0] + f.size[1]) / 2 }));
           fillTank(tk, list);
           const total = NN_FISH.filter(f => f.water === tk.water).length;
-          tk.label.material.map.dispose(); const nl = NNActors.label(`${NN_FISHINFO.waters[tk.water]} · ${list.length}/${total}`, { h: .5 });
+          tk.label.material.map.dispose(); tk.label.material.dispose(); const nl = NNActors.label(`${NN_FISHINFO.waters[tk.water]} · ${list.length}/${total}`, { h: .5 });
           tk.label.material = nl.material; tk.label.scale.copy(nl.scale);
         }
       },
