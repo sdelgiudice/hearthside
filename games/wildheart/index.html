@@ -173,6 +173,16 @@ body.touch #ammo{right:auto;left:80px;top:calc(60px + var(--st));bottom:auto}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}.opt button{min-width:84px}
 .sig{display:grid;gap:4px;margin:6px 0}.sig .form{display:flex;justify-content:space-between;align-items:center}
 .diffs{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;margin:6px 0}.diffs button.on{border-color:var(--gold);color:var(--gold);box-shadow:0 0 8px rgba(220,170,90,.4)}
+.c-drip{color:#ec8ee4}
+.wtop{display:flex;gap:10px;align-items:center}.wtop canvas{width:150px;height:130px;flex:none;border:1px solid #3a2e20;border-radius:8px;background:radial-gradient(#1e160e,#0a0705)}
+.wnow{font-size:13px;line-height:1.5;min-width:0}.wnow .dim{display:inline-block;min-width:44px}
+.wtabs,.wslots{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 6px}.wtabs button,.wslots button{padding:4px 9px;font-size:12px;min-height:30px}.wtabs button.on,.wslots button.on{border-color:var(--gold);color:#fff;box-shadow:0 0 8px rgba(220,170,90,.5)}
+.wslots button{font-size:11px;min-height:26px;padding:3px 7px}
+.wlist{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.wchip{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px 8px;min-height:44px;gap:1px}.wchip b{font:700 12px Cinzel,Georgia}.wchip small{font-size:11px;color:var(--dim);line-height:1.25}
+.wchip.on{border-color:#ec8ee4;box-shadow:0 0 10px rgba(236,142,228,.45)}.wchip.on small{color:#ec8ee4}.wchip.lock{opacity:.55}.wchip.lock b{color:#a89c88}
+.wsw{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.wsw button{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:2px solid #5a4630;font-size:12px;color:#fff;text-shadow:0 0 3px #000;background:#2a2018}
+.wsw button.on{border-color:#fff;box-shadow:0 0 0 2px #ec8ee4}.wsw button.lock{opacity:.45}
 .smrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid rgba(120,100,70,.25);padding:6px 0}.smrow small{color:var(--dim);display:block}
 .emod{display:flex;justify-content:space-between;gap:6px;align-items:center;margin:2px 0}.emod button{padding:2px 8px;font-size:11px}
 body:not(.online) .onl{display:none}
@@ -207,7 +217,7 @@ body.touch.port .ov .card{padding:18px 14px}
   <div id="bar"><div id="xp"><i id="xpf"></i></div><div class="grp" id="belt"></div><div class="sep"></div><div class="grp" id="skbar"></div></div>
   <div class="orb" id="mo"><div class="f" id="mf"></div><b id="mt"></b><i id="ess"></i></div><div id="ammo"></div>
 </div>
-<div id="menuB"><button id="bMenu" aria-label="Menu">☰ Menu</button><button id="bC" title="Character (C)">Char</button><button id="bI" title="Inventory (I)">Inv</button><button id="bK" title="Skills (K)">Skills</button><button id="bM" title="Map (Tab)">Map</button><button id="bT" title="Town portal (T)">Portal</button><button id="bO" title="Loot and map settings (O)">Loot</button><button id="bH" title="Pause (Esc)">Menu</button></div>
+<div id="menuB"><button id="bMenu" aria-label="Menu">☰ Menu</button><button id="bC" title="Character (C)">Char</button><button id="bI" title="Inventory (I)">Inv</button><button id="bK" title="Skills (K)">Skills</button><button id="bM" title="Map (Tab)">Map</button><button id="bT" title="Town portal (T)">Portal</button><button id="bO" title="Loot and map settings (O)">Loot</button><button id="bW" title="Wardrobe (Y)">Drip</button><button id="bH" title="Pause (Esc)">Menu</button></div>
 <div id="buffs"></div>
 
 <div class="panel pR" id="pInv"><button class="x" data-close aria-label="Close">×</button><h2>Inventory</h2>
@@ -222,6 +232,7 @@ body.touch.port .ov .card{padding:18px 14px}
 <div class="panel pL" id="pSmith"><button class="x" data-close aria-label="Close">×</button><h2>Brann the Blacksmith</h2><div id="smithBody"></div></div>
 <div class="panel pL" id="pEnch"><button class="x" data-close aria-label="Close">×</button><h2>Ilsa the Enchanter</h2><div id="enchBody"></div></div>
 <div class="panel pL" id="pOpt"><button class="x" data-close aria-label="Close">×</button><h2>Loot &amp; Map Settings</h2><div id="optBody"></div></div>
+<div class="panel pL" id="pWard"><button class="x" data-close aria-label="Close">×</button><h2>Wardrobe</h2><div id="wardBody"></div></div>
 <div class="panel pL" id="pQuest"><button class="x" data-close aria-label="Close">×</button><h2>Quest Board</h2><div id="questBody"></div></div>
 
 <div id="mb"><div class="nm" id="mbn"></div><div class="md" id="mbm"></div><div class="bar"><i id="mbf"></i></div></div>
@@ -260,26 +271,27 @@ body.touch.port .ov .card{padding:18px 14px}
 </div></div>
 <div class="ov" id="ovRotate"><div class="card"><h1 style="font-size:40px">Turn sideways</h1><div class="sub">Wildheart plays best with your phone held sideways.</div><div class="btns"><button id="bRotOk">Play anyway</button></div></div></div>
 
-<script src="../../config.js?v=202612292222"></script>
+<script src="../../config.js?v=202612292241"></script>
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../../api.js?v=202612292222"></script>
-<script src="online.js?v=202612292222"></script>
-<script src="js/core.js?v=202612292222"></script>
-<script src="js/data.js?v=202612292222"></script>
-<script src="js/items.js?v=202612292222"></script>
-<script src="js/world.js?v=202612292222"></script>
-<script src="js/tiles.js?v=202612292222"></script>
-<script src="js/sprites.js?v=202612292222"></script>
-<script src="js/sprites2.js?v=202612292222"></script>
-<script src="js/render.js?v=202612292222"></script>
-<script src="js/combat.js?v=202612292222"></script>
-<script src="js/ui.js?v=202612292222"></script>
-<script src="js/cls_barb.js?v=202612292222"></script>
-<script src="js/cls_rogue.js?v=202612292222"></script>
-<script src="js/cls_mage.js?v=202612292222"></script>
-<script src="js/cls_necro.js?v=202612292222"></script>
-<script src="js/music.js?v=202612292222"></script>
-<script src="js/main.js?v=202612292222"></script>
+<script src="../../api.js?v=202612292241"></script>
+<script src="online.js?v=202612292241"></script>
+<script src="js/core.js?v=202612292241"></script>
+<script src="js/data.js?v=202612292241"></script>
+<script src="js/items.js?v=202612292241"></script>
+<script src="js/world.js?v=202612292241"></script>
+<script src="js/tiles.js?v=202612292241"></script>
+<script src="js/sprites.js?v=202612292241"></script>
+<script src="js/sprites2.js?v=202612292241"></script>
+<script src="js/render.js?v=202612292241"></script>
+<script src="js/combat.js?v=202612292241"></script>
+<script src="js/ui.js?v=202612292241"></script>
+<script src="js/cls_barb.js?v=202612292241"></script>
+<script src="js/cls_rogue.js?v=202612292241"></script>
+<script src="js/cls_mage.js?v=202612292241"></script>
+<script src="js/cls_necro.js?v=202612292241"></script>
+<script src="js/drip.js?v=202612292241"></script>
+<script src="js/music.js?v=202612292241"></script>
+<script src="js/main.js?v=202612292241"></script>
 </body>
 </html>

@@ -91,6 +91,7 @@ function drawGroundItem(gi,time){const[sx,sy]=toS(gi.x,gi.y);
   if(it.t==='potion'){const c=it.kind==='hp'?['#ff6a58','#7a0806']:['#7a8aff','#0a1068'];E(sx,sy-5,4.5,5,c[0],c[1]);C.fillStyle='#d8d0c0';C.fillRect(sx-1.2,sy-13,2.4,4);GLOWS.push({x:sx,y:sy-5,r:9,c:it.kind==='hp'?'rgba(255,80,60,.35)':'rgba(90,110,255,.35)'})}
   else if(it.t==='gem'){const c=GEMS[it.g].c;PG([sx,sy-8,sx+4,sy-4,sx,sy,sx-4,sy-4],shade(c,1.5),shade(c,.5));GLOWS.push({x:sx,y:sy-4,r:10,c:'rgba(200,230,255,.35)'})}
   else if(it.t==='rune'){E(sx,sy-3,5,3.6,'#8a8478','#3a3630');GLOWS.push({x:sx,y:sy-3,r:9,c:'rgba(255,160,80,.4)'})}
+  else if(it.t==='pattern'){PG([sx-6,sy-9,sx+6,sy-9,sx+6,sy-1,sx-6,sy-1],'#f4e8d8','#a8987c');L([sx-6,sy-9,sx-6,sy-1],2,'#b04aa8');L([sx+6,sy-9,sx+6,sy-1],2,'#b04aa8');BEAMS.push({x:sx,y:sy,c:'240,140,230',h:60,w:7,a:.4})}
   else if(it.t==='quest'){E(sx,sy-4,4.5,5,'#c89048','#5a3010');BEAMS.push({x:sx,y:sy,c:'255,210,100',h:70,w:7,a:.45})}
   else if(it.t==='weapon'){C.save();C.translate(sx,sy-2);C.rotate(-.45);L([-13,0,9,0],2.6,'#7a5432');E(11,0,4.5,3.2,'#d0d4dc','#545860');C.restore()}
   else if(JEW.includes(it.t)){E(sx,sy-2,3.4,2.2,'#ffe890','#a07010');E(sx,sy-3,1.4,1.2,it.t==='ring'?'#ff4060':'#40a0ff')}
@@ -160,7 +161,7 @@ function render(time,dt){
   for(const o of G.objs)if(o.type!=='stairs'&&o.type!=='wp'&&vis(o.x,o.y)>.1)Lst.push({k:o.x+o.y,o});
   for(const p of G.proj)if(p.type==='boulder')Lst.push({k:p.x+p.y,bo:p});
   Lst.push({k:P.x+P.y,p:1});Lst.sort((a,b)=>a.k-b.k);
-  const[psx,psy]=toS(P.x,P.y),look=lookOf(P.equip);
+  const[psx,psy]=toS(P.x,P.y),look=dripLook(P.equip,P.cos);
   for(const e of Lst){
     if(e.w!=null&&G.outdoor){const[sx,sy]=toS(e.x,e.y),ob=obsSprites(G.pal.ob||'tree'),o=ob[G.rv[e.w]%ob.length];let a=1;if(e.k>P.x+P.y+.3&&Math.abs(sx-psx)<70&&sy-psy>-20&&sy-psy<110)a=.3;ctx.globalAlpha=a;ctx.drawImage(o.c,sx-40+(G.rv[e.w]%7-3),sy-104+HH,o.W0,o.H0);ctx.globalAlpha=1}
     else if(e.w!=null){const[sx,sy]=toS(e.x,e.y);let a=1;if(e.k>P.x+P.y+.3&&Math.abs(sx-psx)<70&&sy+HH-psy>-20&&sy+HH-psy<100)a=.28;ctx.globalAlpha=a;ctx.drawImage(ts.walls[G.rv[e.w]%3],sx-33,sy-WH-1,66,36+WH);ctx.globalAlpha=1;
@@ -182,7 +183,7 @@ function render(time,dt){
         ex=dru?(bearF?{form:(P.S.form&&P.S.form.id)||'grizzly',lk:look}:look):{lk:look,cls:cl.id,spec:P.spec||'',sig:P.sigSel||0,form:P.form||'',raging:cl.id==='barb'&&(P.buffs.barb_berserk||P.buffs.barb_blood||P.mp>=P.S.maxMana*.75)?1:0};
       for(const g of P.ghosts)drawSprite(nm,g.x,g.y,g.face,1,P.anim,true,0,0,g.l*1.3,ex);
       if(P.buffs.gale)GLOWS.push({x:psx,y:psy-30,r:44,c:'rgba(170,230,255,.22)'});if(P.buffs.frenzy)GLOWS.push({x:psx,y:psy-24,r:40,c:'rgba(255,40,30,.3)'});
-      shadow(P.x,P.y,bearF?.5:.32);drawSprite(nm,P.x,P.y,P.face,bearF&&P.S.form&&P.S.form.id==='cave'?1.12:1,P.anim,P.walking,P.swing,0,P.stealth>0?.42:1,ex);
+      dripAura(psx,psy,time);shadow(P.x,P.y,bearF?.5:.32);drawSprite(nm,P.x,P.y,P.face,bearF&&P.S.form&&P.S.form.id==='cave'?1.12:1,P.anim,P.walking,P.swing,0,P.stealth>0?.42:1,ex);
       if(P.stealth>0)GLOWS.push({x:psx,y:psy-24,r:30,c:'rgba(120,90,200,.18)'})}}
   const SOLIDP={arrow:1,parrow:1,bone:1,knife:1};
   for(const p of G.proj){if(!SOLIDP[p.type])continue;const[sx,sy]=toS(p.x,p.y),ex=(p.vx-p.vy)/9*HW*.5,ey=(p.vx+p.vy)/9*HH*.5;

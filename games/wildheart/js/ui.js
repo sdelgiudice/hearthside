@@ -1,7 +1,7 @@
 'use strict';
 /* ============ Wildheart UI: HUD, panels, touch, hero select, brag card ============ */
 const isOpen=id=>$(id).classList.contains('on');
-const LEFTP=['pChar','pSk','pShop','pWp','pStash','pCaul','pQuest','pSmith','pEnch','pOpt'];
+const LEFTP=['pChar','pSk','pShop','pWp','pStash','pCaul','pQuest','pSmith','pEnch','pOpt','pWard'];
 const INVHINT=()=>isOpen('pShop')?'Right-click (or tap → Sell) to sell.':isOpen('pStash')?'Right-click to move between bag and stash.':isOpen('pCaul')?'Right-click to move items into the cauldron.':IS_TOUCH?'Tap an item for options.':'Click to pick up and place. Right-click to equip or drink. Drop gems and runes onto socketed items.';
 function openP(id){if($(id).classList.contains('pL'))LEFTP.forEach(x=>x!==id&&$(x).classList.remove('on'));$(id).classList.add('on');renderPanels();$('invHint').textContent=INVHINT()}
 function closeP(id){if(!isOpen(id))return;$(id).classList.remove('on');if(id==='pCaul')returnCauldron();$('invHint').textContent=INVHINT();hideTip();if(id==='pInv')selItem=null}
@@ -93,7 +93,7 @@ function renderCaul(){if(!isOpen('pCaul'))return;$('cslots').innerHTML=[0,1,2,3]
 function returnCauldron(){if(!P||!P.caul)return;for(const it of P.caul.slice())if(autoPlace(it))P.caul.splice(P.caul.indexOf(it),1)}
 function renderQuest(){if(!isOpen('pQuest'))return;while(P.quests.length<3)P.quests.push(newQuest());
   $('questBody').innerHTML=P.quests.map((q,i)=>{const Q=QUESTS.find(x=>x.k===q.k),done=q.n>=q.need;return`<div class="quest ${done?'done':''}"><b>${Q.txt(q)}</b><div class="qbar"><i style="width:${Math.min(100,q.n/q.need*100)}%"></i></div><div class="row"><span class="dim">${q.n}/${q.need} · Reward ${q.gold} gold, ${q.xp} xp</span>${done?`<button data-claim="${i}">Claim</button>`:`<button data-qx="${i}" class="small">Swap</button>`}</div></div>`}).join('')}
-function renderPanels(){renderInv();renderChar();renderSk();renderShop();renderWp();renderStash();renderCaul();renderQuest();renderSmith();renderEnch();renderOpt()}
+function renderPanels(){renderInv();renderChar();renderSk();renderShop();renderWp();renderStash();renderCaul();renderQuest();renderSmith();renderEnch();renderOpt();if(typeof renderWard==='function')renderWard()}
 const hudC={cd:{}};const RESBG={mana:'radial-gradient(circle at 40% 30%,#9aa8ff,#2234c8 45%,#040630)',rage:'radial-gradient(circle at 40% 30%,#ffb070,#c8480c 45%,#3a0e02)',energy:'radial-gradient(circle at 40% 30%,#fff4b0,#c8a018 45%,#3a2a02)'};
 function hud(){if(!P)return;const S=P.S,res=S.res||'mana';if(hudC.res!==res){hudC.res=res;$('mf').style.background=RESBG[res]}const ammo=P.ammoMax?(P.reload>0?'Reloading…':'●'.repeat(Math.max(0,P.ammo))+'○'.repeat(Math.max(0,P.ammoMax-P.ammo))):'';if(hudC.am!==ammo){hudC.am=ammo;$('ammo').textContent=ammo}
   const es=P.cls==='necro'?Math.round(P.ess||0):-1;if(hudC.es!==es){hudC.es=es;$('ess').style.display=es<0?'none':'block';$('ess').style.setProperty('--e',Math.max(0,es)+'%');$('ess').title='Essence '+es}
@@ -143,7 +143,7 @@ function showBrag(c){bragC=c;const cv2=$('bragCv'),g=cv2.getContext('2d');g.setT
   const bg=g.createLinearGradient(0,0,W2,H2);bg.addColorStop(0,'#1c140c');bg.addColorStop(1,'#060403');g.fillStyle=bg;g.fillRect(0,0,W2,H2);
   const gl=g.createRadialGradient(80,120,4,80,120,110);gl.addColorStop(0,c.spec?SPECS[c.spec].c+'88':'rgba(255,150,60,.5)');gl.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gl;g.fillRect(0,0,W2,H2);
   g.strokeStyle='#8a6c44';g.lineWidth=1.5;g.strokeRect(4,4,W2-8,H2-8);
-  withCtx(g,()=>{const lk=lookOf(c.equip||{});SX=80;SY=150;SF=1;SZ=1.3;g.save();g.translate(80,150);const cl=c.cls||'druid';if(cl==='druid'&&c.spec==='ursine'){g.scale(1.1,1.1);SPR.bear(1.3,0,0,{form:FORMS.filter(f=>f.lvl<=c.lvl).pop().id,lk})}else if(cl==='druid'){g.scale(1.3,1.3);SPR.druid(1.3,0,0,lk)}else{g.scale(1.3,1.3);try{SPR[CLASSES[cl].sprite](1.3,0,0,{lk,cls:cl,spec:c.spec||''})}catch(e){}}g.restore();
+  withCtx(g,()=>{const lk=dripLook(c.equip||{},c.cos);SX=80;SY=150;SF=1;SZ=1.3;g.save();g.translate(80,150);const cl=c.cls||'druid';if(cl==='druid'&&c.spec==='ursine'){g.scale(1.1,1.1);SPR.bear(1.3,0,0,{form:FORMS.filter(f=>f.lvl<=c.lvl).pop().id,lk})}else if(cl==='druid'){g.scale(1.3,1.3);SPR.druid(1.3,0,0,lk)}else{g.scale(1.3,1.3);try{SPR[CLASSES[cl].sprite](1.3,0,0,{lk,cls:cl,spec:c.spec||''})}catch(e){}}g.restore();
     g.globalCompositeOperation='lighter';for(const q of GLOWS)glowAt(q.x,q.y,q.r,q.c);g.globalCompositeOperation='source-over'});
   g.textAlign='left';g.fillStyle='#d4ae66';g.font='900 20px Cinzel,Georgia';g.fillText(c.name+(c.hc?' ☠':''),150,36);
   g.font='600 11px Cinzel,Georgia';g.fillStyle=c.spec?SPECS[c.spec].c:'#ddd';g.fillText(`Level ${c.lvl} ${heroTitle(c)}${c.fallen?' · fallen':''}`,150,52);

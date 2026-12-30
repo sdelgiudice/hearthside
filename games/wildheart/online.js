@@ -59,6 +59,7 @@ window.ONLINE={
     else if(k==='actclear'){score('act'+d.act,d.sec,true);post('act',`${who()} cleared Act ${ROMAN[d.act-1]} in ${fmt(d.sec)} of play.`)}
     else if(k==='level'){score('level',d.lvl);if(d.lvl%5===0)post('level',`${who()} reached level ${d.lvl}.`)}
     else if(k==='loot'){if(d.rar==='legendary'||d.rar==='unique')post('loot',`${who()} found ${d.rar==='legendary'?'the legendary ':''}${d.name}.`,{rar:d.rar})}
+    else if(k==='drip'){post('loot',`${who()} unlocked the ${d.n} for their wardrobe.`,{drip:d.k})}
     else if(k==='death'){if(P.hc)post('death',`${who()} fell on ${d.town?'safe ground':'floor '+d.depth}. A Hardcore hero is lost forever.`)}},
   async exit(){try{await push()}catch(e){}location.href=HUB_URL}
 };

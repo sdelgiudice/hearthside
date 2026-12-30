@@ -1,6 +1,6 @@
 'use strict';
 /* ============ Wildheart main: saves, update loop, input, boot ============ */
-const PKEYS=['id','name','cls','hc','fallen','lvl','xp','str','dex','vit','ene','statPts','skillPts','spec','skills','gold','inv','equip','belt','deepest','right','bar','bearForm','quests','stats','caul','gotAcorn','diff','bagRows','sigSel','opts','lastDepth','ess'];
+const PKEYS=['id','name','cls','hc','fallen','lvl','xp','str','dex','vit','ene','statPts','skillPts','spec','skills','gold','inv','equip','belt','deepest','right','bar','bearForm','quests','stats','caul','gotAcorn','diff','bagRows','sigSel','opts','lastDepth','ess','cos'];
 function serializeP(){const o={};for(const k of PKEYS)o[k]=P[k];if(held)o.held=held;return o}
 function saveData(){if(P&&CI>=0)SAVE.chars[CI]=serializeP();return{v:2,chars:SAVE.chars,last:SAVE.last,stash:STASH,tabs:STASHT}}
 function save(){const d=saveData();try{localStorage.setItem(SAVE_KEY,JSON.stringify({v:2,chars:d.chars,last:d.last}));localStorage.setItem(STASH_KEY,JSON.stringify(STASH));localStorage.setItem(TABS_KEY,JSON.stringify(STASHT))}catch(e){}if(window.ONLINE)try{ONLINE.save(d)}catch(e){console.error(e)}}
@@ -18,14 +18,14 @@ function startChar(i){audioStart();CI=i;SAVE.last=i;const c=SAVE.chars[i];P=Obje
   for(const it of P.inv)if(it.sockets&&!it.sock)it.sock=[];
   P.form='human';P.pets=[];P.portal=null;P.buffs={};P.cds={};const h=P.held;delete P.held;held=null;calc();P.hp=P.S.maxLife;P.mp=P.S.res==='rage'?0:P.S.maxMana;
   if(!c.equip||!Object.keys(c.equip).length&&c.lvl===1&&!c.inv.length){const sg=CLS().startGear;P.equip.weapon=mkBase(baseByName(sg.weapon),1);P.equip.armor=mkBase(baseByName(sg.armor),1);if(sg.shield&&baseByName(sg.shield))P.equip.shield=mkBase(baseByName(sg.shield),1);P.belt[0]=[makePot('hp',0),makePot('hp',0)];P.belt[1]=[makePot('hp',0)];P.belt[2]=[makePot('mp',0)];calc();P.hp=P.S.maxLife;P.mp=P.S.maxMana}
-  if(h)autoPlace(h);while(P.quests.length<3)P.quests.push(newQuest());
+  if(h)autoPlace(h);while(P.quests.length<3)P.quests.push(newQuest());dripInit();
   TOWN=townFor(P.lastDepth?actOf(P.lastDepth):0);started=true;paused=false;$('ovTitle').classList.remove('on');enterFloor(TOWN,TOWN.start);renderPanels();if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
   msg(c.lvl>1?`Welcome back, ${c.name}.`:IS_TOUCH?'Drag the left side to move. Tap ATTACK to fight and to use things.':'Move with WASD. Space attacks and uses things. Take the stairs south.');
   if(!IS_TOUCH)msg(`Skills: Q E R F G V · Shift: ${CLS().moveName} · K opens skills · O sets loot options · Esc for help.`)}
 
 /* ---------- update ---------- */
 const REPEAT=new Set(['emberBolt','emberWave','boulder','cyclone','fissure','roar','maul','rend']);for(const k in SK)if(SK[k].repeat)REPEAT.add(k);
-function update(dt){const S=P.S;P.stats.time=(P.stats.time||0)+dt;
+function update(dt){const S=P.S;P.stats.time=(P.stats.time||0)+dt;dripTick(dt);
   const CL=CLS(),res=S.res||'mana';
   if(res==='mana')P.mp=Math.min(S.maxMana,P.mp+dt*(S.maxMana*.018+.25)*S.manaRegen*(S.resRegen||1));
   else if(res==='energy')P.mp=Math.min(S.maxMana,P.mp+dt*14*(S.resRegen||1));
@@ -67,7 +67,7 @@ function update(dt){const S=P.S;P.stats.time=(P.stats.time||0)+dt;
     else if(!mv)moving=followPath(P,dt,spd)||moving}
   P.walking=moving;if(moving)P.anim+=dt;
   for(const g of P.ghosts)g.l-=dt;P.ghosts=P.ghosts.filter(g=>g.l>0);
-  const O=P.opts;for(let i=G.items.length-1;i>=0;i--){const gi=G.items[i];if(!gi||gi.noAuto||dist(P,gi)>.8)continue;const it=gi.item;if(gi.gold){if(O.gold)pickup(gi)}else if(it.t==='potion'){if(O.pots&&canBelt(it))pickup(gi)}else if((O.gems&&(it.t==='gem'||it.t==='rune'))||(O.magic&&isEquip(it)&&it.rar!=='normal')||it.t==='quest'){if(canFit(it))pickup(gi);else{gi.noAuto=true;msg('No room in your inventory.','bad')}}}
+  const O=P.opts;for(let i=G.items.length-1;i>=0;i--){const gi=G.items[i];if(!gi||gi.noAuto||dist(P,gi)>.8)continue;const it=gi.item;if(gi.gold){if(O.gold)pickup(gi)}else if(it.t==='pattern')pickup(gi);else if(it.t==='potion'){if(O.pots&&canBelt(it))pickup(gi)}else if((O.gems&&(it.t==='gem'||it.t==='rune'))||(O.magic&&isEquip(it)&&it.rar!=='normal')||it.t==='quest'){if(canFit(it))pickup(gi);else{gi.noAuto=true;msg('No room in your inventory.','bad')}}}
   checkArena();
   for(const m of G.mons)updMon(m,dt);G.mons=G.mons.filter(m=>!m.dead||m.dt<.6);
   for(const w of P.pets.slice())updPet(w,dt);
@@ -119,7 +119,7 @@ function pressKey(c){if(!started||!P)return;if(P.dead)return;
   const bi=BARKEYS.indexOf(c);if(bi>=0){castSkill(P.bar[bi],'key');return}
   switch(c){case'KeyI':case'KeyB':toggleP('pInv');break;case'KeyC':toggleP('pChar');break;case'KeyK':toggleP('pSk');break;case'KeyT':castPortal();break;
     case'KeyZ':drinkKind('hp');break;case'KeyX':drinkKind('mp');break;case'Digit1':case'Digit2':case'Digit3':case'Digit4':drinkBelt(+c.slice(5)-1);break;
-    case'ShiftLeft':case'ShiftRight':classMove();break;case'KeyO':toggleP('pOpt');break;case'Space':spacePress();break;case'Tab':case'KeyM':showMap=!showMap;break}}
+    case'ShiftLeft':case'ShiftRight':classMove();break;case'KeyO':toggleP('pOpt');break;case'KeyY':toggleP('pWard');wardOpen();break;case'Space':spacePress();break;case'Tab':case'KeyM':showMap=!showMap;break}}
 function releaseKey(c){KD[c]=false}
 const PREVENT=new Set(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','AltLeft','AltRight']);
 addEventListener('keydown',e=>{if(e.target&&e.target.tagName==='INPUT')return;if(!started)return;const c=e.code;if(PREVENT.has(c))e.preventDefault();
@@ -226,13 +226,13 @@ $('bar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
   if(b.dataset.belt!=null)drinkBelt(+b.dataset.belt);
   if(b.dataset.bar!=null){const id=P.bar[+b.dataset.bar];if(id&&!SK[id].passive){P.right=id;msg(`${SK[id].n} is on right-click.`);renderSk()}}
   if(b.dataset.sk==='dash')classMove();if(b.dataset.sk==='attack')spacePress();b.blur()});
-$('menuB').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!P)return;audioStart();if(b.id==='bMenu'){$('menuB').classList.toggle('open');b.blur();return}$('menuB').classList.remove('open');if(b.id==='bC')toggleP('pChar');if(b.id==='bI')toggleP('pInv');if(b.id==='bK')toggleP('pSk');if(b.id==='bT')castPortal();if(b.id==='bH')setPause(true);if(b.id==='bM')showMap=!showMap;if(b.id==='bO')toggleP('pOpt');b.blur()});
+$('menuB').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!P)return;audioStart();if(b.id==='bMenu'){$('menuB').classList.toggle('open');b.blur();return}$('menuB').classList.remove('open');if(b.id==='bC')toggleP('pChar');if(b.id==='bI')toggleP('pInv');if(b.id==='bK')toggleP('pSk');if(b.id==='bT')castPortal();if(b.id==='bH')setPause(true);if(b.id==='bM')showMap=!showMap;if(b.id==='bO')toggleP('pOpt');if(b.id==='bW'){toggleP('pWard');wardOpen()}b.blur()});
 $('menuB').addEventListener('pointerdown',e=>e.stopPropagation());
 $('lo').addEventListener('pointerdown',e=>{e.stopPropagation();if(IS_TOUCH&&P&&started)drinkKind('hp')});$('mo').addEventListener('pointerdown',e=>{e.stopPropagation();if(IS_TOUCH&&P&&started)drinkKind('mp')});
 function setPause(v){if(!started)return;paused=v;$('ovPause').classList.toggle('on',v);mouse.l=mouse.r=false;JOY.on=false;showJoy();for(const k in KD)KD[k]=false;if(v)save()}
 
 /* ---------- overlays ---------- */
-const KEYS=[['WASD / arrows','Move'],['Space','Attack nearest enemy (hold to keep fighting) · open, pick up, use'],['Shift','Class movement: Dash, Leap, Shadow Roll, Blink or Bone Step'],['O','Loot and minimap settings'],['Q E R F G V','Your six skill slots (bind skills in the skills panel)'],
+const KEYS=[['WASD / arrows','Move'],['Space','Attack nearest enemy (hold to keep fighting) · open, pick up, use'],['Shift','Class movement: Dash, Leap, Shadow Roll, Blink or Bone Step'],['O','Loot and minimap settings'],['Y','Wardrobe (Drip): dyes, hats, capes, auras, trails'],['Q E R F G V','Your six skill slots (bind skills in the skills panel)'],
  ['Z · X','Healing · mana potion (or 1-4)'],['I · C · K','Inventory · Character · Skills'],['T','Town portal'],['Tab · M','Map'],['Esc','Pause'],['Mouse','Optional: click to move and attack, right-click casts'],['Touch','Drag the left side to move; buttons on the right']];
 $('keys2').innerHTML=KEYS.map(([a,b])=>`<b>${a}</b><span>${b}</span>`).join('');
 $('bRes').addEventListener('click',()=>{setPause(false);$('bRes').blur()});

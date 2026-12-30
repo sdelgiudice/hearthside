@@ -9,7 +9,7 @@ const rgbS=(c,m)=>`rgb(${clamp(c[0]*m,0,255)|0},${clamp(c[1]*m,0,255)|0},${clamp
 let UID=Date.now()%1e9;
 const HW=32,HH=16,WH=44;
 const HUBK=window.ONLINE_KEYS||{},SAVE_KEY=HUBK.save||'wildheart-chars-v2',OLD_KEY=HUBK.old||'wildheart-save-v1',STASH_KEY=HUBK.stash||'wildheart-stash-v1';
-function hubEvent(k,d){if(window.ONLINE)try{window.ONLINE.event(k,d||{})}catch(e){console.error(e)}}
+function hubEvent(k,d){if(typeof dripHub==='function')dripHub(k,d||{});if(window.ONLINE)try{window.ONLINE.event(k,d||{})}catch(e){console.error(e)}}
 const IS_TOUCH=(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||('ontouchstart' in window&&navigator.maxTouchPoints>0);
 
 /* ---------- canvas ---------- */

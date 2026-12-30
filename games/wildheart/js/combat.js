@@ -79,6 +79,7 @@ function kill(m){if(m.dead)return;m.dead=true;m.dt=0;m.hp=0;gainXP(m.xp);P.stats
   if(P.cls==='necro'&&dist(m,P)<12)P.ess=Math.min(100,(P.ess||0)+5);
   const CL=CLS();if(CL.onKill)try{CL.onKill(m)}catch(e){console.error(e)}
   if(m.type==='bomber'||m.fireEnc)explodeAt(m.x,m.y,1.7,[m.dmin*.8,m.dmax*.8],'m');
+  dripDrop(m);
   if(m.kind==='B'){shake=.8;hitStop=.25;flash(m.x,m.y,8,'255,220,150',1.5);for(let i=0;i<4;i++)setTimeout(()=>{if(G)burst(m.x+rf(-1,1),m.y+rf(-1,1),30,'rgba(255,200,120,.9)',4,120,1.4,true,1.2)},i*180);bossLoot(m);bossDefeated(m)}
   else{dropLoot(m);if(m.kind==='u'){msg(`${m.name} has been slain.`,'c-unique');shake=.3;hitStop=.08;flash(m.x,m.y,4,'255,200,120',.5)}}
   if(P.tgt===m)P.tgt=null}
@@ -422,7 +423,7 @@ function beltRows(){const b=P.equip.belt;return b?(BELTROWS[b.base]||3):2}
 const canBelt=it=>{const R=beltRows();return P.belt.some(c=>!c.length||(c.length<R&&c[0].kind===it.kind&&c[0].tier===it.tier))};
 function beltAdd(it){const R=beltRows();for(const col of P.belt){if(col.length&&col.length<R&&col[0].kind===it.kind&&col[0].tier===it.tier){col.push(it);return true}}for(const col of P.belt)if(!col.length){col.push(it);return true}return false}
 function pickup(gi){if(!G.items.includes(gi))return;if(gi.gold){P.gold+=gi.gold;SFX('gold',.05);floatTxt(gi,'+'+gi.gold+' gold','#f0d070');G.items.splice(G.items.indexOf(gi),1);hud();renderInv();return}
-  const it=gi.item;if(it.t==='potion'&&beltAdd(it)){}else if(!autoPlace(it)){msg('No room in your inventory.','bad');gi.noAuto=true;return}
+  const it=gi.item;if(it.t==='pattern'){G.items.splice(G.items.indexOf(gi),1);dripLearn(it);return}if(it.t==='potion'&&beltAdd(it)){}else if(!autoPlace(it)){msg('No room in your inventory.','bad');gi.noAuto=true;return}
   G.items.splice(G.items.indexOf(gi),1);SFX('click');
   if(it.t!=='potion'){msg(`Picked up ${it.name}`,'c-'+it.rar);if(['set','unique','legendary'].includes(it.rar)){questEvent('set');hubEvent('loot',{name:it.name,rar:it.rar})}const bs=P.stats.best;if(isEquip(it)&&(!bs||(RARW[it.rar]||0)>(RARW[bs.rar]||0)))P.stats.best={name:it.name,rar:it.rar}}
   else floatTxt(gi,it.name,it.kind==='hp'?'#ff8070':'#8090ff');renderInv();hud()}

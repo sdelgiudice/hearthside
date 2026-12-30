@@ -336,7 +336,7 @@ SPR.barb=(t,mv,sw,ex)=>{ex=ex||{};const lk=ex.lk||(ex.armor||ex.wpn||ex.helm?ex:
   const skin='#e2a878',skinD='#7a4a2a',paint=rage?'#ff4a2a':'#3a6ad0',fur='#7a5a3c',furD='#2a1a0c',furL='#b08a60',hair='#6a3c1c',hairD='#1e0e06';
   const boot=lk.boots||'#4a3420',glv=lk.gloves||'#5a3a20',ar=lk.armor,wp=lk.wpn,off=lk.off;
   // fur cloak behind
-  PG([-12,-49,4,-49,2,-12,-9,-7,-19+w*2,-10],fur,furD);for(let k=0;k<6;k++)L([-17+k*3+w*.4,-10+(k%2)*2,-18+k*3+w*.8,-5+(k%2)*2],1.6,furD);
+  if(!lk.cape)PG([-12,-49,4,-49,2,-12,-9,-7,-19+w*2,-10],fur,furD);if(!lk.cape)for(let k=0;k<6;k++)L([-17+k*3+w*.4,-10+(k%2)*2,-18+k*3+w*.8,-5+(k%2)*2],1.6,furD);
   // legs
   L([-4,-19,-4-w*5,-2],6.2,'#3a2818');E(-4-w*5,-2,4.8,2.6,shade(boot,.9),shade(boot,.4));L([-4-w*4.2,-9,-4-w*5,-4],6.8,shade(fur,.8));
   L([4,-19,4+w*5,-2],6.6,'#4a3420');E(4+w*5,-2,5,2.7,shade(boot,1.1),shade(boot,.45));L([4+w*4.2,-9,4+w*5,-4],7,fur);

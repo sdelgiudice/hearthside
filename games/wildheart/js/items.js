@@ -50,7 +50,7 @@ function trySocket(gem,it){if(!it||!isEquip(it)||!it.sockets||it.sock.length>=it
 function itemVal(it){if(it.t==='potion')return 5*(it.tier+1);if(it.t==='gem')return 10*Math.pow(2.2,it.tier)|0;if(it.t==='rune')return 25*(it.r+1);if(it.t==='quest')return 1;return Math.round((8+it.ilvl*3)*(RARW[it.rar]||1))}
 function shownDmg(it){const ed=itemMods(it).filter(m=>m[0]==='ed').reduce((a,m)=>a+m[1],0);return[Math.round(it.dmin*(1+ed/100)),Math.round(it.dmax*(1+ed/100))]}
 const CLSN={druid:'Druid',rogue:'Rogue',mage:'Mage',barb:'Barbarian',necro:'Necromancer'};
-function tipHTML(it){const c=RCOL[it.rar]||'#fff';let h=`<div class="nm" style="color:${c}">${esc(it.name)}</div>`;
+function tipHTML(it){if(it.t==='pattern')return dripTip(it);const c=RCOL[it.rar]||'#fff';let h=`<div class="nm" style="color:${c}">${esc(it.name)}</div>`;
   if(isEquip(it)&&it.rar!=='normal')h+=`<div style="color:${c}">${esc(it.base)}</div>`;
   const b=baseByName(it.base);
   if(it.dmin){const d=shownDmg(it);h+=`<div>Damage: ${d[0]} to ${d[1]}${b&&b.th?' · two-handed':''}${b&&b.rng?' · ranged':''}</div>`}

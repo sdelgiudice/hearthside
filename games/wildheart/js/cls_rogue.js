@@ -288,8 +288,8 @@ SPR.rogue=function(t,mv,sw,ex){ex=ex||{};const lk=ex.lk||{};
   const wp=lk.wpn,v=wp?wp.v:null,off=lk.off,dual=!!(off&&off.wpn),gun=v==='pistol'||v==='rifle'||(dual&&(off.v==='pistol'||off.v==='rifle'));
   /* cape */
   const cf=Math.sin(t*(mv?10:2))*(mv?2.5:1),trail=mv?5:0;
-  PG([-6,-47,3,-47,-1,-15,-9-trail+cf,-11,-14-trail+cf,-17,-11-trail,-30],shade(hc,.75),shade(hc,.25));
-  L([-1,-15,-9-trail+cf,-11,-14-trail+cf,-17],1.2,trim);
+  if(!lk.cape)PG([-6,-47,3,-47,-1,-15,-9-trail+cf,-11,-14-trail+cf,-17,-11-trail,-30],shade(hc,.75),shade(hc,.25));
+  if(!lk.cape)L([-1,-15,-9-trail+cf,-11,-14-trail+cf,-17],1.2,trim);
   /* back leg */
   L([-2,-18,-2-w*6,-1],4,shade(ac,.28));L([-2-w*4.6,-8,-2-w*6,-2],4.6,shade(bootC,.75));E(-2-w*6+1,-1.4,3.4,1.9,shade(bootC,.8),shade(bootC,.3));
   /* back arm (+ off-hand weapon) */

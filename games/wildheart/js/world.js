@@ -113,7 +113,7 @@ function checkArena(){const a=G.arena;if(!a||a.sealed||!a.boss||a.boss.dead)retu
     for(const p of P.pets)if(!inArena(p)&&p.ai!=='turret'){p.x=P.x;p.y=P.y}}}
 function bossDefeated(m){const a=G.arena;BOSS=null;if(a){setGates(G,false);G.objs.push({type:'stairs',x:a.cx+.5,y:a.cy+.5+1.5});}
   banner(m.boss.n+' has fallen',m.boss.actBoss&&G.depth<60?`${ACTS[actOf(G.depth)].n} is cleared. ${ACTS[actOf(G.depth)+1]?ACTS[actOf(G.depth)+1].n+' awaits below.':''}`:'The way down is open');
-  musicMode(G.secret?'secret':'dungeon');P.stats.bosses=(P.stats.bosses||0)+1;hubEvent('boss',{n:m.boss.n,act:!!m.boss.actBoss,depth:G.depth,secret:!!G.secret});
+  musicMode(G.secret?'secret':'dungeon');P.stats.bosses=(P.stats.bosses||0)+1;hubEvent('boss',{n:m.boss.n,id:m.boss.id,act:!!m.boss.actBoss,depth:G.depth,secret:!!G.secret});
   if(m.boss.actBoss&&!G.secret&&G.depth<=60){const a=actOf(G.depth),st=(P.stats.actStart||{})[a];if(st!=null)hubEvent('actclear',{act:a+1,sec:(P.stats.time||0)-st})}questEvent('boss',G.depth);
   if(!G.secret&&G.depth===5&&!P.gotAcorn){P.gotAcorn=1;dropItem(m.x,m.y,makeQuest('acorn'))}}
 
