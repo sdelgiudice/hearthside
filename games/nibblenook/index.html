@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0c0907">
+<title>Nibble Nook</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612300906">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="safe"></div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="pill" id="clock">…</div>
+  <div class="right">
+    <div class="pill" id="shells">🐚 0</div>
+    <button class="round" id="bMenu" aria-label="Menu">☰</button>
+  </div>
+  <div class="chip" id="people"></div>
+  <div class="chip ev" id="event"></div>
+  <button id="mini" aria-label="Open the map"><canvas id="miniCv"></canvas></button>
+</div>
+<div id="bigmap"><canvas id="bigCv"></canvas><button class="round x" id="mapX" aria-label="Close map">✕</button><div class="mlegend"><span><i style="background:#e8483a"></i>You</span><span><i style="background:#7a5ae0"></i>Family</span><span><i style="background:#10a898"></i>Islanders</span><span>✨ fish you haven't caught, around now</span><span>❌ buried treasure</span><span>🧺 your crab pots</span></div></div>
+<div id="toast"></div>
+<div id="hint"></div>
+
+<div id="joy"><div id="knob"></div></div>
+<div id="acts">
+  <button class="act small" id="bSay" aria-label="Say something">💬</button>
+  <button class="act small" id="bDeco" aria-label="Decorate your nook">🛠</button>
+  <button class="act small" id="bPot" aria-label="Drop a crab pot">🧺</button>
+  <button class="act small" id="bBait" aria-label="Scatter bait">🪱</button>
+  <button class="act" id="bAct"><span>Cast</span></button>
+</div>
+
+<div id="reel">
+  <div class="rtitle">Reel it in! <small>hold the button</small></div>
+  <div class="bar"><div class="zone" id="rZone"></div><div class="mark" id="rMark"></div></div>
+  <div class="dist"><div id="rDist"></div><span>🎣</span><span class="fishi">🐟</span></div>
+</div>
+
+<div id="deco">
+  <div class="dbar"><div class="dcats" id="dCats"></div><span id="dCharm"></span><button class="btn p" id="dDone">Done</button></div>
+  <div class="dmsg" id="dMsg"></div>
+  <div class="dtools" id="dTools"><button class="btn" id="dRot">↻ Turn</button><button class="btn" id="dStore">📦 Put away</button><button class="btn p" id="dOk">✓ Place</button></div>
+  <div class="dstrip" id="dStrip"></div>
+</div>
+
+<div id="dialog"><div class="who" id="dWho"></div><div class="txt" id="dTxt"></div><div class="btns" id="dBtns"></div></div>
+
+<div class="ov" id="panel"><div class="sheet">
+  <div class="phead"><h2 id="pTitle"></h2><button class="round x" id="pClose" aria-label="Close">✕</button></div>
+  <div class="ptabs" id="pTabs"></div>
+  <div class="pbody" id="pBody"></div>
+</div></div>
+
+<div class="ov" id="catch"><div class="ccard" id="cCard">
+  <div class="ribbon"><span id="cStars"></span><b id="cRar"></b></div>
+  <div class="badges" id="cBadges"></div>
+  <div class="cpic"><canvas id="cFish" width="300" height="180"></canvas></div>
+  <h2 id="cName"></h2>
+  <div class="csize" id="cSize"></div>
+  <div class="cstats" id="cStats"></div>
+  <p class="cfact" id="cFact"></p>
+  <div class="btns" id="cBtns"></div>
+</div></div>
+
+<div class="ov on" id="boot"><div class="bootc">
+  <h1>Nibble Nook</h1>
+  <p class="tag">A cozy island where every nibble could be something rare.</p>
+  <button class="big" id="bStart" disabled>Loading…</button>
+  <p class="small dim" id="bootHint">Move: WASD · Camera: drag or Q/R · Cast: tap Space, or hold it to aim · Talk / pick up: E · Tiptoe: Shift · Map: M</p>
+  <button class="link onl" id="bHub0">Back to hub</button>
+</div></div>
+
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612300906"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="../../api.js?v=202612300906"></script>
+<script src="online.js?v=202612300906"></script>
+<!-- The game -->
+<script src="lib/three.min.js?v=202612300906"></script>
+<script src="fishdata.js?v=202612300906"></script>
+<script src="fishart.js?v=202612300906"></script>
+<script src="finddata.js?v=202612300906"></script>
+<script src="findart.js?v=202612300906"></script>
+<script src="decordata.js?v=202612300906"></script>
+<script src="decorart.js?v=202612300906"></script>
+<script src="audio.js?v=202612300906"></script>
+<script src="world.js?v=202612300906"></script>
+<script src="actors.js?v=202612300906"></script>
+<script src="net.js?v=202612300906"></script>
+<script src="interiors.js?v=202612300906"></script>
+<script src="map.js?v=202612300906"></script>
+<script src="finds.js?v=202612300906"></script>
+<script src="nook.js?v=202612300906"></script>
+<script src="town.js?v=202612300906"></script>
+<script src="game.js?v=202612300906"></script>
+</body>
+</html>

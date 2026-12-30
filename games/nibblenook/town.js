@@ -1,0 +1,161 @@
+'use strict';
+/* ============ Nibble Nook · make it yours, and the island we share ============
+   NNStyle: your look (skin, hair, hats, outfits) and how your cabin is painted.
+   NNTown:  the family aquarium everyone fills together and the plaza upgrades it earns, family cabins along
+            the lanes, island events on the shared clock (meteor nights, festival days, the fishing derby, the
+            legend of the week, golden hour) and the notice board that explains them. */
+(function(){
+  const $ = id => document.getElementById(id);
+  let X, G, save, postT = null;
+  const later = () => { clearTimeout(postT); postT = setTimeout(() => X.postNook(), 4000); };
+
+  /* ================= NNStyle ================= */
+  const owns = (slot, it) => (!it.price && !it.src) || save.wear.includes(slot + ':' + it.id);
+  function meHTML() {
+    const W = X.A.WEAR, L = save.look, C = X.Wd.CABIN, cb = save.cabin;
+    const sw = (key, cols) => `<div class="sws">${cols.map(c => `<button class="sw ${L[key] === c ? 'on' : ''}" style="background:${c}" data-look="${key}:${c}" aria-label="${c}"></button>`).join('')}</div>`;
+    const chips = (key, list, cur) => `<div class="chips">${list.map((n, i) => `<button class="chip2 ${cur === i ? 'on' : ''}" data-look="${key}:${i}">${n}</button>`).join('')}</div>`;
+    const wear = (slot, key) => `<div class="chips">${W[slot].map(it => owns(slot, it) ? `<button class="chip2 ${L[key] === it.id ? 'on' : ''}" data-look="${key}:${it.id}">${it.name}</button>` : `<button class="chip2 lock" disabled>🔒 ${it.name}</button>`).join('')}</div>`;
+    const cab = (key, names, cols) => `<div class="sws">${names.map((n, i) => cols ? `<button class="sw ${cb[key] === i ? 'on' : ''}" style="background:${cols[i]}" data-cab="${key}:${i}" aria-label="${n}"></button>` : `<button class="chip2 ${cb[key] === i ? 'on' : ''}" data-cab="${key}:${i}">${n}</button>`).join('')}</div>`;
+    return `<div class="sec">Skin</div>${sw('skin', W.skin)}<div class="sec">Hair</div>${chips('hs', W.hs, L.hs | 0)}${sw('hair', W.hair)}
+      <div class="sec">Hat</div>${wear('hat', 'hatK')}${sw('hat', W.colors)}<div class="sec">Outfit</div>${wear('body', 'body')}<small class="dim">Top</small>${sw('shirt', W.colors)}<small class="dim">Bottom</small>${sw('overalls', W.colors)}
+      <div class="sec">Extra</div>${wear('acc', 'acc')}<p class="small dim">🔒 Barnaby sells more under Wardrobe; a few are prizes.</p>
+      <div class="sec">Your cabin (outside)</div><small class="dim">Walls</small>${cab('wall', C.wallN, C.wall)}<small class="dim">Roof</small>${cab('roof', C.roofN, C.roof)}<small class="dim">Door</small>${cab('door', C.doorN, C.door)}<small class="dim">Garden</small>${cab('garden', C.gardenN)}`;
+  }
+  function meClick(e, rerender) {
+    const b = e.target.closest('[data-look],[data-cab]'); if (!b) return; const top = $('pBody').scrollTop;
+    if (b.dataset.look) { const [k, v] = b.dataset.look.split(/:(.*)/); save.look[k] = k === 'hs' ? +v : v; X.rebuildMe(); }
+    else { const [k, v] = b.dataset.cab.split(':'); save.cabin[k] = +v; X.Wd.myCabin.setStyle(save.cabin); }
+    X.AU.sfx('pop'); X.writeSave(); later(); rerender(); $('pBody').scrollTop = top;
+  }
+  function wearHTML() {
+    const W = X.A.WEAR, row = (slot, key, it) => `<div class="row"><div class="grow"><b>${it.name}</b><small>${it.src ? it.src : slot === 'hat' ? 'Hat' : slot === 'body' ? 'Outfit' : 'Extra'}</small></div>${owns(slot, it) ? `<button class="btn" data-try="${key}:${it.id}">${save.look[key] === it.id ? 'Wearing' : 'Wear'}</button>` : it.src ? '<span class="tag2">Prize</span>' : `<button class="btn p" data-wbuy="${slot}:${it.id}" ${save.shells < it.price ? 'disabled' : ''}>🐚 ${it.price}</button>`}</div>`;
+    return '<p>New threads! Colours are always free: change them any time under Menu → Me.</p>' + [['hat', 'hatK', 'Hats'], ['body', 'body', 'Outfits'], ['acc', 'acc', 'Extras']].map(([s, k, n]) => `<div class="sec">${n}</div>` + W[s].filter(it => it.price || it.src).map(it => row(s, k, it)).join('')).join('');
+  }
+  function wearClick(e, rerender) {
+    const b = e.target.closest('[data-wbuy],[data-try]'); if (!b) return; const top = $('pBody').scrollTop;
+    if (b.dataset.wbuy) { const [slot, id] = b.dataset.wbuy.split(':'), it = X.A.WEAR[slot].find(x => x.id === id); if (!it || save.shells < it.price) return; save.shells -= it.price; save.wear.push(slot + ':' + id); save.look[slot === 'hat' ? 'hatK' : slot] = id; X.AU.sfx('coin'); X.toast(`${it.name}: looking good!`); }
+    else { const [k, id] = b.dataset.try.split(':'); save.look[k] = id; X.AU.sfx('pop'); }
+    X.rebuildMe(); X.writeSave(); later(); rerender(); $('pBody').scrollTop = top;
+  }
+  window.NNStyle = { init(x) { X = x; G = X.G; save = X.save; X.menuTabs.push({ k: 'me', n: 'Me', render: meHTML, click: meClick }); X.shopTabs.push({ k: 'wear', n: 'Wardrobe', render: wearHTML, click: wearClick }); X.hooks.update.push(() => { save = X.save; }); } };
+
+  /* ================= NNTown ================= */
+  const MILE = [5, 12, 25, 40, 60, 80], MNAME = ['Flower rings in the plaza', 'Lantern strings', 'A plaza fountain', 'The Great Catch statue', 'Festival bunting everywhere', 'Fireworks on clear nights'], MGIFT = [[300, null], [600, 'f_lantern'], [1000, 'f_fountain'], [1500, 'f_statue_fish'], [2500, 'w_bunting'], [5000, 'o_goldfish']];
+  let fam = [], famIds = new Set(), famBy = {}, level = 0, tankFish = [], cabins = [], lastFest = null;
+  const hash = n => X.hash32(n);
+  /* what's happening right now, from the shared clock (everyone sees the same) */
+  function events(c) {
+    const ev = { goldMul: 1 }, labels = []; if (!X) return ev;
+    if (c.dayOfSeason === 1) { ev.festival = true; labels.push(`🎉 ${X.INFO.seasons[c.season]} Festival`); }
+    if (c.dayOfSeason === 4) { ev.derby = c.day; labels.push('🏆 Fishing derby today'); }
+    if (c.part === 'night' && c.weather === 'sunny' && hash(c.day * 53 + 7) < .4) { ev.meteor = true; ev.goldMul *= 3; labels.push('🌠 Meteor night'); }
+    if (c.part === 'evening' && c.weather === 'sunny') { ev.goldMul *= 2; labels.push('✨ Golden hour'); }
+    const lg = legend(); if (lg && lg.seasons.includes(c.season) && (lg.parts === 'any' || lg.parts.includes(c.part)) && (!lg.weather || lg.weather.includes(c.weather))) { ev.legend = lg.id; labels.push(`👑 The ${lg.name} stirs…`); }
+    ev.label = labels.join('  ·  '); return ev;
+  }
+  function legend() { const l = X.FISH.filter(f => f.rarity === 5); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
+  function derbyPoints(f, cm) { return Math.round(((cm - f.size[0]) / (f.size[1] - f.size[0]) * 60 + 40) * (1 + (f.rarity - 1) * .2)); }
+
+  /* ---------- the family aquarium ---------- */
+  async function loadFamily() {
+    let rows = []; if (window.ONLINE && ONLINE.family) try { rows = await ONLINE.family(); } catch (e) {}
+    const mine = window.ONLINE ? ONLINE.myId() : 'me'; fam = rows.filter(r => r.user_id !== mine); fam.push({ user_id: mine, name: 'You', ids: save.famGiven }); tally();
+  }
+  function tally() {
+    famIds = new Set(); famBy = {}; for (const r of fam) for (const id of r.ids || []) if (X.BYID[id]) { famIds.add(id); (famBy[id] = famBy[id] || []).push(r.name); }
+    level = MILE.filter(m => famIds.size >= m).length; X.Wd.setTown(level, !!G.ev.festival); lastFest = !!G.ev.festival; stock();
+  }
+  function stock() {
+    const T = X.Wd.bigTank; for (const o of tankFish) T.g.remove(o.m); tankFish = []; if (!window.NNFishArt) return;
+    const ids = [...famIds].sort((a, b) => hash(a.length * 31 + a.charCodeAt(0) * 7 + a.charCodeAt(a.length - 1)) - hash(b.length * 31 + b.charCodeAt(0) * 7 + b.charCodeAt(b.length - 1))).slice(0, 26);
+    ids.forEach((id, i) => { const f = X.BYID[id]; let m; try { m = NNFishArt.model(f); } catch (e) { return; } m.scale.setScalar(Math.max(.3, Math.min(1.25, (f.size[0] + f.size[1]) / 2 / 60))); T.g.add(m);
+      tankFish.push({ m, r: .7 + (i % 4) * .42, y: 1.15 + (i * .37 % 1) * 2.2, ph: i * 2.4, sp: (.18 + (i % 5) * .05) * (i % 2 ? 1 : -1) }); });
+  }
+  function give(i, rerender) {
+    const it = save.bag[i]; if (!it || famIds.has(it.f)) return; save.bag.splice(i, 1); save.famGiven.push(it.f); const before = level; X.writeSave(); X.AU.sfx('donate');
+    if (window.ONLINE) ONLINE.event('fam', { ids: save.famGiven }); tally();
+    if (level > before) { X.AU.sfx('rare'); X.toast(`🎉 The family reached ${MILE[level - 1]} species! New on the island: ${MNAME[level - 1]}.`, 5000); if (window.ONLINE) ONLINE.event('famLevel', { n: MILE[level - 1], what: MNAME[level - 1] }); }
+    else X.toast(`The ${X.BYID[it.f].name} joins the family aquarium!`); rerender();
+  }
+  function famHTML() {
+    const n = famIds.size, next = MILE[level], can = save.bag.map((it, i) => [it, i]).filter(([it]) => !famIds.has(it.f)), seen = new Set(), claim = save.famClaim < level;
+    return `<p>One great tank the whole family fills together. Each species only needs to be given once, by anyone.</p>
+      <div class="prog"><i style="width:${Math.min(100, n / (next || n) * 100)}%"></i><b>${n} species${next ? ` · ${next - n} more for: ${MNAME[level]}` : ' · every upgrade unlocked!'}</b></div>
+      ${claim ? `<div class="row"><div class="grow"><b>🎁 A thank-you is waiting</b><small>For reaching ${MILE[save.famClaim]} species together.</small></div><button class="btn p" data-claim>Open</button></div>` : ''}
+      <div class="sec">Give from your bag</div>${can.length ? can.filter(([it]) => !seen.has(it.f) && seen.add(it.f)).map(([it, i]) => `<div class="row">${X.portraitTag(it.f, 72)}<div class="grow"><b>${X.BYID[it.f].name}</b><small>${it.cm} cm · not in the aquarium yet</small></div><button class="btn p" data-give="${i}">Give</button></div>`).join('') : '<p class="dim">Nothing new in your bag. Any species the aquarium doesn\u2019t have yet can go in.</p>'}
+      <div class="sec">Who has helped</div>${fam.filter(r => (r.ids || []).length).map(r => `<div class="row"><div class="grow"><b>${X.esc(r.name)}</b></div><b>${r.ids.length} species</b></div>`).join('') || '<p class="dim">No one yet. Be the first!</p>'}
+      <div class="sec">Upgrades you unlock together</div>${MILE.map((m, i) => `<div class="row"><div class="grow"><b>${i < level ? '✅' : '⬜'} ${MNAME[i]}</b></div><small>${m} species</small></div>`).join('')}
+      <div class="sec">In the tank</div><div class="grid">${[...famIds].map(id => `<div class="cell rar${X.BYID[id].rarity}">${X.portraitTag(id, 80)}${X.BYID[id].name}<small>${X.esc(famBy[id][0])}</small></div>`).join('') || '<p class="dim">Empty so far.</p>'}</div>`;
+  }
+  function famClick(e, rerender) {
+    const b = e.target.closest('[data-give],[data-claim]'); if (!b) return;
+    if (b.dataset.give !== undefined) give(+b.dataset.give, rerender);
+    else if (save.famClaim < level) { const [sh, dec] = MGIFT[save.famClaim]; save.famClaim++; save.shells += sh; X.writeSave(); X.AU.sfx('coin'); X.toast(`🐚 ${sh} from a grateful island!`); if (dec) setTimeout(() => X.giveDecor(dec), 1500); rerender(); }
+  }
+  function openTank() { X.openPanel('Family Aquarium', null, null, famHTML, famClick); loadFamily().then(() => { if (X.cur.title === 'Family Aquarium' && $('panel').classList.contains('on')) X.rerender(); }); }
+
+  /* ---------- notice board ---------- */
+  function todayHTML() {
+    const c = G.clock, pi = X.PARTS.indexOf(c.part), lg = legend(), rows = [];
+    for (let k = 1; k <= 4; k++) { const ms = c.ms + k * X.DAY_MS / 4, day = Math.floor(ms / X.DAY_MS), hr = (ms % X.DAY_MS) / X.DAY_MS * 24, part = X.partOf(hr), q = X.PARTS.indexOf(part), season = Math.floor(day / 7) % 4;
+      const base = X.pick(X.WX_TABLE[season], hash(day * 7 + 3)), wx = hash(day * 13 + q * 101) < .35 ? X.pick(X.WX_TABLE[season], hash(day * 31 + q)) : base; rows.push(`<span class="tag2">${X.PART_NAME[part]} ${X.WX_ICON[wx]}</span>`); }
+    const toDerby = ((4 - c.dayOfSeason) + 7) % 7, toFest = (8 - c.dayOfSeason) % 7;
+    return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>
+      <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p>
+      <div class="sec">Island calendar</div>
+      <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small>${G.ev.derby ? 'today!' : 'in ' + toDerby + ' day' + (toDerby > 1 ? 's' : '')}</small></div>
+      <div class="row"><div class="grow"><b>🎉 Season festival</b><small>Day 1 of each season: bunting, 20% off Barnaby\u2019s decor, and a gift from Marigold.</small></div><small>${G.ev.festival ? 'today!' : 'in ' + toFest + ' day' + (toFest > 1 ? 's' : '')}</small></div>
+      <div class="row"><div class="grow"><b>🌠 Meteor nights</b><small>Some clear nights. Golden fish are three times as likely, and fallen stars land on the grass.</small></div><small>${G.ev.meteor ? 'tonight!' : 'watch the sky'}</small></div>
+      <div class="row"><div class="grow"><b>✨ Golden hour</b><small>Sunny evenings: golden fish twice as likely. A golden shadow glitters.</small></div></div>
+      <div class="sec">Legend of the week</div><div class="detail ${save.journal[lg.id] ? '' : 'sil'}">${X.portraitTag(lg.id, 150)}<div class="info"><b style="font-size:18px">${save.journal[lg.id] ? lg.name : 'A legend'}</b><br>Whispers say something enormous has been seen ${X.whenHint(lg)}${lg.weather ? ', in ' + lg.weather.join(' or ') : ''}, in ${lg.seasons.map(s => X.INFO.seasons[s]).join(' or ')}. It needs the ${X.RODS[lg.rod].name}. This week it is far easier to meet.</div></div>`;
+  }
+  function derbyHTML() {
+    const d = G.ev.derby, mine = save.derby.day === d ? save.derby.best : 0, last = save.derby.day && save.derby.day !== d ? save.derby : null;
+    return (d ? `<p><b>The derby is on!</b> Every fish scores points for how big it is for its kind (rarer fish score a little more). Your best catch counts.</p><p>Your best today: <b>${mine ? mine + ' points' : 'nothing yet'}</b></p>` : `<p>The next derby is on Day 4. Every fish scores by how big it is for its kind, so everyone has a chance.</p>${last ? `<p>Your last derby: <b>${last.best} points</b>.</p>` : ''}`) +
+      `<div class="sec">${d ? 'Standings' : 'Last standings'}</div><div id="tBoard">${window.ONLINE ? 'Loading…' : '<p class="dim">Play from Hearthside to compete with family.</p>'}</div>`;
+  }
+  function openBoard(tab) {
+    X.openPanel('Notice Board', [['today', 'Today'], ['tourney', 'Tourney'], ['derby', 'Derby']], tab || (G.ev.derby ? 'derby' : 'today'), t => {
+      if (t === 'tourney') { setTimeout(() => X.tourneyLoad('tw-' + X.weekIdx(), 'cm'), 0); return X.openTourneyHTML(); }
+      if (t === 'derby') { const day = G.ev.derby || (save.derby.day || 0); if (day) setTimeout(() => X.tourneyLoad('derby-' + day, 'pts'), 0); else setTimeout(() => { const el = $('tBoard'); if (el && window.ONLINE) el.innerHTML = '<p class="dim">No derby yet.</p>'; }, 0); return derbyHTML(); }
+      return todayHTML(); }, () => {});
+  }
+  /* prize for the last derby you entered, once it's over */
+  async function derbyPrize() {
+    const d = save.derby; if (!d.day || d.claimed || G.ev.derby === d.day) return; d.claimed = true; let rank = 9;
+    if (window.ONLINE) try { const rows = await ONLINE.board('derby-' + d.day, 10); const i = rows.findIndex(r => r.user_id === ONLINE.myId()); if (i >= 0) rank = i; } catch (e) { d.claimed = false; return; } else rank = 0;
+    const prize = rank === 0 ? 'f_trophy_gold' : rank === 1 ? 'f_trophy_silver' : 'f_trophy_bronze'; X.giveDecor(prize, 1, true); if (!save.wear.includes('hat:derby')) save.wear.push('hat:derby'); X.writeSave();
+    setTimeout(() => X.say('Pip', `The derby results are in! You came ${['first', 'second', 'third'][rank] || 'along and had a splash'} with ${d.best} points. Here\u2019s your ${NN_DECORINFO.byId[prize].name} for your nook${rank === 0 ? ', champion' : ''}!`, [{ t: 'Hooray!', p: true }]), 1500);
+    if (rank === 0 && window.ONLINE) ONLINE.event('derbyWin', { pts: d.best });
+  }
+
+  /* ---------- family cabins ---------- */
+  async function loadCabins() {
+    if (!window.ONLINE) return; let rows = []; try { rows = await ONLINE.nooks(); } catch (e) { return; }
+    rows.filter(r => r.user_id !== ONLINE.myId()).slice(0, X.Wd.SPOTS.lane.length).forEach((r, i) => { const s = X.Wd.SPOTS.lane[i]; cabins.push({ r, s, c: X.Wd.cabin(s.x, s.z, r.cabin, { scale: .86, name: `${r.name}'s Nook` }) }); });
+  }
+
+  window.NNTown = {
+    events, openBoard, legend,
+    init(x) {
+      X = x; G = X.G; save = X.save; tally(); loadFamily(); loadCabins();
+      X.on('derby', (f, cm) => { const pts = derbyPoints(f, cm), d = save.derby; if (d.day !== G.ev.derby) { save.derby = { day: G.ev.derby, best: 0 }; } if (pts > save.derby.best) { save.derby.best = pts; X.writeSave(); setTimeout(() => X.toast(`🏆 Derby: ${pts} points!`, 2800), 2200); if (window.ONLINE) ONLINE.event('derby', { board: 'derby-' + G.ev.derby, pts, fish: f }); } });
+      X.on('ready', derbyPrize);
+      X.hooks.interact.push(() => {
+        if (G.area !== 'island') return null; const T = X.Wd.SPOTS.tank;
+        if (Math.hypot(G.px - T.x, G.pz - T.z) < 5.7) return { label: "Aquarium", go: openTank };
+        for (const c of cabins) if (Math.hypot(G.px - c.s.door.x, G.pz - c.s.door.z) < 1.9) return { label: 'Visit', go: () => { G.visitDoor = { x: c.s.door.x, z: c.s.door.z - .6 }; X.enter('nook', { visit: { id: c.r.user_id, name: c.r.name, nook: c.r.nook } }); } };
+        const mg = X.npcs.find(n => n.name === 'Marigold'); if (mg && G.ev.festival && save.gifts.fest !== G.clock.day && Math.hypot(G.px - mg.g.position.x, G.pz - mg.g.position.z) < 2.4) return { label: 'Gift!', go: () => festGift(mg) };
+        return null;
+      });
+      X.hooks.update.push((dt, c) => { save = X.save; if (lastFest !== !!G.ev.festival) { lastFest = !!G.ev.festival; X.Wd.setTown(level, lastFest); }
+        const t = G.t; for (const o of tankFish) { const a = o.ph + t * o.sp; o.m.position.set(Math.cos(a) * o.r, o.y + Math.sin(a * 1.7) * .15, Math.sin(a) * o.r); o.m.rotation.y = Math.atan2(-Math.cos(a) * Math.sign(o.sp), -Math.sin(a) * Math.sign(o.sp)); NNFishArt.swim(o.m, t + o.ph, 1); } });
+      X.hooks.marks.push((m, big) => { const T = X.Wd.SPOTS.tank; m.push({ x: T.x, z: T.z, i: '🐠', n: 'Family aquarium' }); for (const c of cabins) m.push({ x: c.s.x, z: c.s.z, i: '🏡', n: c.r.name, s: .85 }); });
+    }
+  };
+  function festGift(mg) {
+    save.gifts.fest = G.clock.day; const pool = ['f_lantern', 'w_bunting', 'f_plant_fern', 'f_rug_round', 'w_lights', 'o_coral_pink', 'f_stool'], id = pool[Math.floor(Math.random() * pool.length)]; save.bait += 5; X.writeSave();
+    X.say('Marigold', `Happy ${X.INFO.seasons[G.clock.season]} Festival, dear! I\u2019ve a little something for your nook, and some bait for luck.`, [{ t: 'Thank you!', p: true, go: () => X.giveDecor(id) }], mg);
+  }
+})();
