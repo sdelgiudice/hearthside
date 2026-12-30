@@ -10,7 +10,9 @@ const WANT=!FORCE_TEST&&!!(CFG.supabaseUrl&&CFG.supabaseKey),LIVE=WANT&&!!window
 const EMAIL=u=>`${u.toLowerCase()}@players.example.com`;
 const ONLINE_MS=150000;
 // Notes on the chalkboard are stored in the activity table with these kinds. Games never hear about them (they arrive as 'social', not 'activity').
-const SOCIAL=['note','reply','heart','unnote'];const evt=r=>r&&SOCIAL.includes(r.kind)?'social':'activity';
+const SOCIAL=['note','reply','heart','unnote'];const QUIET=[...SOCIAL,'call'];const evt=r=>r&&QUIET.includes(r.kind)?'social':'activity';
+// Only a real FaceTime invitation is ever stored or opened.
+const callUrl=u=>{try{u=new URL(String(u||'').trim());return u.protocol==='https:'&&u.hostname==='facetime.apple.com'&&/^\/join/.test(u.pathname)&&!u.username&&!u.port&&u.href.length<600?u.href:''}catch(e){return''}};
 const err=m=>{const e=new Error(m);e.user=true;throw e};
 const cleanUser=u=>{u=String(u||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,16}$/.test(u))err('Usernames are 3–16 letters, numbers or underscores.');return u};
 
@@ -46,7 +48,7 @@ function live(){
     async postScore(s){await q(sb.rpc('post_score',{p_game:s.game,p_board:s.board,p_hero_id:String(s.heroId),p_hero:s.hero,p_cls:s.cls||'',p_diff:s.diff||0,p_hc:!!s.hc,p_value:s.value,p_lower_better:!!s.lowerBetter,p_meta:s.meta||{}}))},
     async postActivity(a){await q(sb.from('activity').insert({user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{}}))},
     async board(game,board,lowerBetter,limit=50){return q(sb.from('scores').select('*,profiles(display,username,avatar)').eq('game',game).eq('board',board).order('value',{ascending:!!lowerBetter}).limit(limit))},
-    async feed(limit=60){return q(sb.from('activity').select('*,profiles(display,username,avatar)').not('kind','in','('+SOCIAL.join(',')+')').order('created_at',{ascending:false}).limit(limit))},
+    async feed(limit=60){return q(sb.from('activity').select('*,profiles(display,username,avatar)').not('kind','in','('+QUIET.join(',')+')').order('created_at',{ascending:false}).limit(limit))},
     async wall(limit=300){return q(sb.from('activity').select('*').in('kind',SOCIAL).order('created_at',{ascending:false}).limit(limit))},
     /* Photos live in their own table (schema.sql, "photos"). hasPhotos() is false until the owner has run that part. */
     async hasPhotos(){const{error}=await sb.from('photos').select('id').limit(1);return!error},
@@ -55,6 +57,10 @@ function live(){
     async removePhoto(id){await q(sb.from('photos').delete().eq('id',id).eq('user_id',me.id))},
     async removeActivity(id){await q(sb.from('activity').delete().eq('id',id).eq('user_id',me.id))},
     /* Calendar, posters and "Design a poster" (schema.sql, last section). These throw until the owner has run that part. */
+    /* The family's voice call: a FaceTime link kept as an activity row of kind 'call' (newest wins), so members only and no extra table. */
+    async callLink(){const d=await q(sb.from('activity').select('meta').eq('kind','call').order('created_at',{ascending:false}).limit(1).maybeSingle());return callUrl(d&&d.meta&&d.meta.url)},
+    async setCallLink(u){const url=u?callUrl(u):'';if(u&&!url)err("That isn't a FaceTime link. It should start with https://facetime.apple.com/join");await q(sb.from('activity').insert({user_id:me.id,game:'hub',kind:'call',text:url?'set up the family call.':'turned off the family call.',meta:{url}}));
+      const old=await q(sb.from('activity').select('id').eq('kind','call').eq('user_id',me.id).order('created_at',{ascending:false}));if(old.length>1)await q(sb.from('activity').delete().in('id',old.slice(1).map(r=>r.id)).eq('user_id',me.id))},
     async events(){return q(sb.from('events').select('*'))},
     async addEvent(e){await q(sb.from('events').insert(Object.assign({user_id:me.id},e)))},
     async updateEvent(id,e){await q(sb.from('events').update(e).eq('id',id))},
@@ -146,7 +152,7 @@ function mock(){
       if(better)Object.assign(r,{hero:s.hero,cls:s.cls||'',diff:s.diff||0,hc:!!s.hc,value:s.value,meta:s.meta||{},updated_at:new Date().toISOString()});put(d)},
     async postActivity(a){const d=db(),r={id:d.seq++,user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{},created_at:new Date().toISOString()};d.activity.push(r);put(d);emit(evt(r),r)},
     async board(game,board,lowerBetter,limit=50){const d=db();return delay(d.scores.filter(s=>s.game===game&&s.board===board&&s.value!=null).sort((a,b)=>lowerBetter?a.value-b.value:b.value-a.value).slice(0,limit).map(s=>Object.assign({},s,{profiles:prof(d,s.user_id)})))},
-    async feed(limit=60){const d=db();return delay(d.activity.filter(a=>!SOCIAL.includes(a.kind)).reverse().slice(0,limit).map(a=>Object.assign({},a,{profiles:prof(d,a.user_id)})))},
+    async feed(limit=60){const d=db();return delay(d.activity.filter(a=>!QUIET.includes(a.kind)).reverse().slice(0,limit).map(a=>Object.assign({},a,{profiles:prof(d,a.user_id)})))},
     async wall(limit=300){return delay(db().activity.filter(a=>SOCIAL.includes(a.kind)).reverse().slice(0,limit))},
     async hasPhotos(){return true},
     async addPhoto(p){const L=JSON.parse(localStorage.getItem('hub-test-photos')||'{}'),id=Date.now();L[id]={u:me.id,thumb:p.thumb,img:p.img};try{localStorage.setItem('hub-test-photos',JSON.stringify(L))}catch(e){err('Test mode is out of room for photos.')}return id},
@@ -160,6 +166,8 @@ function mock(){
     async posters(){return delay(db().posters||[])},
     async hangPoster(p){const d=db();d.posters=(d.posters||[]).filter(x=>x.user_id!==me.id);d.posters.push({user_id:me.id,art:p.art||'',tint:p.tint||0,design:p.design||null});put(d)},
     async takePoster(){const d=db();d.posters=(d.posters||[]).filter(x=>x.user_id!==me.id);put(d)},
+    async callLink(){const r=db().activity.filter(a=>a.kind==='call').pop();return delay(callUrl(r&&r.meta&&r.meta.url))},
+    async setCallLink(u){const url=u?callUrl(u):'';if(u&&!url)err("That isn't a FaceTime link. It should start with https://facetime.apple.com/join");const d=db();d.activity=d.activity.filter(a=>a.kind!=='call');d.activity.push({id:d.seq++,user_id:me.id,game:'hub',kind:'call',text:url?'set up the family call.':'turned off the family call.',meta:{url},created_at:new Date().toISOString()});put(d)},
     async posterQuota(){const d=db(),D=d.designs||[],own=(d.profiles[0]||{}).id===me.id;return delay({owner:own,everyone:!!d.postersOpen,on:own||!!d.postersOpen,per_week:5,left:Math.max(0,5-D.filter(x=>x.user_id===me.id&&x.status==='done').length),pot_empty:false,spent:own?D.length*.14:null,average:own&&D.length?.14:null,month_cap:10})},
     async openPosters(on){const d=db();d.postersOpen=on;put(d)},
     async designs(){return delay((db().designs||[]).filter(x=>x.user_id===me.id).reverse())},
@@ -237,6 +245,57 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
     try{await B.sendFeedback({game,kind:k.value,text:t.value});f.innerHTML='<h2>Sent. Thank you!</h2>';setTimeout(()=>close(true),1100)}catch(x){e.textContent=x&&x.user?x.message:"That didn't send. Check your connection and try again.";b.disabled=false}};
   document.body.appendChild(host);(r.querySelector('input')||r.querySelector('button')).focus()})})());
 
+/* ---------------- Text chat in live games ----------------
+   Every room from Hub.room / openMatch / joinMatch gets this by itself: a small button on the right edge (drag it anywhere up or
+   down either side) that only shows while someone else is there. Lines are kept in memory only and are gone when you leave.
+   Drawn in its own shadow box like the feedback form, so no game's styles or keys touch it. The game keeps running behind it. */
+function chatBox(R){
+  const LOG=[],flood=new Map(),host=document.createElement('div');let isOpen=false,unread=0,dead=false,hideT=0,drag=null,link='';
+  const clean=t=>typeof t==='string'?t.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2060-\u2069]+/g,' ').trim().slice(0,200):'';
+  host.style.cssText='position:fixed;inset:0;z-index:2147482000;pointer-events:none;display:none';
+  const r=host.attachShadow({mode:'open'});r.innerHTML=`<style>
+   *{box-sizing:border-box}:host{font:16px/1.35 Fredoka,system-ui,sans-serif;color:#2a1a10}[hidden]{display:none!important}
+   button,a{font:600 16px/1.2 Fredoka,system-ui,sans-serif;color:inherit;min-height:44px;border:0;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #2b5fa8;outline-offset:2px}
+   .tab{position:absolute;pointer-events:auto;width:46px;height:46px;padding:0;display:grid;place-items:center;border-radius:14px;background:rgba(251,243,223,.92);box-shadow:0 2px 8px rgba(0,0,0,.4);touch-action:none;user-select:none;-webkit-user-select:none}
+   .tab svg{width:26px;height:26px;pointer-events:none}.n{position:absolute;top:-7px;left:-7px;min-width:23px;height:23px;padding:0 5px;border-radius:12px;background:#c92f2a;color:#fff;font:600 14px/23px Fredoka,system-ui,sans-serif}
+   .pop{position:absolute;display:grid;gap:6px;width:min(270px,66vw)}.pop.r{justify-items:end}.pop div{max-width:100%;padding:7px 12px;border-radius:12px;background:rgba(251,243,223,.95);box-shadow:0 2px 8px rgba(0,0,0,.35);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+   .p{position:absolute;pointer-events:auto;display:flex;flex-direction:column;background:#fbf3df;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.5);overflow:hidden}
+   header{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-bottom:2px solid #ead9b6}header b{flex:1;font:400 21px/1 Shrikhand,Georgia,serif;color:#b5312a}header a{display:flex;align-items:center;padding:0 14px;border-radius:10px;box-shadow:inset 0 0 0 2px #dcc7a0}.x{width:44px;padding:0;background:none;font-size:20px}
+   ol{list-style:none;margin:0;padding:8px 14px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text}li{padding:3px 0;overflow-wrap:anywhere}li b{color:#2b5fa8}li.me b{color:#a3501a}li.s{color:#6d5442}
+   .e{padding:0 14px;color:#b5312a;font-size:15px}.e:empty{display:none}form{display:flex;gap:8px;padding:8px}input{flex:1;min-width:0;height:46px;font:16px/1.3 Fredoka,system-ui,sans-serif;color:inherit;background:#fffdf6;border:2px solid #dcc7a0;border-radius:10px;padding:0 12px}form button{padding:0 18px;border-radius:10px;background:linear-gradient(#ffd766,#f29a3a);box-shadow:0 3px 0 #9c4b14}</style>
+   <div class="pop" aria-live="polite"></div><button class="tab" aria-label="Chat"><svg viewBox="0 0 26 26" aria-hidden="true"><path d="M4 3h18a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H12l-6 6v-6H4a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z" fill="#b5312a"/><path d="M6 8.5h14M6 12.5h9" stroke="#fbf3df" stroke-width="2.2" stroke-linecap="round"/></svg><i class="n" hidden></i></button>
+   <section class="p" role="dialog" aria-label="Chat" hidden><header><b>Chat</b><a target="_blank" rel="noopener noreferrer" hidden>Voice call</a><button class="x" aria-label="Close chat">✕</button></header><ol aria-live="polite"></ol><div class="e" role="alert"></div><form><input maxlength="200" enterkeyhint="send" autocomplete="off" aria-label="Message" placeholder="Say something"><button>Send</button></form></section>`;
+  const q=s=>r.querySelector(s),tab=q('.tab'),pop=q('.pop'),pan=q('.p'),ol=q('ol'),inp=q('input'),e=q('.e'),n=q('.n'),call=q('header a');
+  /* where the button sits: which side, and how far down (0 to 1). Remembered on this device. */
+  let at={s:'r',y:.42};try{const v=JSON.parse(localStorage.getItem('hub-chat-at'));if(v&&(v.s==='l'||v.s==='r')&&v.y>=0&&v.y<=1)at=v}catch(x){}
+  const edge='max(6px,env(safe-area-inset-SIDE))';
+  function place(){const v=window.visualViewport,vh=v?v.height:innerHeight,vt=v?v.offsetTop:0,H=innerHeight,W=innerWidth,L=at.s==='l',side=edge.replace('SIDE',L?'left':'right'),y=Math.round(54+at.y*Math.max(0,H-54-46-60));
+    tab.style.cssText=`top:${y}px;${L?'left':'right'}:${side}`;pop.className='pop '+at.s;pop.style.cssText=`top:${y}px;${L?'left':'right'}:calc(${side} + 54px)`;
+    const wide=W>=700,h=Math.min(wide?380:300,vh-16),bottom=Math.max(0,H-vh-vt);
+    pan.style.cssText=wide?`width:330px;height:${h}px;${L?'left':'right'}:${side};bottom:${bottom+8}px`:`left:8px;right:8px;height:${h}px;bottom:calc(${bottom+8}px + ${bottom>60?'0px':'env(safe-area-inset-bottom)'})`}
+  const line=(m,tag)=>{const d=document.createElement(tag),b=document.createElement('b');if(m.sys){d.className='s';d.textContent=m.name+' '+m.text}else{b.textContent=m.me?'You':m.name;d.append(b,' '+m.text);if(m.me)d.className='me'}return d};
+  function add(m){LOG.push(m);const low=ol.scrollHeight-ol.scrollTop-ol.clientHeight<40;ol.append(line(m,'li'));while(LOG.length>100){LOG.shift();ol.firstChild.remove()}if(isOpen&&(low||m.me))ol.scrollTop=1e9;
+    if(!isOpen&&!m.me){unread++;pop.append(line(m,'div'));while(pop.children.length>2)pop.firstChild.remove();clearTimeout(hideT);hideT=setTimeout(()=>pop.replaceChildren(),7000)}show()}
+  function show(){if(dead)return;const s=R.status,on=isOpen||(s==='open'||s==='down')&&(R.others().length>0||LOG.length>0);if(on&&!host.isConnected)document.body.append(host);host.style.display=on?'':'none';tab.hidden=isOpen;n.hidden=!unread;n.textContent=unread>9?'9+':unread;tab.setAttribute('aria-label',unread?`Chat, ${unread} new`:'Chat')}
+  function open(){if(dead||isOpen)return;isOpen=true;unread=0;pop.replaceChildren();pan.hidden=false;show();place();ol.scrollTop=1e9;if(matchMedia('(hover:hover)').matches)inp.focus();else q('.x').focus({preventScroll:true});
+    if(B.callLink)B.callLink().then(u=>{link=u||'';call.hidden=!link;if(link)call.href=link}).catch(()=>{})}
+  function close(){if(!isOpen)return;isOpen=false;pan.hidden=true;e.textContent='';inp.blur();show();place();setTimeout(()=>{if(scrollY)scrollTo(0,0)},80)}
+  function say(t){t=clean(t);if(!t)return false;if(!R._chat({t}))return false;add({me:true,name:'You',text:t});return true}
+  function got(p,d){if(dead||!d||typeof d!=='object')return;const now=Date.now(),f=(flood.get(p.id)||[]).filter(x=>now-x<5000);if(f.length>=6)return;f.push(now);flood.set(p.id,f);
+    if(d.c===1)return add({id:p.id,name:p.name,text:'opened the voice call.',sys:true});const t=clean(d.t);if(t)add({id:p.id,name:p.name,text:t})}
+  function end(){if(dead)return;dead=true;isOpen=false;clearTimeout(hideT);host.remove();removeEventListener('resize',place);if(window.visualViewport)for(const k of['resize','scroll'])visualViewport.removeEventListener(k,place)}
+  q('.x').onclick=close;call.onclick=()=>{R._chat({c:1})};
+  q('form').onsubmit=v=>{v.preventDefault();if(!clean(inp.value))return;if(say(inp.value)){inp.value='';e.textContent=''}else e.textContent="That didn't send. Nobody else is connected right now."};
+  tab.onpointerdown=v=>{drag={x:v.clientX,y:v.clientY,go:false};try{tab.setPointerCapture(v.pointerId)}catch(x){}};
+  tab.onpointermove=v=>{if(!drag)return;if(!drag.go&&Math.hypot(v.clientX-drag.x,v.clientY-drag.y)<10)return;drag.go=true;at={s:v.clientX<innerWidth/2?'l':'r',y:Math.max(0,Math.min(1,(v.clientY-23-54)/Math.max(1,innerHeight-160)))};place()};
+  tab.onpointerup=()=>{if(drag&&drag.go){try{localStorage.setItem('hub-chat-at',JSON.stringify(at))}catch(x){}setTimeout(()=>{drag=null},0)}else drag=null};tab.onpointercancel=()=>{drag=null};
+  tab.onclick=()=>{if(!(drag&&drag.go))open()};
+  /* keep typing and tapping away from the game. Letting go of a key still reaches it, so nobody is left walking. */
+  for(const k of['keydown','keypress','pointerdown','pointermove','mousedown','mousemove','click','dblclick','wheel','touchstart','touchmove','contextmenu','paste'])host.addEventListener(k,v=>{if(k==='keydown'&&v.key==='Escape')close();v.stopPropagation()},{passive:true});
+  addEventListener('resize',place);if(window.visualViewport)for(const k of['resize','scroll'])visualViewport.addEventListener(k,place);
+  R.on('players',show);R.on('status',s=>{if(['closed','full','started','gone'].includes(s))end();else{if(s==='elsewhere'||s==='off')close();show()}});place();
+  return{got,say,open,close}}
+
 /* ---------------- Live play: Hub.room, matches and who's-here ----------------
    One system for every game (docs/ADDING_A_GAME.md, "Live play"). Each backend supplies _wire(topic, key, on): a pipe with
    a who's-connected list. Everything else lives here: arrivals, dropped connections, seats, hosts, sending as little as possible.
@@ -264,7 +323,7 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
     const my={t:t0,r:t0,j:0,name:String(B.me().display||'').slice(0,24),info:obj(o.info)||{}};
     let wire=null,status='connecting',opened=false,synced=false,batch=false,crew=null,closed=false,hid=document.hidden,hidAt=0,shared=o.shared===undefined?null:o.shared,ver=o.shared?1:0,share=false,hostId=null,timer=0,
       hi=false,ask=false,bye=false,want,sentS='',lastS=-1e9,lastSend=-1e9,q=[],tok=12,tokAt=pnow(),aloneT=0,trackT=0,tracks=[],away=null;
-    const hold=o.hold||15000,maxRate=Math.min(15,o.rate||6);
+    const hold=o.hold||15000,talk=o.chat!==false,maxRate=Math.min(15,o.rate||6);
     const emit=(k,...a)=>(H[k]||[]).slice().forEach(f=>{try{f(...a)}catch(e){console.error(e)}});
     const set=(s,why)=>{if(status!==s){status=s;emit('status',s,why)}};
     const audience=()=>{let n=0;for(const p of peers.values())if(!p.away)n++;return n};
@@ -311,7 +370,7 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
       seatCheck();if(closed)return;
       if(m.v!==undefined&&num(m.v,0)>=ver&&(m.v>ver||m.f===hostId||shared==null)){ver=m.v;shared=m.g;emit('shared',shared)}
       if(obj(m.s))got(p,m.s);
-      if(Array.isArray(m.e))for(const e of m.e)if(Array.isArray(e)&&typeof e[0]==='string')emit('msg',e[0],e[1],view(p))}
+      if(Array.isArray(m.e))for(const e of m.e)if(Array.isArray(e)&&typeof e[0]==='string')e[0]==='~chat'?box&&box.got(view(p),e[1]):emit('msg',e[0],e[1],view(p))}
     function got(p,s){const n=pnow(),gap=1000/rate(),L=p.trail,last=L[L.length-1];
       if(last&&n-last.at>gap*1.6)L.push({at:n-gap,s:last.s});L.push({at:n,s});while(L.length>5)L.shift();p.state=s;emit('state',view(p))}
     function seatCheck(){if(!o.seats||o.seated||!opened)return;const L=order();if(L.length>o.seats&&L.findIndex(x=>x.id===id)>=o.seats)R.leave(false,'full')}
@@ -342,6 +401,7 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
     function onGone(){R.leave(true)}
     document.addEventListener('visibilitychange',onHide);addEventListener('online',onNet);addEventListener('pagehide',onGone);
     const back=e=>{if(e.persisted&&closed==='page'){closed=false;byes.clear();connect()}};addEventListener('pageshow',back);
+    let box=null;
     const R={topic,code:o.code||null,locked:false,get seats(){return o.seats||0},get title(){return o.title||''},
       get id(){return id},get status(){return status},get host(){return hostId},get isHost(){return hostId===id},get shared(){return shared},get rate(){return rate()},
       on(k,f){(H[k]=H[k]||[]).push(f);if(k==='status')setTimeout(()=>f(status),0);return()=>{H[k]=H[k].filter(x=>x!==f)}},
@@ -361,6 +421,8 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
       share(g){if(closed||status!=='open'||!R.isHost)return false;shared=g;ver++;share=true;kick();save();return true},
       lock(on=true){R.locked=!!on;crew=on?order().map(x=>x.id):null;lobbySync();if(R.isHost){share=true;kick()}},
       takeOver(){if(status==='elsewhere')connect()},
+      /* the shared text chat */
+      say(t){return!!box&&box.say(t)},openChat(){if(box)box.open()},_chat(d){return R.send('~chat',d)},
       leave(page,why){if(closed&&closed!=='page')return;const was=closed;if(!was&&status==='open'&&peers.size&&wire)wire.cast({f:id,c,b:1}),B._used(1);if(page){save()}else if(o.code)SS.set('hub-match',null);
         closed=page===true?'page':true;clearTimers();if(wire)wire.close();wire=null;peers.clear();opened=synced=false;hostId=null;lobbySync();
         if(closed===true){rooms.delete(R);document.removeEventListener('visibilitychange',onHide);removeEventListener('online',onNet);removeEventListener('pagehide',onGone);removeEventListener('pageshow',back);set(why||'closed')}},
@@ -371,6 +433,7 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
     let lob=null;function lobbySync(){if(!o.code)return;const show=!closed&&status==='open'&&R.isHost&&!R.locked;
       if(show){const e={k:'m',g:o.game,c:o.code,n:peers.size+1,s:o.seats,h:my.name,u:uid,w:String(o.title||'').slice(0,40)};lob=lob||lobby();lob.say(e)}else if(lob){lob.stop();lob=null}}
     R.on('host',lobbySync);R.on('players',lobbySync);
+    if(talk&&document.body)try{box=chatBox(R)}catch(e){console.error(e)}
     rooms.add(R);connect();return R}
 
   /* ---- the lobby: which matches are open right now, and who has the hub open ---- */

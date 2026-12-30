@@ -142,13 +142,13 @@ function showHighlights() {
 }
 function trickEnd() {                                          // a trick shot: one putt, in the cup, doing what was asked. Otherwise back to the tee.
   const h = S.hole, r = S.sim.result, ok = r === 'holed' && needMet(h.need, S.cnt || {}); S.clock = S.sim.clock;
-  if (ok) { S.mode = 'done'; const t = S.trick.tries; if (!(save.tr[h.id] <= t)) save.tr[h.id] = t; writeSave(); View.dropBall(); say('trickyes'); Snd.good(2); Snd.clap(10); cheer(); setTimeout(showTrickDone, 1300); return; }
+  if (ok) { S.mode = 'done'; const t = S.trick.tries, was = trickStars(h); if (!(save.tr[h.id] <= t)) save.tr[h.id] = t; S.trick.won = (trickStars(h) - was) * TRICK_CHIPS; if (S.trick.won > 0) chipsChanged(); writeSave(); View.dropBall(); say('trickyes'); Snd.good(2); Snd.clap(10); cheer(); setTimeout(showTrickDone, 1300); return; }
   say(r === 'holed' ? 'tricknope' : r !== 'rest' ? r : 'trickmiss'); if (r !== 'holed') Snd.groan();
   S.sim = Sim.create(h, h.tee.x, h.tee.z); S.sim.clock = S.clock; View.resetBall(); S.mode = 'aim'; S.last = { x: h.tee.x, z: h.tee.z }; View.cam.yaw = View.aimYawToCup(S.sim.b); hud();
 }
 function showTrickDone() {
   if (S.mode !== 'done' || !S.trick) return; $('bReplay').hidden = $('bFav').hidden = false; $('bFav').textContent = 'Save highlight'; $('bFav').disabled = false; const h = S.hole, t = S.trick.tries, nx = HOLES[S.hi + 1];
-  $('doneT').textContent = t === 1 ? 'First try!' : 'Nailed it!'; $('doneS').textContent = `${h.name} · ${t} ${t === 1 ? 'try' : 'tries'} · ${starStr(trickStars(h))}`; $('doneCard').innerHTML = '';
+  $('doneT').textContent = t === 1 ? 'First try!' : 'Nailed it!'; $('doneS').textContent = `${h.name} · ${t} ${t === 1 ? 'try' : 'tries'} · ${starStr(trickStars(h))}` + (S.trick.won > 0 ? ` · +${S.trick.won} chips` : ''); $('doneCard').innerHTML = '';
   const next = nx && nx.world === 'trick'; $('bNext').hidden = !next; if (next) $('bNext').textContent = 'Next: ' + nx.name; $('bAgain').hidden = false; $('bAgain').textContent = 'Again'; $('bAgain').classList.toggle('primary', !next); $('bCourse').hidden = false; $('bCourse').textContent = 'Trick shots'; $('bCourse').classList.remove('primary');
   $('ovDone').classList.add('on');
 }
@@ -160,7 +160,7 @@ function putEnd() {
     const before = stars(hole); S.mode = 'done'; S.score = o.score; record(hole.id, o.score); o.gain = stars(hole) > before;
     if (S.round) { S.round.scores.push(o.score); S.round.idx++; if (S.round.idx >= 9) { o.total = S.round.scores.reduce((a, c) => a + c, 0); o.newBest = recordRound(S.round.course, o.total); const w = worldOf(S.round.course); if (window.ONLINE) ONLINE.event('round', { board: w.board, name: w.name, total: o.total }); } }
     if (S.match) { finishMatchHole(S.match.id, S.match.k, o.score, S.shots.slice()); pushMatch(S.match.id); }
-    else if (chips() < 100 && !o.picked && o.score <= hole.par) { o.earned = o.score < hole.par ? 25 : 10; save.earned = (save.earned || 0) + o.earned; chipsChanged(); }
+    { const more = stars(hole) - before; if (more > 0 && hole.world !== 'trick') { o.earned = more * STAR_CHIPS; chipsChanged(); } }
     writeSave();
     const d = o.score - hole.par;
     if (o.picked) { say('pickup'); Snd.groan(); } else { View.dropBall(); cheer(); if (o.score === 1) { mem().aces++; mem().close = 0; if (mem().aces > 1) sayText(`Career ace number ${mem().aces}. They will mention it. Constantly.`); else say('ace'); Snd.good(2); Snd.clap(14); } else if (d < 0) { say('birdie'); Snd.good(1); Snd.clap(9); } else if (d === 0) { say('par'); Snd.clap(5); } else say(d === 1 ? 'bogey' : 'worse');
@@ -235,7 +235,7 @@ function showMenu() {
   screen = { k: 'main' }; const r = save.run; let h = '';
   if (r) { const hh = HOLES[holeIndex(r.hole)]; h += `<div class="row"><button class="primary big" data-a="resume">Continue<small>${esc(worldOf(hh.world).short)} · ${r.match ? (save.mm[r.match] && save.mm[r.match].cup ? 'cup' : 'match') + ', hole ' + hh.n : r.course ? 'round, hole ' + (r.idx + 1) : esc(hh.name)}</small></button></div>`; }
   const tc = turnCount(); save.turns = tc;
-  h += `<div class="row"><button class="big${tc ? ' due' : ''}" data-a="h2h">Head to Head<small>Play the family or computer golfers for chips.</small><small>${chips().toLocaleString()} chips${tc ? ` · your turn in ${tc}` : ''}</small></button></div>`;
+  h += `<div class="row"><button class="big${tc ? ' due' : ''}" data-a="h2h">Head to Head<small>Friends for chips, computer golfers for pride.</small><small>${chips().toLocaleString()} chips${tc ? ` · your turn in ${tc}` : ''}</small></button></div>`;
   h += '<div class="row">' + Object.keys(TOURS).map((k, i) => { const ws = WORLDS.filter(w => w.tour === k), n = ws.reduce((a, w) => a + worldStars(w.id), 0); return `<button class="big${!r && !i && !tc ? ' primary' : ''}" data-a="tour" data-v="${k}">${TOURS[k].name}<small>${TOURS[k].blurb}</small><small>★ ${n} of ${ws.length * 27}</small></button>`; }).join('') + '</div>';
   h += `<div class="row"><button class="big" data-a="tricks">Trick Shots<small>One putt. Make it count.</small><small>★ ${TRICKS().reduce((a, x) => a + trickStars(x), 0)} of ${TRICKS().length * 3}</small></button><button class="big" data-a="locker">Pro Shop<small>Deck out your ball.</small><small>${Math.max(0, shopChips()).toLocaleString()} chips to spend</small></button></div>`;
   if (save.fav.length) h += `<div class="row"><button data-a="favs">Highlights (${save.fav.length})</button></div>`;

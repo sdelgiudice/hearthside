@@ -1,6 +1,7 @@
 'use strict';
 /* ============ No Gimmes: live matches ============
-   2 to 4 players on their own devices, taking turns while the others watch, bet and heckle.
+   2 to 4 players on their own devices, taking turns while the others watch and heckle. Chips are between the players
+   only (antes, doubling, the match bet): there are no side bets and nothing is ever won from or lost to the house.
    Runs on the hub's shared live-play system (Hub.openMatch / joinMatch; ADDING_A_GAME.md section 9). No networking of our own.
 
    WHO JUDGES: THE HOST. A putt is sent once ('putt': aim, speed, hazard clock) and every device plays it out with the
@@ -11,9 +12,9 @@
 
    G = { ph: lobby|bet|play|end|done, course, ante, bet, k (hole), n (putt counter), P:[{id,name}], turn, d (putter's distance),
          balls:{id:[x,z,strokes,state]} state 0 not teed · 1 in play · 2 holed · 3 picked up,
-         sc:{id:[..]}, net:{id}, side:{id}, pot, stake, dbl:[ids], rdy:{}, sb:{id:'s'|'m'}, out:{}, until (ms), last, id }
+         sc:{id:[..]}, net:{id}, pot, stake, dbl:[ids], rdy:{}, out:{}, until (ms), last, id }
    Sudden death: tied leaders after the last hole play on (G.po = {ids, n}), hole 1 onwards, until one wins a hole outright.
-   Messages: putt {n,dx,dz,sp,t} · dbl · rdy · sb {n,p} · hk {i}.   Player state (cheap path): {a: aim angle x1000, p: power x100}. */
+   Messages: putt {n,dx,dz,sp,t} · dbl · rdy · hk {i}.   Player state (cheap path): {a: aim angle x1000, p: power x100}. */
 const HECKLES = ['Miss it. Miss it. Miss it.', '*loud cough*', 'My nan hits it harder.', 'Bold. Wrong, but bold.', 'You have got this. You do not.', 'Is that your real grip?', 'Take your time. We are all aging.', 'Choke.', 'That is a gimme. Oh wait.', 'Double it. Coward.', 'Putt it like you owe me money. You do.', 'That read was a guess.', 'Lag it. You always do.', 'I have seen better strokes at the car wash.', 'Hole is the round thing.', 'Screenshotting this.', 'Three-putt incoming.', 'Tell your chips I said hello.', 'Cardigan looks better on me.', 'Rent free. In your head.', 'Read it like a book. A bad one.', 'Pay up.'];
 const LCSS = ['#ff5a4f', '#4aa8ff', '#ffc93a', '#6fe07a'], LHEX = [0xff5a4f, 0x4aa8ff, 0xffc93a, 0x6fe07a];
 const Live = (() => {
@@ -21,7 +22,6 @@ const Live = (() => {
   const now = () => Date.now(), me = () => room && room.id, seat = id => Math.max(0, G.P.findIndex(p => p.id === id)), nameOf = id => { const p = G.P.find(p => p.id === id); return p ? p.name : '?'; };
   const act = () => G.P.filter(p => !G.out[p.id] && (!G.po || G.po.ids.includes(p.id))), def = () => holesOf(G.course)[G.k], tot = id => (G.sc[id] || []).reduce((a, b) => a + b, 0);
   const gap = id => { const d = G.fmt === 'match' ? (G.hwins[me()] || 0) - (G.hwins[id] || 0) : tot(id) - tot(me()), w = G.win || []; return d || !w.length ? d : w.includes(me()) && !w.includes(id) ? 1 : w.includes(id) && !w.includes(me()) ? -1 : 0; };   // how far I beat them by
-  const odds = d => { const p = d < .8 ? .85 : d < 1.6 ? .6 : d < 3 ? .35 : d < 6 ? .15 : .06; return { s: Math.max(1, Math.round(10 * (1 - p) / p)), m: Math.max(1, Math.round(10 * p / (1 - p))) }; };
   const lookOf = id => { if (id === me()) return myLook(); const p = room.players().find(p => p.id === id); return cleanLook(p && p.info && p.info.look); };
   const available = () => !!(window.Hub && Hub.openMatch && window.ONLINE);
 
@@ -79,7 +79,6 @@ const Live = (() => {
   }
   function announce() {                                         // what the last putt did, for everyone
     const L = G.last; if (!L || L.n !== G.n - 1 || L.said) return; L.said = 1;
-    const mineSb = L.sb && L.sb[me()]; if (mineSb) talk(mineSb > 0 ? `Side bet: +${mineSb} chips` : `Side bet: ${mineSb} chips`);
   }
 
   /* ---------- host: running the match ---------- */
@@ -104,8 +103,7 @@ const Live = (() => {
     for (const p of G.P) { const r = res[p.id], b = G.balls[p.id]; if (!r) continue; const pen = r[2] !== 'rest' && r[2] !== 'holed';
       if (p.id === id) { b[2]++; if (b[3] === 0) { b[0] = h.tee.x; b[1] = h.tee.z; b[3] = 1; } if (r[2] === 'holed') { b[3] = 2; sunk = true; } else if (pen) b[2]++; else { b[0] = r[0]; b[1] = r[1]; } if (b[3] !== 2 && b[2] >= 8) { b[2] = 8; b[3] = 3; } }
       else if (r[2] === 'holed') { b[3] = 2; if (b[2] < 1) b[2] = 1; } else if (!pen) { b[0] = r[0]; b[1] = r[1]; } }
-    const o = odds(G.d), sb = {}; for (const sid in G.sb) if (sid in G.net && sid !== id) { const d = G.sb[sid] === 's' ? (sunk ? o.s : -10) : (sunk ? -10 : o.m); G.net[sid] += d; G.side[sid] = (G.side[sid] || 0) + d; sb[sid] = d; }
-    G.last = { n: G.n, id, sunk, res: res[id] ? res[id][2] : 'rest', sb }; setTurn(); commit();
+    G.last = { n: G.n, id, sunk, res: res[id] ? res[id][2] : 'rest' }; setTurn(); commit();
   }
   function suddenHole() { G.k = G.po.n % 9; G.turn = null; G.stake = 0; G.dbl = []; G.rdy = {}; G.sb = {}; for (const p of G.P) G.balls[p.id] = [0, 0, 0, 0]; G.ph = 'play'; setTurn(); }
   function payOut(win) { const n = G.P.length; if (!G.paid) { G.paid = 1; for (const p of G.P) G.net[p.id] -= G.bet; } const each = Math.floor((G.bet * n + G.pot) / (win.length || 1)); win.forEach(id => G.net[id] += each); G.pot = 0; G.win = win; G.turn = null; G.ph = 'done'; }
@@ -158,10 +156,9 @@ const Live = (() => {
     if (kind === 'putt') { if ((id === G.turn || id === room.host || roll || waiting) && isInt(d.n, 0, 9999) && isInt(d.dx, -2e5, 2e5) && isInt(d.dz, -2e5, 2e5) && isInt(d.sp, 0, 15000) && isInt(d.t, 0, 1e9)) { if (roll || waiting) queued = d; else startRoll(d); } return; }
     if (!room.isHost || !(id in G.net) || G.out[id]) return;
     if (kind === 'dbl') double(id); else if (kind === 'rdy') { if (G.ph === 'bet') { G.rdy[id] = 1; tryEndBet(); commit(); } }
-    else if (kind === 'sb') sideBet(id, d);
   }
   function double(id) { if (G.ph !== 'bet' || G.dbl.length >= 2 || G.dbl.includes(id)) return; G.dbl.push(id); G.stake *= 2; G.rdy = {}; G.until = now() + 8000; commit(); }
-  function sideBet(id, d) { if (G.ph !== 'play' || roll || d.n !== G.n || id === G.turn || G.sb[id] || (d.p !== 's' && d.p !== 'm')) return; G.sb[id] = d.p; commit(); }
+
 
   /* ---------- every frame ---------- */
   function update(dt) {
@@ -220,10 +217,7 @@ const Live = (() => {
     const bar = $('liveBar'), ctl = $('liveCtl'); if (!G || !G.P || G.ph === 'lobby') { bar.innerHTML = ''; ctl.innerHTML = ''; return; }
     bar.innerHTML = G.P.map(p => { const b = G.balls[p.id], s = b[3] === 2 ? 'in ' + b[2] : b[3] === 3 ? 'picked up' : b[2] ? b[2] + ' played' : ''; return `<span class="lp${G.turn === p.id && G.ph === 'play' ? ' on' : ''}${G.out[p.id] ? ' outp' : ''}"><i style="background:${LCSS[seat(p.id)]}"></i>${esc(p.id === me() ? 'You' : p.name)}${cardTag(p.id)}<small>${s || '&nbsp;'}</small></span>`; }).join('');
     const d = def(); $('hName').textContent = `${d.n}. ${d.name}`; $('hSub').textContent = (G.po ? 'Sudden death · ' : '') + `Par ${d.par}` + (G.pot ? ` · pot ${G.pot}` : '') + (st === 'down' ? ' · reconnecting…' : '');
-    let c = ''; if (G.ph === 'play') { const mine = G.turn === me(), o = odds(G.d), bet = G.sb[me()];
-      if (!mine && !roll && G.turn) c += bet ? `<span class="chip">You bet 10: ${bet === 's' ? 'sinks it' : 'misses'}</span>` : `<button data-l="sb" data-v="s">Sinks it<small>10 to win ${o.s}</small></button><button data-l="sb" data-v="m">Misses<small>10 to win ${o.m}</small></button>`;
-      const others = Object.keys(G.sb).filter(id => id !== me()); if (mine && others.length) c += `<span class="chip">${others.map(id => `${esc(nameOf(id))}: ${G.sb[id] === 's' ? 'sinks' : 'misses'}`).join(' · ')}</span>`;
-      c += '<button data-l="hk">Trash talk</button>'; }
+    let c = ''; if (G.ph === 'play') c += '<button data-l="hk">Trash talk</button>';
     const ck = c + (G.ph === 'play' ? G.n : ''); if (ctl.dataset.k !== ck) { ctl.dataset.k = ck; ctl.innerHTML = c; }
   }
   function click(e) {
@@ -234,7 +228,7 @@ const Live = (() => {
     else if (a === 'course' || a === 'ante' || a === 'bet' || a === 'fmt') { if (!room.isHost) return; setup[a] = a === 'course' || a === 'fmt' ? v : +v; G = { ph: 'lobby', course: setup.course, ante: setup.ante, bet: setup.bet, fmt: setup.fmt }; room.share(G); ui(); }
     else if (a === 'dbl') { if (room.isHost) double(me()); else room.send('dbl', {}); b.disabled = true; }
     else if (a === 'rdy') { if (room.isHost) { G.rdy[me()] = 1; tryEndBet(); commit(); } else room.send('rdy', {}); b.disabled = true; b.textContent = 'Ready'; }
-    else if (a === 'sb') { if (room.isHost) sideBet(me(), { n: G.n, p: v }); else { room.send('sb', { n: G.n, p: v }); G.sb[me()] = v; ui(); } }
+
     else if (a === 'hk') { const l = $('hkList'); l.innerHTML = HECKLES.map((t, i) => `<button data-l="say" data-v="${i}">${esc(t)}</button>`).join('') + '<button data-l="hkx">Close</button>'; l.classList.toggle('on'); }
     else if (a === 'hkx') $('hkList').classList.remove('on');
     else if (a === 'say') { $('hkList').classList.remove('on'); if (now() - hkAt < 1500) return; hkAt = now(); room.send('hk', { i: +v }); talk(HECKLES[+v], me()); }
