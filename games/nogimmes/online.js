@@ -79,6 +79,8 @@
     /* several boards at once, for the clubhouse board: [[boardId, lowerIsBetter], ...] */
     async boards(list) { const out = {}; await Promise.all(list.map(async b => { try { out[b[0]] = (await Hub.board(GAME, b[0], !!b[1], 50)).map(r => ({ uid: r.user_id, name: String(r.profiles && r.profiles.display || r.hero || '?').slice(0, 16), v: +r.value || 0 })); } catch (e) { out[b[0]] = null; } })); return out; },
     async claimCardigan(from) { const me = Hub.me(); await Hub.postScore({ game: GAME, board: 'cardigan', heroId: me.id, hero: me.display, value: Math.floor(Date.now() / 1000) }); Hub.postActivity({ game: GAME, kind: 'loot', text: `took the Champion's Cardigan${from ? ' off ' + String(from).slice(0, 16) : ''}. It is hideous. It is theirs now.` }).catch(() => {}); },
+    /* "your turn" notices: handed to the hub if it can deliver them (see the game's CLAUDE.md for what we ask of it) */
+    nudge(ids, text, mid) { try { if (ready && Hub.notify) { const p = Hub.notify({ game: GAME, to: ids, title: NAME, body: String(text).slice(0, 140), url: 'games/' + GAME + '/index.html?m=' + mid }); if (p && p.catch) p.catch(() => {}); } } catch (e) {} },
     setStatus(s) { status = s; if (ready) beat(); },
     /* Called by the hub's "Update available → Refresh" button: save now, then wait for the cloud write.
        If your game holds unsaved progress in memory, call your own save function here first. */

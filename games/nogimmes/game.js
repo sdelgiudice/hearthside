@@ -92,12 +92,21 @@ function startHole(i, run) {
   for (const gh of S.ghosts) { gh.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); for (let n = 0; n < S.shots.length / 4; n++) { ghostShoot(gh); ghostRest(gh); } }
   if (!run) { save.plays++; if (S.hinted) say('tee'); } hud(); writeSave(); Snd.birds(true);
   if (window.ONLINE) ONLINE.setStatus('No Gimmes · ' + (S.trick ? 'trick shots' : worldOf(S.hole.world).short + ' ' + S.hole.n));
+  introCard();
   if (!S.hinted) { S.hinted = true; $('hint').textContent = TOUCH ? 'Pull back anywhere, then let go · two fingers turn the view' : 'Pull back and let go · two-finger swipe turns the view · or arrow keys, then Space'; $('hint').classList.add('on'); }
 }
 function ghostShoot(gh) {
   while (!gh.gone && gh.i * 4 < gh.shots.length && gh.shots[gh.i * 4 + 2] === 0 && gh.shots[gh.i * 4 + 3] < 0) { const k = gh.shots[gh.i * 4 + 3], p = k === -1 ? gh.drop : gh.last; if (p) gh.sim = Sim.create(S.hole, p.x, p.z); gh.i++; }   // a drop marker
   if (gh.gone || gh.i * 4 >= gh.shots.length) return; gh.last = { x: gh.sim.b.x, z: gh.sim.b.z }; const j = gh.i++ * 4; Sim.shoot(gh.sim, { dx: gh.shots[j], dz: gh.shots[j + 1], sp: gh.shots[j + 2], t: gh.shots[j + 3] }); }
 function ghostRest(gh) { if (gh.gone) return; Sim.settle(gh.sim); const r = gh.sim.result; if (r === 'holed') gh.gone = true; else if (r && r !== 'rest') { gh.drop = gh.sim.drop; gh.sim = Sim.create(S.hole, gh.last.x, gh.last.z); } }
+/* As a hole loads: on the first hole of a course, the course record and my best round; on any hole, my best there. */
+function introCard() {
+  const h = S.hole, el = $('intro'); if (!S.hinted || h.world === 'trick' || S.live) return el.classList.remove('on');
+  const first = h.n === 1, best = save.best[h.id], mine = best != null ? `Your best on this hole: ${best >= MAX_STROKES ? 'picked up' : best} (par ${h.par})` : `First time on this hole · par ${h.par}`;
+  const fill = () => { const cr = first ? courseRecord(h.world) : []; el.innerHTML = cr.map(esc).concat(esc(mine)).map((t, i) => i === 0 && first ? `<b>${t}</b>` : `<span>${t}</span>`).join(''); };
+  fill(); el.classList.add('on'); clearTimeout(introCard.t); introCard.t = setTimeout(() => el.classList.remove('on'), first ? 7000 : 4000);
+  if (first && window.ONLINE && (!REC || Date.now() - recAt > 30000)) ensureRecords().then(() => { if (S.hole === h && el.classList.contains('on')) fill(); });
+}
 function startRound(course) { S.match = null; S.round = { course, idx: 0, scores: [] }; startHole(holeIndex(holesOf(course)[0].id)); }
 function startSingle(i) { S.round = null; S.match = null; startHole(i); }
 function startTrick(i) { S.round = null; S.match = null; S.trickNext = true; startHole(i); }
@@ -112,7 +121,7 @@ function putt(dx, dz, power) {
   if (S.mode !== 'aim' || S.paused) return;
   const shot = { dx: Math.round(dx * 10000), dz: Math.round(dz * 10000), sp: Math.round(Sim.VMAX * Math.pow(Math.max(.03, power), .85) * 1000), t: S.clock };
   if (S.trick) { S.trick.tries++; S.cnt = {}; }
-  dropOffer(null); S.lastFrom = { x: S.sim.b.x, z: S.sim.b.z };
+  dropOffer(null); $('intro').classList.remove('on'); S.lastFrom = { x: S.sim.b.x, z: S.sim.b.z };
   S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.lastShot = { h: S.hole.id, x: S.sim.b.x, z: S.sim.b.z, s: [shot.dx, shot.dz, shot.sp, shot.t] }; S.strokes++; Sim.shoot(S.sim, shot); S.shots.push(shot.dx, shot.dz, shot.sp, shot.t); S.ghosts.forEach(ghostShoot); S.mode = 'roll'; S.acc = 0; S.power = 0; S.drag = null; View.setAim(S.sim.b, 0, 0, 0);
   Snd.putt(power); $('hint').classList.remove('on'); hud();
 }
@@ -214,7 +223,7 @@ function showDone(o) {
   $('bAgain').hidden = R && !over; $('bAgain').textContent = over ? 'Play the round again' : 'Play again'; $('bAgain').classList.toggle('primary', !next); $('bCourse').hidden = R && !over;
   $('ovDone').classList.add('on');
 }
-function leavePlay() { dropOffer(null); Snd.music('menu'); writeSave(); if (S.live) Live.leave(); document.body.classList.remove('inround'); S.mode = 'menu'; S.paused = false; document.body.classList.remove('play'); for (const o of ['ovPause', 'ovDone']) $(o).classList.remove('on'); Snd.birds(false); if (window.ONLINE) ONLINE.setStatus('No Gimmes · in the clubhouse'); }
+function leavePlay() { dropOffer(null); $('intro').classList.remove('on'); Snd.music('menu'); writeSave(); if (S.live) Live.leave(); document.body.classList.remove('inround'); S.mode = 'menu'; S.paused = false; document.body.classList.remove('play'); for (const o of ['ovPause', 'ovDone']) $(o).classList.remove('on'); Snd.birds(false); if (window.ONLINE) ONLINE.setStatus('No Gimmes · in the clubhouse'); }
 function toMenu() { leavePlay(); showMenu(); }
 
 /* ---------- menus: clubhouse, tour, course ---------- */
@@ -255,7 +264,9 @@ function showTour(k) {
 }
 function showCourse(id) {
   screen = { k: 'course', v: id }; const w = worldOf(id), H = holesOf(id), cb = save.cb[id], par = H.reduce((a, x) => a + x.par, 0);
-  let h = `<div class="row"><button class="primary big" data-a="round" data-v="${id}">Play all 9<small>${cb != null ? `Your best round: ${cb} (${vsPar(cb - par)})` : `Par ${par} · counts for the family scoreboard`}</small></button></div><div class="tiles">`;
+  const cr = courseRecord(id); let h = `<div class="crown"><b>${esc(cr[0])}</b><small>${esc(cr[1])}</small></div>`;
+  if (window.ONLINE && (!REC || Date.now() - recAt > 30000)) ensureRecords().then(() => { if (screen.k === 'course' && screen.v === id) showCourse(id); });
+  h += `<div class="row"><button class="primary big" data-a="round" data-v="${id}">Play all 9<small>${cb != null ? `Your best round: ${cb} (${vsPar(cb - par)})` : `Par ${par} · counts for the family scoreboard`}</small></button></div><div class="tiles">`;
   h += H.map(x => `<button data-a="hole" data-v="${x.id}"><b>${x.n}</b><small>${esc(x.name)}</small><small>par ${x.par}</small><span class="st${stars(x) ? '' : ' none'}">${starStr(stars(x))}</span></button>`).join('');
   const rk = RIVAL[id], need = 10, ok = worldStars(id) >= need;
   h += `</div><div class="row"><button class="big${save.rv[id] ? '' : ok ? ' due' : ''}" data-a="rival" data-v="${id}"${ok ? '' : ' disabled'}>${save.rv[id] ? 'Rematch' : 'Rival'}: ${BOTS[rk].name}<small>${save.rv[id] ? 'Beaten. They want another go.' : ok ? BOTS[rk].line : `Earn ${need} stars here to be noticed. You have ${worldStars(id)}.`}</small></button></div>`;
