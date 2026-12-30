@@ -1,6 +1,7 @@
 'use strict';
 /* ============ World: paths, fences, enclosures, placed objects ============
-   Owns park.world = { path: b64, fences: [[d,x,z,type,hp,gate]], objs: [{u,t,x,z,r,s}], next, names: {encId: name} }
+   Owns park.world = { path: b64, fences: [[d,x,z,type,hp,gate]], objs: [{u,t,x,z,r,s}], next, names: {encId: name},
+                       tunnels: [{id,x,z,dx,dz,len,fee,c}] (v4, may be missing) }
    Tiles are (x,z) 0..63. Fence edges: d=0 "h" edge at (x,z) runs from corner (x,z) to (x+1,z) and separates
    tiles (x,z-1)/(x,z); d=1 "v" edge at (x,z) runs from (x,z) to (x,z+1) and separates tiles (x-1,z)/(x,z).
    See docs/API.md for how other modules use this. */
@@ -249,6 +250,7 @@
       const i = zz * N + xx;
       if (def.onPath) { if (!path[i]) return 'This goes on a path.'; if (pathObj[i]) return 'Something is already here.'; continue; }
       if (occ[i]) return 'Something is already here.';
+      if (tunnels.length && (def.blocks || f.w > 1 || f.d > 1) && W.tunnelAt(xx, zz)) return 'The underwater tunnel is in the way.';
       if (path[i]) return "Can't build on a path.";
       if (W.ENTRY_TILES.some(([ex, ez]) => ex === xx && ez === zz)) return 'Keep the entrance clear.';
       if (T.flooded(xx, zz) && !def.water) return "Can't build in water.";
@@ -312,7 +314,7 @@
     return false;
   };
   W.repairFence = key => { const f = fences.get(key); if (!f) return; f.hp = W.FENCES[f.t].hp; if (f.broken) { f.broken = false; fenceDirty = true; } };
-  W.setPath = (x, z, ty) => { path[z * N + x] = ty; pathDirty = true; if (!ty && pathObj[z * N + x]) W.removeObject(objs.get(pathObj[z * N + x])); W.pathVersion++; };
+  W.setPath = (x, z, ty) => { path[z * N + x] = ty; pathDirty = true; if (!ty && pathObj[z * N + x]) W.removeObject(objs.get(pathObj[z * N + x])); W.pathVersion++; if (tunnels.length) tunnelDirty = true; };
   W.pathVersion = 0;
   W.terrainChanged = () => { pathDirty = fenceDirty = encDirty = true; for (const o of objs.values()) { const b = objBaseY(o); if (o.mesh) o.mesh.position.y = b.y; } };
 
@@ -369,7 +371,116 @@
       e.theme = null; e.themeObj = null;
       for (const o of e.objects) { const tg = o.def.tags.find(t => t.indexOf('theme:') === 0); if (tg && (!e.themeObj || o.u < e.themeObj.u)) { e.themeObj = o; e.theme = tg.slice(6); } }
     }
+    refreshTunnels(true);   // v4: sets e.tunnel, and takes away a tunnel whose tank is gone
   }
+
+  /* ---------- underwater tunnels (v4) ----------
+     A tunnel is a straight line of tiles right through one aquarium tank, from the tile just outside one glass wall to the
+     tile just outside the opposite one. Saved as { id (stable, from park.world.next), x, z (the door tile: just outside the
+     tank, where the tunnel was built from), dx, dz (direction into the tank), len (tank tiles crossed), fee, c (what it cost) }.
+     Runtime only: enc (tank id), ok (a path touches one end), ax, az (the path tile guests walk to).
+     enc.tunnel is true while that tank has a tunnel guests can reach. exhibits.js draws it and owns the attraction and panel;
+     it hears about every change through the system hook `tunnels()`. One tunnel per tank. */
+  W.TUNNEL = { base: 400, tile: 150, max: 16, fee: 3, maxFee: 20, upkeep: 15 };
+  const tunnels = [];
+  let tunnelDirty = false;
+  const tunnelTile = (t, i) => [t.x + t.dx * i, t.z + t.dz * i];
+  const inEnc = (e, x, z) => W.inside(x, z) && e.set.has(z * N + x);
+  const pathIn = (x, z) => W.inside(x, z) && path[z * N + x] > 0 && region[z * N + x] < 0;
+  W.tunnels = () => tunnels;
+  W.tunnelCost = len => W.TUNNEL.base + W.TUNNEL.tile * len;
+  W.tunnelTiles = t => { const out = []; for (let i = 1; i <= t.len; i++) out.push(tunnelTile(t, i)); return out; };
+  W.tunnelAt = (x, z) => {
+    for (const t of tunnels) { const ax = x - t.x, az = z - t.z, i = t.dx ? ax * t.dx : az * t.dz; if ((t.dx ? az === 0 : ax === 0) && i >= 1 && i <= t.len) return t; }
+    return null;
+  };
+  W.tunnelOf = e => e ? tunnels.find(t => t.enc === e.id) || null : null;
+  /* The tank this tunnel still runs right through, or null when the tank has changed shape, kind or is gone. */
+  function tunnelEnc(t) {
+    const [fx, fz] = tunnelTile(t, 1), e = W.enclosureAt(fx, fz);
+    if (!e || e.kind !== 'tank') return null;
+    for (let i = 2; i <= t.len; i++) { const [x, z] = tunnelTile(t, i); if (!inEnc(e, x, z)) return null; }
+    for (const i of [0, t.len + 1]) { const [x, z] = tunnelTile(t, i); if (inEnc(e, x, z)) return null; }
+    return e;
+  }
+  function dropTunnel(t, refund, auto) {
+    const i = tunnels.indexOf(t); if (i < 0) return false;
+    tunnels.splice(i, 1);
+    const e = W.encById.get(t.enc); if (e && !tunnels.some(o => o.enc === e.id && o.ok)) e.tunnel = false;
+    const back = refund ? Math.round((t.c || 0) * .5) : 0;
+    if (back) CC.econ.earn(back, 'construction');
+    if (auto) CC.news('An underwater tunnel was taken away because its tank changed.' + (back ? ` You got ${CC.fmtMoney(back)} back.` : ''), 'info', { x: t.x, z: t.z });
+    if (CC.ui.inspectClosed) CC.ui.inspectClosed('tunnel', t);
+    return true;
+  }
+  /* fromStats: called while enclosures are being recomputed (everyone hears about that anyway). Otherwise a change asks for
+     one more recompute, because other modules cache what they know about an enclosure when the `enclosures` hook runs. */
+  function refreshTunnels(fromStats) {
+    tunnelDirty = false;
+    for (const e of W.enclosures) e.tunnel = false;
+    if (!tunnels.length) return;
+    let changed = false; const gone = [], used = new Set();
+    for (const t of tunnels) {
+      const e = tunnelEnc(t);
+      if (!e || used.has(e.id)) { gone.push(t); continue; }
+      used.add(e.id);
+      const door = [tunnelTile(t, 0), tunnelTile(t, t.len + 1)].find(([x, z]) => pathIn(x, z)) || null, ok = !!door;
+      const ax = door ? door[0] : t.x, az = door ? door[1] : t.z;
+      if (t.enc !== e.id || t.ok !== ok || t.ax !== ax || t.az !== az) changed = true;
+      t.enc = e.id; t.ok = ok; t.ax = ax; t.az = az;
+      if (ok) e.tunnel = true;
+    }
+    for (const t of gone) dropTunnel(t, true, true);
+    if (changed || gone.length) { if (fromStats !== true) encDirty = true; CC.run('tunnels'); }
+  }
+  W.refreshTunnels = () => refreshTunnels();
+  /* Add a tunnel that is already paid for. spec: { x, z, dx, dz, len, fee, c }. Returns it, or null if it does not fit a tank. */
+  W.addTunnel = spec => {
+    const pw = S.park.world, K = W.TUNNEL;
+    const t = { id: spec.id || pw.next++, x: spec.x | 0, z: spec.z | 0, dx: Math.sign(spec.dx) | 0, dz: Math.sign(spec.dz) | 0, len: spec.len | 0,
+      fee: spec.fee == null ? K.fee : CC.clamp(+spec.fee || 0, 0, K.maxFee), c: spec.c == null ? W.tunnelCost(spec.len | 0) : +spec.c || 0 };
+    if (t.len < 1 || t.len > N || (Math.abs(t.dx) + Math.abs(t.dz)) !== 1 || !tunnelEnc(t) || tunnels.some(o => o.id === t.id)) return null;
+    tunnels.push(t); refreshTunnels();
+    return tunnels.includes(t) ? t : null;
+  };
+  W.removeTunnel = (t, refund = true) => { if (dropTunnel(t, refund, false)) { encDirty = true; CC.run('tunnels'); } };
+  W.setTunnelFee = (t, fee) => { t.fee = CC.clamp(Math.round(+fee || 0), 0, W.TUNNEL.maxFee); CC.run('tunnels'); CC.save.soon(); return t.fee; };
+  W.tunnelLocked = () => {
+    const R = CC.research, a = R.has('exhibit_tank'), b = R.has('viewing');
+    return a && b ? '' : !a && !b ? 'Needs research: tanks and viewing' : !a ? 'Needs research: aquarium tanks' : 'Needs research: viewing towers';
+  };
+  /* Where a tunnel would go for a tap at hit {x, z, wx, wz}, and why not if it can't.
+     → { ok, problem, enc, x, z, dx, dz, len, cost, box } (box = the tiles it would cross, for the outline; null when there is no line). */
+  W.tunnelPlan = hit => {
+    if (!hit) return null;
+    const K = W.TUNNEL, out = { ok: false, problem: '', enc: null, box: null, cost: 0 };
+    const lock = W.tunnelLocked(); if (lock) { out.problem = 'Research aquarium tanks and viewing towers first.'; return out; }
+    const wx = hit.wx == null ? hit.x + .5 : hit.wx, wz = hit.wz == null ? hit.z + .5 : hit.wz, cands = [];
+    /* the straight run of e's tiles through (x,z) along (dx,dz); the door is the tile just before the run starts */
+    const line = (e, x, z, dx, dz) => {
+      while (inEnc(e, x - dx, z - dz)) { x -= dx; z -= dz; }
+      let len = 1, bx = x, bz = z; while (inEnc(e, bx + dx, bz + dz)) { bx += dx; bz += dz; len++; }
+      cands.push({ enc: e, x: x - dx, z: z - dz, dx, dz, len });
+    };
+    const here = W.enclosureAt(hit.x, hit.z);
+    if (here) { if (here.kind === 'tank') for (const [dx, dz] of DIRS) line(here, hit.x, hit.z, dx, dz); else { out.enc = here; out.problem = 'Tunnels only go through aquarium tanks.'; return out; } }
+    else if (W.path(hit.x, hit.z)) for (const [dx, dz] of DIRS) { const e = W.enclosureAt(hit.x + dx, hit.z + dz); if (e && e.kind === 'tank') line(e, hit.x + dx, hit.z + dz, dx, dz); }
+    if (!cands.length) { out.problem = W.enclosures.some(e => e.kind === 'tank') ? 'Tap an aquarium tank that touches a path.' : 'Build an aquarium tank beside a path first, then tap it.'; return out; }
+    for (const c of cands) {
+      let p = '', rank = 1;
+      if (tunnels.some(t => t.enc === c.enc.id)) p = 'This tank already has a tunnel. One is plenty.';
+      else if (!pathIn(c.x, c.z)) { p = 'Lay a path right beside the tank, in line with this spot.'; rank = 2; }
+      else if (c.len > K.max) p = `The tank is too wide here. A tunnel can be ${K.max} squares long at most.`;
+      else if (CC.zones && CC.zones.locked && CC.zones.locked(c.x, c.z)) p = "Part of that land isn't yours yet.";
+      else for (let i = 1; i <= c.len && !p; i++) { const o = W.objectAt(c.x + c.dx * i, c.z + c.dz * i); if (o && (o.def.blocks || o.w > 1 || o.d > 1)) p = `Move the ${o.def.name.toLowerCase()} out of the way first.`; }
+      c.problem = p; c.rank = p ? rank : 0;
+      c.dist = Math.abs(c.x + .5 - wx) + Math.abs(c.z + .5 - wz);
+    }
+    cands.sort((a, b) => a.rank - b.rank || a.dist - b.dist);
+    const c = cands[0], x1 = c.x + c.dx, z1 = c.z + c.dz, x2 = c.x + c.dx * c.len, z2 = c.z + c.dz * c.len;
+    return { ok: !c.problem, problem: c.problem, enc: c.enc, x: c.x, z: c.z, dx: c.dx, dz: c.dz, len: c.len, cost: W.tunnelCost(c.len),
+      box: { x0: Math.min(x1, x2), z0: Math.min(z1, z2), x1: Math.max(x1, x2) + 1, z1: Math.max(z1, z2) + 1 } };
+  };
   W.refreshEnclosures = () => { encDirty = true; };
   /* "Aquarium tank", "Aviary" or '' for an ordinary enclosure; themeLabel: "Volcano biome" or ''. */
   W.kindLabel = e => e && e.kind && e.kind !== 'open' ? W.KIND_NAMES[e.kind] || '' : '';
@@ -399,6 +510,7 @@
     const hit = T.pick(cx, cy); if (!hit) { CC.ui.closePanel(); return; }
     const o = W.objectAt(hit.x, hit.z) || W.pathObjectAt(hit.x, hit.z); if (o) { CC.ui.inspect('object', o); return; }
     const e = W.nearestEdge(hit); if (e.dist < .2 && fences.has(e.key)) { CC.ui.inspect('fence', e.key); return; }
+    const tn = tunnels.length && CC.inspectors.tunnel ? W.tunnelAt(hit.x, hit.z) : null; if (tn) { CC.ui.inspect('tunnel', tn); return; }
     const enc = W.enclosureAt(hit.x, hit.z); if (enc) { CC.ui.inspect('enclosure', enc); return; }
     CC.ui.closePanel();
   };
@@ -443,6 +555,7 @@
   W.stats = () => {
     let value = 0, decor = 0; for (const o of objs.values()) { value += o.def.cost * .7; if (o.def.cat === 'scenery' && o.z >= 0 && region[o.z * N + o.x] < 0) decor++; }
     for (const f of fences.values()) value += W.FENCES[f.t].cost * .5;
+    for (const t of tunnels) value += (t.c || 0) * .7;
     let paths = 0; for (let i = 0; i < N * N; i++) if (path[i]) { paths++; value += W.PATHS[path[i]].cost * .5; }
     return { value: Math.round(value), objects: objs.size, fences: fences.size, paths, decor, enclosures: W.enclosures.length };
   };
@@ -476,7 +589,7 @@
     },
     up(hit, t, s) {
       const laid = s.laid; if (!laid || !laid.length) return;
-      CC.undo.push({ label: laid.length + ' path tile' + (laid.length > 1 ? 's' : ''), undo() { let back = 0; for (const [x, z, old, c] of laid) { path[z * N + x] = old; back += c; } pathDirty = true; W.pathVersion++; CC.econ.earn(back, 'construction'); } });
+      CC.undo.push({ label: laid.length + ' path tile' + (laid.length > 1 ? 's' : ''), undo() { let back = 0; for (const [x, z, old, c] of laid) { path[z * N + x] = old; back += c; } pathDirty = true; W.pathVersion++; if (tunnels.length) tunnelDirty = true; CC.econ.earn(back, 'construction'); } });
     },
     hover(hit, t) { if (!hit) return CC.tools.outline(null); const p = this.problem(hit.x, hit.z); CC.tools.outline({ x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 }, p && p !== 'x' ? 0xff6a5a : 0xfff27a); },
     clear() { CC.tools.outline(null); },
@@ -608,6 +721,35 @@
     clear() { CC.tools.outline(null); CC.ui.hint(''); },
   };
 
+  /* Underwater tunnel: tap an aquarium tank that touches a path; the tunnel is laid straight through from that side. */
+  CC.tools.kinds.tunnel = {
+    label: () => 'Underwater tunnel', costText: () => `${CC.fmtMoney(W.TUNNEL.base)} + ${CC.fmtMoney(W.TUNNEL.tile)} a square`, status: 'building an underwater tunnel',
+    show(hit) {
+      const p = W.tunnelPlan(hit);
+      if (!p) { CC.tools.outline(null); CC.ui.hint('Tap an aquarium tank that touches a path'); return null; }
+      const short = p.ok && !CC.econ.can(p.cost);
+      CC.tools.outline(p.box || { x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 }, p.ok && !short ? 0x7dff6a : 0xff6a5a);
+      CC.ui.hint(p.ok ? `Tunnel through ${p.enc.name} · ${p.len} square${p.len > 1 ? 's' : ''} · ${CC.fmtMoney(p.cost)}${short ? ' (not enough money)' : ''}` : p.problem);
+      return p;
+    },
+    down(hit) { this.show(hit); },
+    move(hit) { this.show(hit); },
+    hover(hit, t, s) { this.show(hit); },
+    up(hit) {
+      const p = W.tunnelPlan(hit); if (!p) return;
+      if (!p.ok) { CC.ui.toast(p.problem, 'bad'); CC.sfx('error'); return; }
+      if (!CC.econ.spend(p.cost, 'construction')) return;
+      const tn = W.addTunnel({ x: p.x, z: p.z, dx: p.dx, dz: p.dz, len: p.len, c: p.cost });
+      if (!tn) { CC.econ.earn(p.cost, 'construction'); return; }
+      CC.sfx('build'); CC.fx.float('New underwater tunnel!', (p.box.x0 + p.box.x1) / 2, (p.box.z0 + p.box.z1) / 2, 'good');
+      CC.undo.push({ label: 'underwater tunnel', undo() { if (tunnels.includes(tn)) { W.removeTunnel(tn, false); CC.econ.earn(p.cost, 'construction'); } } });
+      this.show(hit);
+    },
+    clear() { CC.tools.outline(null); CC.ui.hint(''); },
+  };
+  /* Build-menu tile for the tunnel (exhibits.js supplies the picture). */
+  W.tunnelItem = icon => ({ tool: { kind: 'tunnel' }, name: 'Underwater tunnel', desc: 'A glass walkway right through an aquarium tank. Guests love it.', icon: icon || '', sub: 'From ' + CC.fmtMoney(W.tunnelCost(2)), locked: W.tunnelLocked() });
+
   CC.tools.kinds.gate = {
     label: () => 'Fence gate', costText: () => CC.fmtMoney(W.GATE_COST) + ' each', status: 'building enclosures',
     down(hit) {
@@ -668,14 +810,15 @@
       if (!hit) return null;
       const o = W.objectAt(hit.x, hit.z) || W.pathObjectAt(hit.x, hit.z); if (o) return { o };
       const e = W.nearestEdge(hit); if (e.dist < .22 && fences.has(e.key)) return { e };
+      const tn = tunnels.length ? W.tunnelAt(hit.x, hit.z) : null; if (tn) return { tn };
       if (W.path(hit.x, hit.z) && !W.ENTRY_TILES.some(([x, z]) => x === hit.x && z === hit.z)) return { p: hit };
       return null;
     },
     down(hit, t, s) { s.done = new Set(); this.move(hit, t, s); },
     move(hit, t, s) {
       const g = this.target(hit); if (!g) return;
-      const id = g.o ? 'o' + g.o.u : g.e ? 'e' + g.e.key : 'p' + hit.x + ',' + hit.z; if (s.done.has(id)) return; s.done.add(id);
-      if (g.o) W.removeObject(g.o); else if (g.e) { const d = ekeyDecode(g.e.key); W.setFence(d.d, d.x, d.z, null); } else W.setPath(hit.x, hit.z, 0);
+      const id = g.o ? 'o' + g.o.u : g.e ? 'e' + g.e.key : g.tn ? 't' + g.tn.id : 'p' + hit.x + ',' + hit.z; if (s.done.has(id)) return; s.done.add(id);
+      if (g.o) W.removeObject(g.o); else if (g.tn) W.removeTunnel(g.tn); else if (g.e) { const d = ekeyDecode(g.e.key); W.setFence(d.d, d.x, d.z, null); } else W.setPath(hit.x, hit.z, 0);
       CC.sfx('bulldoze');
     },
     hover(hit) {
@@ -683,6 +826,7 @@
       if (!g) { CC.tools.outline(hit ? { x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 } : null, 0xff6a5a); return; }
       if (g.e) { CC.tools.outline(null); const e = g.e, x1 = e.d === 0 ? e.x + 1 : e.x, z1 = e.d === 1 ? e.z + 1 : e.z; showLine([e.x, cornerY(e.x, e.z) + .5, e.z, x1, cornerY(x1, z1) + .5, z1], 0xff6a5a); return; }
       if (g.o) { const f = W.footprintAt(g.o.def, g.o.x, g.o.z, g.o.r); CC.tools.outline(f, 0xff6a5a); return; }
+      if (g.tn) { const a = tunnelTile(g.tn, 1), b = tunnelTile(g.tn, g.tn.len); CC.tools.outline({ x0: Math.min(a[0], b[0]), z0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]) + 1, z1: Math.max(a[1], b[1]) + 1 }, 0xff6a5a); return; }
       CC.tools.outline({ x0: hit.x, z0: hit.z, x1: hit.x + 1, z1: hit.z + 1 }, 0xff6a5a);
     },
     clear() { showLine(null); CC.tools.outline(null); },
@@ -755,16 +899,22 @@
       for (const [d, x, z, t, hp, gate, broken] of w.fences) if (W.FENCES[t]) fences.set(ekey(d, x, z), { t, hp, gate: !!gate, broken: !!broken });
       for (const s of w.objs) { const def = W.DEFS[s.t]; if (!def) continue; const o = { u: s.u, t: s.t, x: s.x, z: s.z, r: s.r || 0, s: s.s || {}, def }; objs.set(o.u, o); occupy(o, true); }
       for (const o of objs.values()) placeMesh(o);
+      tunnels.length = 0;
+      for (const s of Array.isArray(w.tunnels) ? w.tunnels : []) {
+        if (!s || !(s.len >= 1 && s.len <= N) || Math.abs(s.dx | 0) + Math.abs(s.dz | 0) !== 1 || tunnels.some(o => o.id === s.id)) continue;
+        tunnels.push({ id: s.id, x: s.x | 0, z: s.z | 0, dx: s.dx | 0, dz: s.dz | 0, len: s.len | 0, fee: CC.clamp(+s.fee || 0, 0, W.TUNNEL.maxFee), c: +s.c || 0 });
+      }
       pathDirty = fenceDirty = encDirty = true; computeEnclosures();
     },
     save(p) {
       p.world.path = CC.b64.enc(path);
       p.world.fences = [...fences].map(([k, f]) => { const e = ekeyDecode(k); return [e.d, e.x, e.z, f.t, Math.round(f.hp), f.gate ? 1 : 0, f.broken ? 1 : 0]; });
       p.world.objs = [...objs.values()].map(o => ({ u: o.u, t: o.t, x: o.x, z: o.z, r: o.r, s: o.s }));
+      p.world.tunnels = tunnels.map(t => ({ id: t.id, x: t.x, z: t.z, dx: t.dx, dz: t.dz, len: t.len, fee: t.fee, c: t.c }));
     },
     unload() {
       for (const o of objs.values()) if (o.mesh) CC.scene.remove(o.mesh);
-      objs.clear(); fences.clear(); path.fill(0); occ.fill(0); pathObj.fill(0); W.selectables.length = 0;
+      objs.clear(); fences.clear(); path.fill(0); occ.fill(0); pathObj.fill(0); W.selectables.length = 0; tunnels.length = 0; tunnelDirty = false;
       W.enclosures = []; W.encById = new Map(); region.fill(-1);
       pathDirty = fenceDirty = true; rebuildPaths(); rebuildFences(); setGhost(null); showLine(null);
     },
@@ -772,9 +922,11 @@
       if (pathDirty) rebuildPaths();
       if (fenceDirty) rebuildFences();
       encTimer -= dt; if (encDirty && encTimer <= 0) { encTimer = .25; computeEnclosures(); }
+      if (tunnelDirty && !encDirty) refreshTunnels();
     },
     day() {
       let up = 0; for (const o of objs.values()) up += o.def.upkeep || 0;
+      up += tunnels.length * W.TUNNEL.upkeep;
       if (up) CC.econ.charge(up, 'upkeep');
     },
   });

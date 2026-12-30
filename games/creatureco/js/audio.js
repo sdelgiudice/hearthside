@@ -361,6 +361,33 @@
       noise(o, t, { f: f * 2, q: 5, dur: .08, vol: v * .1 });
     },
     pluckbass(t, m, d, v, o) { tone(o, t, { type: 'triangle', f: mtof(m), dur: Math.min(.55, d + .1), vol: v, lp: 700 }); },
+    /* v4 maps */
+    steel(t, m, d, v, o) {    // steel pan: a round, sunny ring
+      const f = mtof(m);
+      tone(o, t, { f, dur: .75, vol: v * .8, a: .004 });
+      tone(o, t, { f: f * 2, dur: .4, vol: v * .28, a: .004 });
+      tone(o, t, { type: 'triangle', f: f * 3.02, dur: .1, vol: v * .1 });
+    },
+    glass(t, m, d, v, o) {    // glassy chime that echoes off the cave walls
+      const f = mtof(m), echo = [1, .34, .13];
+      for (let k = 0; k < 3; k++) {
+        const tk = t + k * .31, vk = v * echo[k];
+        tone(o, tk, { f, dur: 1.5, vol: vk * .7, a: .004 });
+        tone(o, tk, { f: f * 2.01, dur: .7, vol: vk * .2 });
+        if (k < 2) tone(o, tk, { f: f * 4.1, dur: .2, vol: vk * .07 });
+      }
+    },
+    hollow(t, m, d, v, o) {   // a soft, wobbly "ooo": spooky but friendly
+      const f = mtof(m);
+      tone(o, t, { type: 'triangle', f, dur: d + .2, hold: Math.max(0, d - .1), a: .06, vol: v * .6, lp: f * 2.2, vib: .014, vibRate: 5, vibDelay: .1 });
+      tone(o, t, { f: f * 2, dur: d + .15, hold: Math.max(0, d - .1), a: .08, vol: v * .12, vib: .014, vibRate: 5, vibDelay: .1 });
+    },
+    airy(t, m, d, v, o) {     // breathy pan flute
+      const f = mtof(m);
+      tone(o, t, { f, dur: d + .25, hold: Math.max(0, d - .1), a: .07, vol: v * .7, vib: .006, vibRate: 4.6, vibDelay: .25 });
+      tone(o, t, { f: f * 2, dur: d + .1, hold: Math.max(0, d - .15), a: .07, vol: v * .07 });
+      noise(o, t, { f: f * 2, q: 2.5, dur: Math.min(.5, d + .12), a: .04, vol: v * .2 });
+    },
   };
   const DRUM = {
     low(t, v, o) { tone(o, t, { f: 120, f2: 55, slide: .18, dur: .32, vol: v }); noise(o, t, { type: 'lowpass', f: 500, dur: .04, vol: v * .3 }); },
@@ -370,6 +397,7 @@
     wood(t, v, o) { tone(o, t, { f: 1050, f2: 820, dur: .06, vol: v * .35 }); },
     woodlo(t, v, o) { tone(o, t, { f: 620, f2: 500, dur: .08, vol: v * .4 }); },
     tom(t, v, o) { tone(o, t, { f: 95, f2: 48, slide: .3, dur: .5, vol: v }); noise(o, t, { type: 'lowpass', f: 300, dur: .08, vol: v * .35 }); },
+    drip(t, v, o) { tone(o, t, { f: 880, f2: 1500, slide: .05, dur: .12, vol: v * .3 }); tone(o, t + .3, { f: 880, f2: 1500, slide: .05, dur: .12, vol: v * .09 }); },   // a water drop and its echo
   };
   function pad(t, midis, dur, vel, dest) {
     const f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'lowpass'; f.frequency.value = 1100;
@@ -381,6 +409,11 @@
       o.connect(f); o.start(t); o.stop(t + dur + .7); return o;
     });
     oscs[oscs.length - 1].onended = () => { oscs.forEach(o => o.disconnect()); f.disconnect(); g.disconnect(); };
+  }
+  function frogCroak(t, dest) {   // a friendly two-note "rib-bit"
+    const f = 150 + Math.random() * 50;
+    tone(dest, t, { type: 'square', f, f2: f * 1.25, dur: .1, a: .01, vol: .035, lp: 900, am: [38, .8] });
+    tone(dest, t + .14, { type: 'square', f: f * 1.3, f2: f * 1.7, dur: .13, a: .01, vol: .04, lp: 1000, am: [38, .8] });
   }
   function birdTrill(t, dest) {
     const base = 2400 + Math.random() * 900, n = 4 + (Math.random() * 5 | 0), pts = [];
@@ -394,6 +427,7 @@
      ch = chord root degree per bar (triads built on the scale). comp/bass patterns: '0'–'3' = chord tone
      (root, third, fifth, octave), 'x' = whole chord, '.' = rest. Drum patterns: 'x' accent, 'o' soft. */
   const MAJOR = [0, 2, 4, 5, 7, 9, 11], DORIAN = [0, 2, 3, 5, 7, 9, 10], PHRYGIAN = [0, 1, 3, 5, 7, 8, 10];
+  const LYDIAN = [0, 2, 4, 6, 7, 9, 11], MINOR = [0, 2, 3, 5, 7, 8, 10];
   const TUNES = {
     savanna: {   // "Savanna Springs": sunny safari, marimba + hand drums + flute
       bpm: 100, root: 55, scale: MAJOR, swing: .12, mel: 12,
@@ -468,6 +502,65 @@
         B: { ch: [5, 3, 1, 4], mel: ['9-9-8-7-5---7---', 'a---9-8-7-------', '8-8-9-8-5-------', '4---6---8---b---'] },
       },
     },
+    /* ---- v4 maps ---- */
+    coast: {   // "Coral Coast": breezy island feel, steel pan over a lazy sway
+      bpm: 96, root: 53, scale: MAJOR, swing: .16, mel: 12,
+      lead: 'steel', alt: 'flute', comp: 'steel', bass: 'pluckbass', pad: .04,
+      vol: { lead: .4, alt: .32, comp: .15, bass: .4, drums: .42 },
+      compPat: '..0..2....1..2..', bassPat: '0.....2...0.....',
+      drums: { low: 'x.........x.....', conga: '...o..o......o..', shaker: 'x.o.o.x.o.o.x.o.', wood: '....x.......x...' },
+      fill: { conga: '..o.o.o.o.xoxox.' },
+      form: ['A', 'B', 'A', 'C'],
+      sec: {
+        A: { ch: [0, 5, 3, 4], mel: ['4---2-4-7---4---', '5---4-2-0-------', '3-4-5---7-5-4---', '4-------..2-4-5-'] },
+        B: { ch: [3, 0, 1, 4], mel: ['7---5-7-9---7---', '8-7-5---4-------', '5-4-5-7-8---5---', '4-------........'] },
+        C: { ch: [0, 5, 3, 4], mel: null },
+      },
+    },
+    cavern: {   // "Crystal Cavern": slow glassy chimes that echo, water drops, a soft glow underneath
+      bpm: 72, root: 57, scale: LYDIAN, swing: 0, mel: 12,
+      lead: 'glass', alt: 'bell', comp: 'bell', bass: 'pluckbass', pad: .09,
+      vol: { lead: .34, alt: .3, comp: .09, bass: .28, drums: .4 },
+      compPat: '0.......2.......', bassPat: '0...............',
+      drums: { drip: '..........o.....', shaker: '....o...........' },
+      fill: { drip: '....o.....x...o.' },
+      form: ['A', 'B', 'A', 'C'],
+      sec: {
+        A: { ch: [0, 1, 0, 4], mel: ['4-------7---6---', '5-------3---1---', '2---4---7-------', '6-------4-------'] },
+        B: { ch: [5, 1, 4, 0], mel: ['9-------7---5---', '8---5---3-------', '6---8---b-------', '9-------7-------'] },
+        C: { ch: [0, 1, 0, 4], mel: null },
+      },
+    },
+    marsh: {   // "Haunted Marsh": a slow tip-toe tune, spooky but friendly, with frogs joining in
+      bpm: 78, root: 50, scale: MINOR, swing: .16, mel: 12,
+      lead: 'hollow', alt: 'mallet', comp: 'mallet', bass: 'pluckbass', pad: .05, frogs: .35,
+      vol: { lead: .4, alt: .34, comp: .16, bass: .38, drums: .4 },
+      compPat: '....2...1...2...', bassPat: '0.......2...0...',
+      drums: { woodlo: 'x.......x.......', wood: '....o.......o.o.', shaker: '..o...o...o...o.' },
+      fill: { wood: '....o...o.o.x.x.', woodlo: 'x.......x...x...' },
+      form: ['A', 'A', 'B', 'C'],
+      sec: {
+        A: { ch: [0, 3, 0, 4], mel: ['0---2-3-4---2---', '3---5-4-3---1---', '0---2-3-4---7---', '6---5-4-2-------'] },
+        B: { ch: [5, 3, 6, 4], mel: ['7---5---7-8-7---', '5---3---5-------', '6---8---a-8-6---', '4-------........'] },
+        C: { ch: [0, 3, 0, 4], mel: null },
+      },
+    },
+    plateau: {   // "Sky Plateau": airy and wide open, a pan flute over long soft chords
+      bpm: 90, root: 55, scale: MAJOR, swing: .06, mel: 12,
+      lead: 'airy', alt: 'bell', comp: 'mallet', bass: 'pluckbass', pad: .08,
+      vol: { lead: .42, alt: .3, comp: .14, bass: .36, drums: .36 },
+      compPat: '0...2...3...2...', bassPat: '0.........2.....',
+      drums: { low: 'x.........x.....', shaker: 'x.o.x.o.x.o.x.o.', conga: '......o.......o.' },
+      fill: { conga: '......o...o.o.oo' },
+      form: ['A', 'B', 'A', 'C'],
+      sec: {
+        A: { ch: [0, 3, 0, 4, 5, 3, 4, 0], mel: [
+          '0---4---7-------', '8---7---5-------', '4---7---9---7---', '8-------6---4---',
+          '9---7---5---7---', 'a---8---7---5---', '6---8---b---8---', '7-------........'] },
+        B: { ch: [3, 0, 3, 4], mel: ['5-7-a---8---7---', '9---7---4-------', '5-7-a---c---a---', 'b-------8-------'] },
+        C: { ch: [0, 3, 0, 4], mel: null },
+      },
+    },
   };
   TUNES.meadow = TUNES.savanna;
   const DEG = 'PQRSTUV0123456789abcde';
@@ -504,6 +597,10 @@
     if (!id) return null;
     if (TUNES[id]) return id;
     const s = String(id).toLowerCase();
+    if (/coast|coral|beach|sea|island|lagoon/.test(s)) return 'coast';
+    if (/cavern|cave|crystal/.test(s)) return 'cavern';
+    if (/marsh|bog|haunt|spook/.test(s)) return 'marsh';
+    if (/plateau|sky|cliff|mesa/.test(s)) return 'plateau';
     if (/jungle|rain|swamp|forest|tropic/.test(s)) return 'jungle';
     if (/frost|snow|ice|tundra|arctic|alpine|winter|glacier/.test(s)) return 'frost';
     if (/volcan|lava|ash|ember|fire/.test(s)) return 'volcano';
@@ -574,6 +671,7 @@
       pad(t, ch, barLen, (tune.pad || .04) * (night ? .8 : 1), sg.out);
     }
     if (tune.birds && Math.random() < tune.birds * (night ? .3 : 1)) birdTrill(t + (Math.random() * 14 | 0) * sd, sg.out);
+    if (tune.frogs && Math.random() < tune.frogs * (night ? 1.4 : 1)) frogCroak(t + (2 + (Math.random() * 6 | 0) * 2) * sd, sg.out);
   }
   function playStep(sg, s, t, sd) {
     const tune = sg.tune, cur = sg.cur, v = tune.vol;

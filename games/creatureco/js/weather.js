@@ -25,7 +25,9 @@
   const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
   /* Odds per season (spring, summer, autumn, winter), in the order of KINDS. `warm` shifts the temperature,
-     `snow` is how white the ground gets in winter (0 = never). */
+     `snow` is how white the ground gets in winter (0 = never).
+     Optional (v4): `mist` (0–1) a standing haze even on clear days, `wind` (0–1) a soft breeze you can always hear,
+     `rainMax` caps how heavy rain gets (below .6 it is always "Light rain"). */
   const CLIMATES = {
     temperate: { warm: 0, snow: 1, odds: [[45, 25, 22, 6, 2, 0], [55, 18, 10, 7, 0, 10], [35, 30, 25, 8, 2, 0], [30, 28, 8, 2, 32, 0]] },
     savanna: { warm: .2, snow: .25, odds: [[60, 20, 14, 5, 0, 1], [62, 12, 4, 4, 0, 18], [60, 22, 12, 4, 0, 2], [55, 28, 10, 2, 5, 0]] },
@@ -33,8 +35,18 @@
     jungle: { warm: .25, snow: 0, odds: [[28, 22, 36, 12, 0, 2], [25, 15, 34, 16, 0, 10], [28, 24, 36, 12, 0, 0], [38, 30, 26, 6, 0, 0]] },
     frost: { warm: -.45, snow: 1, odds: [[38, 26, 10, 2, 24, 0], [50, 25, 17, 5, 3, 0], [32, 28, 8, 2, 30, 0], [22, 23, 0, 0, 55, 0]] },
     volcano: { warm: .35, snow: 0, odds: [[45, 25, 14, 8, 0, 8], [40, 15, 8, 10, 0, 27], [45, 27, 14, 8, 0, 6], [50, 30, 12, 6, 0, 2]] },
+    // v4 maps
+    coast: { warm: .22, snow: 0, wind: .16, rainMax: .8,          // breezy and bright, with quick sea showers
+      odds: [[56, 22, 16, 4, 0, 2], [64, 14, 8, 4, 0, 10], [50, 26, 18, 6, 0, 0], [48, 30, 18, 4, 0, 0]] },
+    cavern: { warm: -.08, snow: .4, mist: .06,                     // a sheltered valley: calm, cool, few storms
+      odds: [[52, 30, 14, 2, 2, 0], [62, 22, 10, 3, 0, 3], [46, 34, 16, 2, 2, 0], [40, 32, 6, 0, 22, 0]] },
+    marsh: { warm: .05, snow: .3, mist: .2, rainMax: .58,          // misty: lots of cloud and light rain, hardly ever a storm
+      odds: [[24, 40, 32, 3, 1, 0], [34, 36, 24, 4, 0, 2], [18, 42, 36, 3, 1, 0], [20, 42, 26, 1, 11, 0]] },
+    plateau: { warm: -.18, snow: .8, wind: .28,                    // high and windy: big skies, cool air, snowy winters
+      odds: [[50, 30, 10, 4, 6, 0], [62, 22, 8, 6, 0, 2], [44, 34, 10, 4, 8, 0], [34, 28, 2, 0, 36, 0]] },
   };
-  const MAP_CLIMATE = { meadow: 'temperate', savanna: 'savanna', desert: 'desert', jungle: 'jungle', frost: 'frost', volcano: 'volcano' };
+  const MAP_CLIMATE = { meadow: 'temperate', savanna: 'savanna', desert: 'desert', jungle: 'jungle', frost: 'frost', volcano: 'volcano',
+    coast: 'coast', cavern: 'cavern', marsh: 'marsh', plateau: 'plateau' };
   function climateId(p) {
     if (!p) return 'temperate';
     if (MAP_CLIMATE[p.map]) return MAP_CLIMATE[p.map];
@@ -160,6 +172,7 @@
     const rnd = (a, b) => a + Math.random() * (b - a);
     let len = kind === 'clear' ? rnd(6, 14) : kind === 'cloudy' ? rnd(5, 10) : kind === 'rain' ? rnd(4, 9) : kind === 'storm' ? rnd(2, 5) : kind === 'snow' ? rnd(5, 12) : Math.max(3, 19 - p.hour);
     w.kind = kind; w.power = +rnd(.4, 1).toFixed(2); w.until = +(absHour(p) + len).toFixed(2);
+    if (kind === 'rain' && clim.rainMax && w.power > clim.rainMax) w.power = +Math.max(.4, clim.rainMax - Math.random() * .15).toFixed(2);
     refresh(p);
     if (quiet || kind === prev || !CC.ui || !CC.ui.toast) return;
     const say = kind === 'storm' ? 'A thunderstorm is rolling in. Fewer visitors will come until it passes.'
@@ -206,6 +219,7 @@
   function aimLook() {
     const k = W.kind, pw = W.power;
     aimGloom = k === 'cloudy' ? .28 : k === 'rain' ? .4 + pw * .2 : k === 'storm' ? .85 : k === 'snow' ? .3 + pw * .15 : 0;
+    if (clim.mist && S.park) aimGloom = Math.max(aimGloom, clim.mist + (k === 'cloudy' ? .12 : 0));   // misty maps keep a soft haze
     aimWarm = k === 'heat' ? 1 : 0;
     aimSnowy = k === 'snow' ? 1 : 0;
     aimMode = k === 'snow' ? 'snow' : (k === 'rain' || k === 'storm') ? 'rain' : '';
@@ -317,6 +331,7 @@
           if (k === 'rain') rain = .35 + pw * .5; else if (k === 'storm') { rain = 1; wind = .55; }
           else if (k === 'snow') wind = .35 + pw * .4;
           else if (k === 'cloudy' && W.season >= 2) wind = .14;
+          if (clim.wind) wind = Math.max(wind, clim.wind * (k === 'clear' || k === 'heat' ? .7 : 1));   // breezy maps
         }
         CC.audio.ambience(rain, wind);
       }

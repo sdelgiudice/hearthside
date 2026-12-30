@@ -352,7 +352,7 @@
     goalValue: k => goalValue(k),
     goalItem: (k, need, a) => goalItem(k, need, a),
     goalLabel: (k, need) => (GOAL_LABEL[k] || (v => k + ' ' + v))(need),
-    goalsChanged() { goalCache = null; },
+    goalsChanged() { goalCache = null; exCache = null; },
     postScores: () => postScores(),
     /* Record a medal level (0–3) for this park's map. Returns true when it beats the player's best on that map. */
     setMedal(mapId, tier) {
@@ -534,6 +534,199 @@
     }
   }
 
+  /* ---------- v4 map tools: ramps and a general plant scatterer (new maps only) ---------- */
+  /* Ramps: [{ a: [x, z], b: [x, z], h0, h1, w }]. Returns the level of the ramp at a corner, or null when off every ramp. */
+  function rampH(ramps, x, z) {
+    for (const R of ramps) {
+      const dx = R.b[0] - R.a[0], dz = R.b[1] - R.a[1], L = dx * dx + dz * dz;
+      const t = L ? CC.clamp(((x - R.a[0]) * dx + (z - R.a[1]) * dz) / L, 0, 1) : 0;
+      if (Math.hypot(x - R.a[0] - dx * t, z - R.a[1] - dz * t) <= R.w) return CC.BASE + CC.lerp(R.h0, R.h1, t);
+    }
+    return null;
+  }
+  /* Scatter starting scenery. pick(x, z, r) → a list of object ids to choose from, or null to leave the tile bare.
+     Ids the game doesn't have are skipped, and nothing lands on water, cliffs, paths or the entrance. */
+  function scatter(seed, max, tries, pick) {
+    const r = CC.rng(seed ^ 0x5ca7), W = CC.world; if (!W || !W.DEFS || !W.addObject) return 0;
+    let placed = 0;
+    for (let i = 0; i < tries && placed < max; i++) {
+      const x = 2 + (r() * (N - 4) | 0), z = 2 + (r() * (N - 4) | 0);
+      if (entDist(x, z) < 3 || T.flooded(x, z) || T.steep(x, z) || (W.path && W.path(x, z))) continue;
+      const list = (pick(x, z, r) || []).filter(id => W.DEFS[id]); if (!list.length) continue;
+      const id = list[r() * list.length | 0];
+      if (W.placeProblem && W.placeProblem(W.DEFS[id], x, z, 0)) continue;
+      if (W.addObject(id, x, z, 0)) placed++;
+    }
+    return placed;
+  }
+  /* 1 for every dry tile within `reach` tiles of water. */
+  function nearWater(reach) {
+    const wet = new Uint8Array(N * N);
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (T.flooded(x, z))
+      for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) { const xx = x + dx, zz = z + dz; if (T.inside(xx, zz)) wet[zz * N + xx] = 1; }
+    return wet;
+  }
+
+  /* Coral Coast: the sea along the north, two deep bays, sandy islets, a rocky headland and a lagoon. */
+  function coastGeo(seed) {
+    const r0 = CC.rng(seed ^ 0xc0a57), ph = r0() * 6.28;
+    const bays = [{ x: 13 + r0() * 7, d: 9 + r0() * 5, w: 4.5 + r0() * 2 }, { x: 45 + r0() * 7, d: 10 + r0() * 6, w: 5 + r0() * 2 }];
+    const isles = []; for (let i = 0; i < 3; i++) isles.push({ x: 10 + i * 20 + r0() * 8, z: 5 + r0() * 3.5, r: 2 + r0() * 1.2 });
+    const side = r0() < .5 ? -1 : 1, lag = { x: 32 + side * (17 + r0() * 5), z: 38 + r0() * 6, r: 3.6 + r0() * 1.2 };
+    const shore = x => { let s = 12.5 + Math.sin(x * .21 + ph) * 2 + Math.sin(x * .47 + ph * 2) * .8; for (const b of bays) { const k = (x - b.x) / b.w; s += b.d * Math.exp(-k * k); } return s; };
+    const hx = (bays[0].x + bays[1].x) / 2 + (r0() - .5) * 4, head = { x: hx, z: shore(hx) + 4.5 };
+    return { isles, lag, shore, head };
+  }
+  function genCoast(seed) {
+    const G = coastGeo(seed), B = CC.BASE, hyp = Math.hypot;
+    shape(seed, (x, z, c) => {
+      for (const i of G.isles) { const d = hyp(x - i.x, z - i.z); if (d < i.r) return B; if (d < i.r + 1.3) return 1; }
+      const dl = hyp(x - G.lag.x, z - G.lag.z); if (dl < G.lag.r) return dl < G.lag.r - 1.4 ? 0 : 1;
+      const w = z - G.shore(x);
+      if (w < .6) return w < -1.5 ? 0 : 1;
+      const dunes = Math.max(0, c.n[0](x / 9, z / 9) * .65 + c.n[1](x / 4, z / 4) * .35 - .56) * 9;
+      const headland = Math.max(0, 5 - hyp(x - G.head.x, z - G.head.z) * 1.1);
+      return B + dunes * CC.clamp((w - 3) / 5, 0, 1) * CC.clamp((dl - G.lag.r - 1) / 3, 0, 1) + headland;
+    }, (x, z, c) => {
+      const cx = x + .5, cz = z + .5, w = cz - G.shore(cx);
+      for (const i of G.isles) if (hyp(cx - i.x, cz - i.z) < i.r + 1.6) return CC.T.sand;
+      if (hyp(cx - G.lag.x, cz - G.lag.z) < G.lag.r + 2.2) return CC.T.sand;
+      if (w < 3 + c.n[2](x / 5, z / 5) * 3.5) return CC.T.sand;
+      if (c.n[3](x / 2.5, z / 2.5) > .86) return CC.T.dirt;
+      return c.n[2](x / 7, z / 7) > .62 ? CC.T.savanna : CC.T.grass;
+    }, 2);
+  }
+  function decorCoast(seed) {
+    const wet = nearWater(3);
+    scatter(seed, 75, 1800, (x, z, r) => wet[z * N + x] ? (r() < .3 ? ['palm', 'palm', 'palm', 'rocks', 'tallgrass'] : null)
+      : r() < .045 ? ['palm', 'bush', 'tallgrass', 'flowers', 'bush'] : null);
+  }
+
+  /* Crystal Cavern: a winding valley between tall rock walls, with side chambers, a still pool and ramps up to the cliff tops. */
+  function cavernGeo(seed) {
+    const r0 = CC.rng(seed ^ 0xca7e), ph = r0() * 6.28, ph2 = r0() * 6.28, s0 = r0() < .5 ? -1 : 1;
+    const cx = z => 32 + Math.sin(z * .1 + ph) * 5.5 * CC.clamp((46 - z) / 12, 0, 1);
+    const hw = z => 11.5 + Math.sin(z * .16 + ph2) * 2.2 + Math.max(0, z - 48) * .5;
+    const alc = [14, 26, 38].map((zz, i) => { const z = zz + (r0() - .5) * 4, s = i % 2 ? -s0 : s0; return { x: cx(z) + s * (hw(z) + 2.5), z, r: 5.5 + r0() * 1.5 }; });
+    const pz = 10 + r0() * 3, pool = { x: cx(pz) + (r0() - .5) * 6, z: pz, r: 3 + r0() };
+    const ramp = (z, s) => ({ a: [cx(z) + s * (hw(z) - .5), z], b: [cx(z) + s * (hw(z) + 7.5), z], h0: 0, h1: 6, w: 1.7 });
+    const ramps = [ramp(26 + (r0() - .5) * 2, s0), ramp(40 + r0() * 2, -s0)];
+    /* below 0 = valley floor, above 0 = how far into the rock */
+    const wall = (x, z) => { let d = Math.abs(x - cx(z)) - hw(z); for (const a of alc) d = Math.min(d, Math.hypot(x - a.x, z - a.z) - a.r); return Math.max(d, 4.5 - z); };
+    return { pool, ramps, wall };
+  }
+  function genCavern(seed) {
+    const G = cavernGeo(seed), B = CC.BASE, hyp = Math.hypot;
+    shape(seed, (x, z, c) => {
+      const rh = rampH(G.ramps, x, z); if (rh != null) return rh;
+      const d = G.wall(x, z);
+      if (d > 0) return B + Math.min(6 + (c.n[0](x / 9, z / 9) > .55 ? 2 : 0), d * 3.4);
+      const dp = hyp(x - G.pool.x, z - G.pool.z); if (dp < G.pool.r) return dp < G.pool.r - 1.4 ? 0 : 1;
+      return B + (d < -3 && dp > G.pool.r + 2 && c.n[1](x / 4, z / 4) > .84 ? 1 : 0);
+    }, (x, z, c) => {
+      const cx = x + .5, cz = z + .5, d = G.wall(cx, cz);
+      if (rampH(G.ramps, cx, cz) != null) return CC.T.dirt;
+      if (d > 0) return c.n[3](x / 6, z / 6) > .62 ? CC.T.dirt : c.n[2](x / 5, z / 5) > .72 ? CC.T.grass : CC.T.rock;
+      if (hyp(cx - G.pool.x, cz - G.pool.z) < G.pool.r + 1.6) return CC.T.mud;
+      if (c.n[2](x / 5, z / 5) > .62) return CC.T.rock;
+      return c.n[3](x / 4, z / 4) > .64 ? CC.T.grass : CC.T.dirt;
+    }, 3);
+  }
+  function decorCavern(seed) {
+    const G = cavernGeo(seed);
+    scatter(seed, 85, 2600, (x, z, r) => {
+      const cx = x + .5, cz = z + .5, d = G.wall(cx, cz);
+      if (rampH(G.ramps, cx, cz) != null) return null;
+      if (Math.hypot(cx - G.pool.x, cz - G.pool.z) < G.pool.r + 3) return r() < .3 ? ['fern', 'crystal', 'fern', 'rocks'] : null;
+      if (d <= 0 && d > -2.6) return r() < .4 ? ['crystal', 'crystal', 'crystal', 'boulder', 'rocks'] : null;   // crystals line the foot of the walls
+      if (d <= 0) return r() < .035 ? ['rocks', 'boulder', 'fern', 'bush', 'crystal'] : null;
+      return r() < .04 ? ['crystal', 'boulder', 'pine', 'rocks'] : null;
+    });
+  }
+
+  /* Haunted Marsh: low, muddy ground full of pools, two wide meres dotted with islets, and grassy hummocks. */
+  function marshGeo(seed) {
+    const r0 = CC.rng(seed ^ 0x3a55), ph = r0() * 6.28;
+    const meres = [{ x: 11 + r0() * 7, z: 16 + r0() * 12, r: 5.5 + r0() * 1.5 }, { x: 46 + r0() * 7, z: 24 + r0() * 14, r: 5.5 + r0() * 1.5 }];
+    /* how boggy a spot is: low = pool, high = hummock. A drier spine runs north from the gate. */
+    const bog = (x, z, c) => c.n[0](x / 9, z / 9) * .6 + c.n[1](x / 4, z / 4) * .4 + CC.clamp(1 - Math.abs(x - 32 - Math.sin(z * .13 + ph) * 4) / 7, 0, 1) * .2
+      + CC.clamp(1 - entDist(x, z) / 11, 0, 1) * .35;                // and the ground by the gate is always firm
+    return { meres, bog };
+  }
+  function genMarsh(seed) {
+    const G = marshGeo(seed), B = CC.BASE, hyp = Math.hypot;
+    shape(seed, (x, z, c) => {
+      if (entDist(x, z) > 9) for (const m of G.meres) { const d = hyp(x - m.x, z - m.z); if (d < m.r) return c.n[2](x / 3, z / 3) > .7 ? B : d < m.r - 1.3 ? 0 : 1; }
+      const b = G.bog(x, z, c);
+      if (b < .39) return b < .33 ? 0 : 1;
+      return b > .62 ? B + Math.min(3, (b - .62) * 12) : B;
+    }, (x, z, c) => {
+      const cx = x + .5, cz = z + .5, b = G.bog(cx, cz, c);
+      for (const m of G.meres) if (hyp(cx - m.x, cz - m.z) < m.r + 1.6) return CC.T.mud;
+      if (b < .5) return CC.T.mud;
+      if (b > .62) return CC.T.grass;
+      if (c.n[3](x / 3, z / 3) > .74) return CC.T.dirt;
+      return c.n[2](x / 6, z / 6) > .5 ? CC.T.grass : CC.T.mud;
+    });
+  }
+  function decorMarsh(seed) {
+    const wet = nearWater(2);
+    scatter(seed, 85, 2200, (x, z, r) => wet[z * N + x] ? (r() < .22 ? ['deadtree', 'tallgrass', 'fern', 'fern', 'tallgrass'] : null)
+      : r() < .05 ? ['deadtree', 'deadtree', 'bush', 'tallgrass', 'boulder', 'fern'] : null);
+  }
+
+  /* Sky Plateau: three flat-topped mesas high above a sheltered valley, joined by ramps. */
+  function plateauGeo(seed) {
+    const r0 = CC.rng(seed ^ 0x9e7a), j = () => (r0() - .5) * 3;
+    const mesas = [
+      { id: 'w', x: 13 + j(), z: 33 + j(), hx: 9, hz: 15, top: 5 },
+      { id: 'e', x: 51 + j(), z: 33 + j(), hx: 9, hz: 15, top: 5 },
+      { id: 'n', x: 32 + j(), z: 12 + j() * .6, hx: 18, hz: 7, top: 8 },
+    ];
+    const pond = { x: 32 + (r0() - .5) * 4, z: 27 + r0() * 3, r: 2.8 + r0() };
+    const zw = 34 + r0() * 7, ze = 34 + r0() * 7;
+    const ramps = [
+      { a: [29.5, zw], b: [20.5, zw], h0: 0, h1: 5, w: 1.7 }, { a: [34.5, ze], b: [43.5, ze], h0: 0, h1: 5, w: 1.7 },   // valley → west and east mesas
+      { a: [17, 26], b: [17, 17.5], h0: 5, h1: 8, w: 1.7 }, { a: [47, 26], b: [47, 17.5], h0: 5, h1: 8, w: 1.7 },       // → the high north mesa
+    ];
+    /* how far inside a mesa a spot is (above 0 = on it) */
+    const inside = (m, x, z, c) => Math.min(m.hx - Math.abs(x - m.x), m.hz - Math.abs(z - m.z)) + (c.n[0](x / 5, z / 5) - .5) * 3;
+    const on = (x, z, c) => { let best = null, top = 0; for (const m of mesas) if (inside(m, x, z, c) > .4 && m.top > top) { best = m; top = m.top; } return best; };
+    return { mesas, pond, ramps, inside, on };
+  }
+  function genPlateau(seed) {
+    const G = plateauGeo(seed), B = CC.BASE, hyp = Math.hypot;
+    shape(seed, (x, z, c) => {
+      const rh = rampH(G.ramps, x, z); if (rh != null) return rh;
+      let l = 0; for (const m of G.mesas) { const d = G.inside(m, x, z, c); if (d > 0) l = Math.max(l, Math.min(m.top, d * 4)); }
+      if (l > 0) return B + l;
+      const dp = hyp(x - G.pond.x, z - G.pond.z); if (dp < G.pond.r) return dp < G.pond.r - 1.4 ? 0 : 1;
+      return B;
+    }, (x, z, c) => {
+      const cx = x + .5, cz = z + .5, m = G.on(cx, cz, c);
+      if (rampH(G.ramps, cx, cz) != null) return CC.T.dirt;
+      if (m) {
+        if (c.n[3](x / 3, z / 3) > .8) return CC.T.rock;
+        if (m.id === 'n') return c.n[2](x / 5, z / 5) > .47 ? CC.T.snow : CC.T.grass;
+        return c.n[2](x / 6, z / 6) > .6 ? CC.T.savanna : CC.T.grass;
+      }
+      if (hyp(cx - G.pond.x, cz - G.pond.z) < G.pond.r + 1.5) return CC.T.sand;
+      if (c.n[3](x / 3, z / 3) > .76) return CC.T.rock;
+      return c.n[2](x / 6, z / 6) > .48 ? CC.T.grass : CC.T.dirt;
+    }, 3);
+  }
+  function decorPlateau(seed) {
+    const G = plateauGeo(seed), c = { n: [null] };
+    { const r = CC.rng(seed); c.n[0] = valueNoise(r); }          // the same first noise layer the terrain used
+    scatter(seed, 80, 2400, (x, z, r) => {
+      const cx = x + .5, cz = z + .5, m = G.on(cx, cz, c);
+      if (rampH(G.ramps.map(R => Object.assign({}, R, { w: 2.6 })), cx, cz) != null) return null;
+      if (m) return r() > .05 ? null : m.id === 'n' ? ['icepine', 'icepine', 'pine', 'boulder', 'rocks'] : ['pine', 'pine', 'boulder', 'rocks', 'tallgrass', 'bush'];
+      if (Math.hypot(cx - G.pond.x, cz - G.pond.z) < G.pond.r + 3) return r() < .3 ? ['tallgrass', 'bush', 'flowers'] : null;
+      return r() < .035 ? ['bush', 'tallgrass', 'rocks', 'oak', 'boulder'] : null;
+    });
+  }
+
   const maps = [
     { id: 'meadow', name: 'Green Meadows', blurb: 'Rolling grassland with a pond.', campaign: false, startMoney: CC.START_MONEY.freeform, research: [], music: 'meadow',
       generate: seed => T.generate(seed) },
@@ -548,9 +741,22 @@
     { id: 'frost', name: 'Frostpeak Valley', blurb: 'Snowy mountains around a frozen lake. Chilly and tough.', campaign: true, startMoney: 30000, research: ['fence_chain', 'enrich_shelters'], music: 'frost', prev: 'jungle',
       generate: genFrost, decorate: seed => decorate(seed, ['pine', 'rocks'], ['icepine', 'icepine', 'pine', 'boulder']),
       goals: { bronze: { stars: 3, species: 6 }, silver: { stars: 3.5, guestsTotal: 800, species: 12, creatures: 5 }, gold: { stars: 4.5, guestsTotal: 2000, species: 18, money: 100000 } } },
-    { id: 'volcano', name: 'Volcano Isle', blurb: 'Ash, rock and a rumbling volcano. Home of dinosaurs. The hardest map.', campaign: true, startMoney: 30000, research: ['fence_chain', 'fence_stone'], music: 'volcano', prev: 'frost',
+    { id: 'volcano', name: 'Volcano Isle', blurb: 'Ash, rock and a rumbling volcano. Home of dinosaurs.', campaign: true, startMoney: 30000, research: ['fence_chain', 'fence_stone'], music: 'volcano', prev: 'frost',
       generate: genVolcano, decorate: seed => decorate(seed, ['palm', 'fern'], ['deadtree', 'rocks', 'boulder', 'crystal']),
       goals: { bronze: { stars: 3, species: 8, dinos: 1 }, silver: { stars: 4, guestsTotal: 1000, dinos: 3, creatures: 4 }, gold: { stars: 4.5, guestsTotal: 2500, species: 20, dinos: 6, money: 150000 } } },
+    // v4: the tour goes on. Each map leans on one special kind of exhibit.
+    { id: 'coast', name: 'Coral Coast', blurb: 'Sandy bays, islets and warm sea. Made for aquarium tanks.', campaign: true, startMoney: 30000, research: ['fence_chain', 'exhibit_tank'], music: 'coast', climate: 'coast', prev: 'volcano',
+      generate: genCoast, decorate: decorCoast,
+      goals: { bronze: { stars: 3, species: 8, tankSpecies: 1 }, silver: { stars: 4, guestsTotal: 1200, species: 12, tankSpecies: 2 }, gold: { stars: 4.5, guestsTotal: 3000, species: 20, tankSpecies: 3, tunnels: 1, money: 150000 } } },
+    { id: 'cavern', name: 'Crystal Cavern', blurb: 'A valley between rock walls that glitter with crystals.', campaign: true, startMoney: 30000, research: ['fence_chain', 'fence_stone', 'creature_lore', 'exhibit_themes'], music: 'cavern', climate: 'cavern', prev: 'coast',
+      generate: genCavern, decorate: decorCavern,
+      goals: { bronze: { stars: 3, species: 8, creatures: 2, themedSpecies: 1 }, silver: { stars: 4, guestsTotal: 1500, species: 13, creatures: 5, themedSpecies: 2 }, gold: { stars: 4.5, guestsTotal: 3200, species: 21, creatures: 8, themedSpecies: 4, money: 160000 } } },
+    { id: 'marsh', name: 'Haunted Marsh', blurb: 'Misty mud flats, pools and islets. Best after dark.', campaign: true, startMoney: 28000, research: ['fence_chain', 'enrich_shelters', 'creature_lore', 'creature_lore2'], music: 'marsh', climate: 'marsh', prev: 'cavern',
+      generate: genMarsh, decorate: decorMarsh,
+      goals: { bronze: { stars: 3, species: 9, nocturnal: 1 }, silver: { stars: 4, guestsTotal: 1800, species: 14, nocturnal: 3 }, gold: { stars: 4.5, guestsTotal: 3500, species: 22, nocturnal: 5, money: 175000 } } },
+    { id: 'plateau', name: 'Sky Plateau', blurb: 'Windy flat-topped cliffs joined by ramps. The last and hardest map.', campaign: true, startMoney: 28000, research: ['fence_chain', 'fence_stone', 'exhibit_aviary', 'rides_jeep', 'rides_sky'], music: 'plateau', climate: 'plateau', prev: 'marsh',
+      generate: genPlateau, decorate: decorPlateau,
+      goals: { bronze: { stars: 3, species: 9, aviarySpecies: 1 }, silver: { stars: 4, guestsTotal: 2000, species: 15, aviarySpecies: 2, rides: 1 }, gold: { stars: 4.5, guestsTotal: 4000, species: 24, aviarySpecies: 3, rides: 2, money: 200000 } } },
   ];
   /* Which mode the new-park screen is showing right now ('' when it can't be told). The map list there is
      drawn from these definitions, so the blurbs say which campaign style a map belongs to. */
@@ -560,6 +766,13 @@
     const text = m.blurb;
     Object.defineProperty(m, 'blurb', { enumerable: true, configurable: true, get: () => newParkMode() === 'campaign' ? `Map tour ${i + 1} of ${TOUR.length} · ${text}` : text });
   });
+  /* A goal never asks for more kinds than the game has (the species list can change between versions). */
+  const KIND_OF = { tankSpecies: sp => sp.habitat === 'tank', aviarySpecies: sp => sp.habitat === 'aviary', nocturnal: sp => !!sp.nocturnal };
+  for (const m of maps) for (const t in m.goals || {}) for (const k in KIND_OF) {
+    if (!(k in m.goals[t]) || !CC.SPECIES) continue;
+    const have = Object.values(CC.SPECIES).filter(KIND_OF[k]).length;
+    if (!have) delete m.goals[t][k]; else if (m.goals[t][k] > have) m.goals[t][k] = have;
+  }
   CC.MAPS = {};
   for (const m of maps) {
     if (m.campaign) {
@@ -571,18 +784,52 @@
   }
   CC.MAP_ORDER = maps.filter(m => m.campaign).map(m => m.id);
   /* Map-making tools for zones.js (the Grand Zoo map). */
-  park.mapgen = { shape, lineDist, valueNoise, entDist, newParkMode };
+  park.mapgen = { shape, lineDist, valueNoise, entDist, newParkMode, rampH, scatter, nearWater };
 
   /* ================= Goals and medals ================= */
   const GOAL_TEXT = {
     stars: v => `★ ${v} rating`, species: v => `${v} species`, guestsTotal: v => `${v.toLocaleString()} visitors in total`,
-    money: v => `${CC.fmtMoney(v)} in the bank`, animals: v => `${v} animals`, dinos: v => `${v} dinosaurs`, creatures: v => `${v} creatures`,
+    money: v => `${CC.fmtMoney(v)} in the bank`, animals: v => `${v} animals`, dinos: v => `${v} dinosaurs`, creatures: v => `${v} creatures`,    // v4
+    tankSpecies: v => `${v} species in aquarium tanks`, aviarySpecies: v => `${v} species in aviaries`,
+    themedSpecies: v => `${v} creature${v === 1 ? '' : 's'} in a themed biome they love`, nocturnal: v => `${v} species that wake at night`,
+    rides: v => `${v} ride${v === 1 ? '' : 's'} running`, tunnels: v => `${v} underwater tunnel${v === 1 ? '' : 's'}`,
   };
   /* Short labels for the on-screen goal tracker. */
   const GOAL_LABEL = {
     stars: v => `Reach ${v} star${v === 1 ? '' : 's'}`, species: v => `Have ${v} species`, guestsTotal: v => `Welcome ${v.toLocaleString()} visitors`,
-    money: v => `Have ${CC.fmtMoney(v)} in the bank`, animals: v => `Have ${v} animals`, dinos: v => `Have ${v} dinosaur${v === 1 ? '' : 's'}`, creatures: v => `Have ${v} creature${v === 1 ? '' : 's'}`,
+    money: v => `Have ${CC.fmtMoney(v)} in the bank`, animals: v => `Have ${v} animals`, dinos: v => `Have ${v} dinosaur${v === 1 ? '' : 's'}`, creatures: v => `Have ${v} creature${v === 1 ? '' : 's'}`,    // v4
+    tankSpecies: v => v === 1 ? 'Keep a species in an aquarium tank' : `Keep ${v} species in aquarium tanks`,
+    aviarySpecies: v => v === 1 ? 'Keep a species in an aviary' : `Keep ${v} species in aviaries`,
+    themedSpecies: v => v === 1 ? 'Give a creature a themed biome it loves' : `Give ${v} kinds of creature a themed biome they love`,
+    nocturnal: v => v === 1 ? 'Have a species that wakes at night' : `Have ${v} species that wake at night`,
+    rides: v => v === 1 ? 'Have a ride running' : `Have ${v} rides running`,
+    tunnels: v => v === 1 ? 'Build an underwater tunnel' : `Build ${v} underwater tunnels`,
   };
+  /* v4 goal counts that depend on where animals live. One pass over the animals, kept for a moment.
+     tank / aviary: species living in that kind of exhibit. themed: creature species living in an enclosure whose
+     centerpiece is the theme they like best. noct: species in the zoo that wake at night. */
+  let exCache = null, exAt = 0;
+  function exhibitInfo() {
+    const p = S.park, now = Date.now();
+    if (exCache && exCache.park === p && now - exAt < 700) return exCache;
+    const out = { park: p, tank: new Set(), aviary: new Set(), themed: new Set(), noct: new Set(), rides: 0, tunnels: 0 };
+    try {
+      const A = CC.animals, W = CC.world, SP = CC.SPECIES || {};
+      for (const a of (A && A.list ? A.list() : []) || []) {
+        const sp = a && SP[a.sp]; if (!sp) continue;
+        if (sp.nocturnal) out.noct.add(a.sp);
+        if (a.escaped || a.home == null) continue;
+        const enc = W && W.encById && W.encById.get(a.home); if (!enc) continue;
+        if (enc.kind === 'tank') out.tank.add(a.sp); else if (enc.kind === 'aviary') out.aviary.add(a.sp);
+        if (sp.theme === 'creature' && sp.etheme && enc.theme === sp.etheme) out.themed.add(a.sp);
+      }
+      for (const e of (W && W.enclosures) || []) if (e.tunnel) out.tunnels++;
+      if (!out.tunnels && CC.attractions && CC.attractions.list) for (const t of CC.attractions.list() || []) if (/^tunnel:/.test(String(t.id))) out.tunnels++;
+    } catch (e) {}
+    try { if (CC.rides && CC.rides.stats) out.rides = num((CC.rides.stats() || {}).open); } catch (e) {}
+    exCache = out; exAt = now;
+    return out;
+  }
   function goalValue(k, a) {
     const p = S.park; a = a || animalInfo();
     switch (k) {
@@ -593,6 +840,12 @@
       case 'animals': return a.count;
       case 'dinos': return a.dinos;
       case 'creatures': return a.creatures;
+      case 'tankSpecies': return exhibitInfo().tank.size;
+      case 'aviarySpecies': return exhibitInfo().aviary.size;
+      case 'themedSpecies': return exhibitInfo().themed.size;
+      case 'nocturnal': return exhibitInfo().noct.size;
+      case 'rides': return exhibitInfo().rides;
+      case 'tunnels': return exhibitInfo().tunnels;
     }
     return 0;
   }
@@ -963,7 +1216,7 @@
       p.parkd.research.done = [...done];
       p.rating = Math.round(park.rating * 100) / 100;
     },
-    unload() { done = new Set(); park.rating = 0; park.fame = 0; park.medal = 0; goalCache = null; },
+    unload() { done = new Set(); park.rating = 0; park.fame = 0; park.medal = 0; goalCache = null; exCache = null; },
     hour(h) {
       if (!S.park || !S.park.parkd) return;
       researchHour();

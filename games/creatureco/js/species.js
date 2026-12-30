@@ -2,6 +2,7 @@
 /* ============ Species: every resident the zoo can keep ============
    CC.SPECIES[id] and CC.SPECIES_ORDER (see docs/API.md "Species").
    `model` holds parameters only models.js reads: plan (body layout), palette and features.
+   v4: `nocturnal: true` = asleep by day, awake at night (new species plus the four ghost creatures of the first 70 only).
    v3 fields: `habitat` ('tank' | 'aviary' | null: the special exhibit it must live in) and `etheme` (the themed exhibit a
    creature likes best: volcano, lagoon, garden, storm, glacier, crystal, grove).
    Palette keys: b body, u belly, h head, a accent, d dark (feet, nose), m mane/extra, g glow. */
@@ -20,7 +21,8 @@
     SP[s.id] = s;
   }
   const HERBIVORES = ['zebra', 'giraffe', 'redpanda', 'penguin', 'parasaur', 'pachy', 'sproutle', 'puddlewig', 'zapkit', 'pebblit', 'frostnip', 'puffwing',
-    'meerkat', 'kangaroo', 'camel', 'flamingo', 'compy', 'gallimimus', 'turniptoe', 'rubblet'];
+    'meerkat', 'kangaroo', 'camel', 'flamingo', 'compy', 'gallimimus', 'turniptoe', 'rubblet',
+    'capybara', 'ibex', 'fennec', 'protoceratops', 'iguanodon', 'drizzlekid', 'reedling', 'rimefawn'];
 
   /* ---------------- real animals ---------------- */
   add({ id: 'lion', name: 'Lion', theme: 'animal', desc: 'The king of the savanna naps 20 hours a day and roars the rest.',
@@ -106,7 +108,7 @@
   add({ id: 'redpanda', name: 'Red panda', theme: 'animal', desc: 'A fluffy bamboo muncher with a tail like a striped scarf.',
     price: 500, size: .7, space: 4, group: [1, 3],
     terrain: { grass: .6, dirt: .2, rock: .2 }, foliage: ['jungle', 'alpine'], foliageWant: .25, rocksWant: .1,
-    diet: 'bamboo', foodCost: 5, danger: 0, strength: 2, nocturnal: true,
+    diet: 'bamboo', foodCost: 5, danger: 0, strength: 2,
     lifespan: 340, adultAge: 15, breed: { kind: 'live', every: 14, litter: [1, 2] }, appeal: 7, call: 'squeak',
     model: { plan: 'quad', c: { b: '#c4541e', u: '#2a1a14', h: '#d0642a', d: '#2a1a14', a: '#f6efe2', m: '#8a3a18' },
       body: [.3, .26, .5], legH: .16, legW: .09, neck: [.05, 25, .18], head: [.3, .26, .24], snout: [.1, .08, .08], eye: 'cute', ears: 'pointy',
@@ -200,6 +202,117 @@
     lifespan: 500, adultAge: 22, breed: { kind: 'live', every: 26, litter: [1, 1] }, appeal: 9, call: 'chirp',
     model: { plan: 'fish', fluke: 'h', c: { b: '#6a8aa6', u: '#e8eef2', h: '#6a8aa6', d: '#3a5068', a: '#3a5068', m: '#587896' },
       body: [.42, .44, 1.2], head: [.36, .36, .4], snout: [.14, .11, .3], eye: 'calm', dorsal: .6, tailLen: .5, feat: { smile: 1 } } });
+
+  /* ---- more real animals (v4): coast, cliffs, marsh and night shift. `nocturnal: true` = asleep by day, awake at night. ---- */
+  add({ id: 'capybara', name: 'Capybara', theme: 'animal', desc: 'The biggest rodent in the world, and the calmest. Everybody wants to sit next to it.',
+    price: 1100, size: 1.0, space: 6, group: [3, 8],
+    terrain: { grass: .4, mud: .3, water: .3 }, foliage: ['swamp'], foliageWant: .12, swim: true, needsWater: true,
+    diet: 'plants', foodCost: 8, danger: 0, strength: 3,
+    lifespan: 340, adultAge: 14, breed: { kind: 'live', every: 16, litter: [1, 3] }, appeal: 6, call: 'squeak',
+    model: { plan: 'quad', c: { b: '#a87a4a', u: '#c8a070', h: '#a87a4a', d: '#3a2618', a: '#8a6038', m: '#8a6038' },
+      body: [.42, .4, .7], legH: .16, legW: .1, neck: [.06, 15, .26], head: [.26, .26, .3], snout: [.2, .18, .16], snoutC: 'b', eye: 'calm', eyeSize: .9, ears: 'small',
+      tail: null, feat: { nostrils: 1 } } });
+
+  add({ id: 'fennec', name: 'Fennec fox', theme: 'animal', desc: 'A pocket-sized desert fox with ears like satellite dishes. It can hear a beetle walking under the sand.',
+    price: 1300, size: .6, space: 4, group: [2, 5],
+    terrain: { sand: .7, dirt: .2, rock: .1 }, foliage: ['desert'], foliageWant: .06, rocksWant: .08, nocturnal: true,
+    diet: 'insects', foodCost: 5, danger: 0, strength: 1,
+    lifespan: 300, adultAge: 12, breed: { kind: 'live', every: 16, litter: [1, 3] }, appeal: 7, call: 'squeak',
+    model: { plan: 'quad', c: { b: '#ecd4a0', u: '#fbf2dc', h: '#ecd4a0', d: '#2a1c14', a: '#f6c8b0', m: '#d8b47a' },
+      body: [.24, .22, .46], legH: .16, legW: .07, neck: [.05, 30, .14], head: [.26, .22, .22], snout: [.1, .07, .1], eye: 'cute', ears: 'huge',
+      tail: { len: .4, w: .09, droop: .3, tuft: 'd' }, feat: {} } });
+
+  add({ id: 'ibex', name: 'Alpine ibex', theme: 'animal', desc: 'Climbs cliffs that would scare a spider, on hooves no bigger than teacups.',
+    price: 1600, size: 1.3, space: 8, group: [3, 8],
+    terrain: { rock: .5, grass: .3, snow: .2 }, foliage: ['alpine'], foliageWant: .08, rocksWant: .15,
+    diet: 'plants', foodCost: 10, danger: 0, strength: 8,
+    lifespan: 360, adultAge: 18, breed: { kind: 'live', every: 18, litter: [1, 1] }, appeal: 5, call: 'grunt',
+    model: { plan: 'quad', c: { b: '#a88a62', u: '#e0d0b0', h: '#a88a62', d: '#2a2018', a: '#5a4630', m: '#6a5a48' },
+      body: [.32, .34, .7], legH: .34, legW: .08, neck: [.16, 50, .14], head: [.16, .17, .26], snout: [.11, .1, .1], eye: 'calm', ears: 'small',
+      tail: { len: .12, w: .04, droop: -.4 }, hornK: 1.1, feat: { horns: 'ibex', beard: 1, hooves: 1 } } });
+
+  add({ id: 'crab', name: 'Red rock crab', theme: 'animal', desc: 'Walks sideways, waves hello with its claws and wears its skeleton on the outside.',
+    price: 300, size: .5, space: 2, group: [4, 12],
+    terrain: { sand: .5, rock: .25, water: .25 }, foliageWant: 0, rocksWant: .12, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 3, danger: 0, strength: 1,
+    lifespan: 260, adultAge: 10, breed: { kind: 'egg', every: 12, litter: [2, 4], incubate: 6 }, appeal: 4, call: 'chirp',
+    model: { plan: 'quad', c: { b: '#d8442a', u: '#f4c8a0', h: '#d8442a', d: '#2a1410', a: '#f47a3a', m: '#f4eedc' },
+      body: [.66, .26, .44], legH: .12, legW: .06, splay: 1, neck: [.0, 0, .1], head: null, eye: 'cute', ears: 'none',
+      tail: null, feat: { eyeStalks: 1, pincers: 1 } } });
+
+  add({ id: 'seaotter', name: 'Sea otter', theme: 'animal', desc: 'Floats on its back, cracks clams on its tummy and holds hands while it sleeps so nobody drifts away.',
+    price: 3200, fame: 1, size: 1.1, space: 6, group: [2, 6],
+    terrain: { water: .6, rock: .2, sand: .2 }, foliage: ['swamp'], foliageWant: .04, rocksWant: .1, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 12, danger: 0, strength: 3,
+    lifespan: 320, adultAge: 14, breed: { kind: 'live', every: 20, litter: [1, 1] }, appeal: 8, call: 'squeak',
+    model: { plan: 'quad', c: { b: '#6a4a32', u: '#8a6a4a', h: '#d8c4a0', d: '#2a1a12', a: '#f4eedc', m: '#f4eedc' },
+      body: [.3, .26, .74], legH: .1, legW: .09, neck: [.08, 35, .2], head: [.26, .23, .24], snout: [.14, .1, .08], eye: 'cute', eyeSize: .8, ears: 'small',
+      tail: { len: .5, w: .14, droop: .15 }, feat: { whiskers: 1 } } });
+
+  add({ id: 'anaconda', name: 'Green anaconda', theme: 'animal', desc: 'The heaviest snake alive. It spends the day soaking in the swamp like a very long bath toy.',
+    price: 3800, fame: 1, size: 2.8, space: 10, group: [1, 3],
+    terrain: { water: .4, mud: .4, grass: .2 }, foliage: ['swamp', 'jungle'], foliageWant: .15, swim: true, needsWater: true,
+    diet: 'meat', foodCost: 18, danger: 2, strength: 10, enemies: ['crocodile'], predatorOf: ['capybara', 'flamingo', 'meerkat', 'redpanda', 'penguin', 'crab', 'fennec'],
+    lifespan: 420, adultAge: 20, breed: { kind: 'live', every: 24, litter: [1, 3] }, appeal: 7, call: 'hiss',
+    model: { plan: 'serpent', noTailFin: 1, c: { b: '#5a6a32', u: '#d8c878', h: '#5a6a32', d: '#1e2412', a: '#2a3018', m: '#2a3018' },
+      segs: 6, r: .13, head: [.2, .14, .28], eye: 'fierce', patches: { c: 'a', f: 14 }, feat: {} } });
+
+  add({ id: 'snowleopard', name: 'Snow leopard', theme: 'animal', desc: 'The ghost of the mountains. It uses its huge fluffy tail as a scarf.',
+    price: 8500, fame: 2, size: 1.4, space: 12, group: [1, 2],
+    terrain: { rock: .45, snow: .4, grass: .15 }, foliage: ['alpine', 'tundra'], foliageWant: .08, rocksWant: .15,
+    diet: 'meat', foodCost: 30, danger: 2, strength: 14, enemies: ['lion', 'tiger'], predatorOf: ['ibex', 'penguin', 'redpanda', 'meerkat', 'capybara', 'fennec'],
+    lifespan: 400, adultAge: 24, breed: { kind: 'live', every: 26, litter: [1, 2] }, appeal: 9, call: 'growl',
+    model: { plan: 'quad', c: { b: '#d8d4c8', u: '#f4f2ea', h: '#d8d4c8', d: '#2a2622', a: '#4a4640', m: '#4a4640' },
+      body: [.32, .32, .82], legH: .26, legW: .11, neck: [.08, 28, .17], head: [.26, .23, .25], snout: [.14, .1, .1], eye: 'fierce', ears: 'round',
+      tail: { len: .85, w: .1, droop: .4, rings: 1 }, patches: { c: 'a', f: 12 }, feat: { teeth: 1 } } });
+
+  add({ id: 'clownfish', name: 'Clownfish', theme: 'animal', habitat: 'tank', desc: 'A bright little reef fish that never strays far from home. Guests press their noses to the glass.',
+    price: 700, research: 'exhibit_tank', size: .45, space: 2, group: [3, 10],
+    terrain: { water: .9, sand: .1 }, foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'insects', foodCost: 3, danger: 0, strength: 1,
+    lifespan: 240, adultAge: 8, breed: { kind: 'egg', every: 10, litter: [2, 4], incubate: 5 }, appeal: 6, call: 'squeak',
+    model: { plan: 'fish', fluke: 'v', c: { b: '#f47a1e', u: '#f89a3a', h: '#f47a1e', d: '#1e1410', a: '#f8f6f0', m: '#1e1410' },
+      body: [.4, .46, .6], head: null, eye: 'cute', eyeSize: 1.1, dorsal: .35, tailLen: .14, flukeW: .4, stripes: { c: 'a', f: 17, thr: .5 }, feat: {} } });
+
+  add({ id: 'seaturtle', name: 'Green sea turtle', theme: 'animal', habitat: 'tank', desc: 'It has been gliding through warm seas since before the dinosaurs left, and it is still not in a hurry.',
+    price: 5200, research: 'exhibit_tank', fame: 1, size: 1.5, space: 10, group: [1, 4],
+    terrain: { water: .9, sand: .1 }, foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'plants', foodCost: 14, danger: 0, strength: 4,
+    lifespan: 900, adultAge: 30, breed: { kind: 'egg', every: 26, litter: [2, 4], incubate: 12 }, appeal: 8, call: 'grunt',
+    model: { plan: 'fish', fluke: 'none', flippers: 4, flipLen: .5, c: { b: '#6a8a5a', u: '#e8e0b0', h: '#8aa870', d: '#2a3a24', a: '#4a6a3e', m: '#5a7a4a' },
+      body: [.74, .34, .86], neck: [.14, 8, .16], head: [.22, .2, .26], eye: 'calm', dorsal: 0, finC: 'h', tailLen: .12, feat: { shell: 1, beakJaw: 1 } } });
+
+  add({ id: 'mantaray', name: 'Manta ray', theme: 'animal', habitat: 'tank', desc: 'It flies through the water on wings wider than a car. Gentle, curious and impossible to stop watching.',
+    price: 8000, research: 'exhibit_tank', fame: 2, size: 1.8, space: 14, group: [1, 3],
+    terrain: { water: .9, sand: .1 }, foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 24, danger: 0, strength: 5,
+    lifespan: 520, adultAge: 24, breed: { kind: 'live', every: 30, litter: [1, 1] }, appeal: 9, call: 'chirp',
+    model: { plan: 'fish', fluke: 'whip', ray: .55, c: { b: '#2a3440', u: '#f0f2f4', h: '#2a3440', d: '#101418', a: '#f0f2f4', m: '#3a4654' },
+      body: [.6, .2, .8], head: null, eye: 'calm', eyeSize: 1.8, dorsal: 0, tailLen: .7, feat: { rayHorns: 1 } } });
+
+  add({ id: 'barnowl', name: 'Barn owl', theme: 'animal', habitat: 'aviary', desc: 'A silent night hunter with a heart-shaped face. It can catch a mouse in total darkness, by ear.',
+    price: 1500, research: 'exhibit_aviary', size: .55, space: 3, group: [1, 4],
+    terrain: { grass: .5, dirt: .3, rock: .2 }, foliage: ['meadow', 'swamp'], foliageWant: .15, nocturnal: true,
+    diet: 'meat', foodCost: 5, danger: 0, strength: 1,
+    lifespan: 300, adultAge: 12, breed: { kind: 'egg', every: 18, litter: [1, 3], incubate: 8 }, appeal: 7, call: 'hoot',
+    model: { plan: 'bird', c: { b: '#c89a5a', u: '#f6f0e2', h: '#c89a5a', d: '#e8d8b8', a: '#f6f0e2', m: '#a87a42', f: '#f8f4ea' },
+      body: [.34, .44, .34], legH: .08, head: [.36, .32, .3], eye: 'calm', eyeSize: 1.5, wing: .34, feat: { heartFace: 1, beak: 'd' } } });
+
+  add({ id: 'fruitbat', name: 'Fruit bat', theme: 'animal', habitat: 'aviary', desc: 'A fox-faced bat that hangs about all day wrapped in its own wings, then spends the night looking for mangoes.',
+    price: 1900, research: 'exhibit_aviary', fame: 1, size: .7, space: 3, group: [3, 10],
+    terrain: { grass: .6, dirt: .2, rock: .2 }, foliage: ['jungle'], foliageWant: .28, nocturnal: true,
+    diet: 'plants', foodCost: 4, danger: 0, strength: 1,
+    lifespan: 320, adultAge: 12, breed: { kind: 'live', every: 18, litter: [1, 1] }, appeal: 6, call: 'squeak',
+    model: { plan: 'bird', wingStyle: 'membrane', c: { b: '#3a2a22', u: '#b8642a', h: '#c8742e', d: '#1e1410', a: '#3a2a22', m: '#4a362c' },
+      body: [.3, .36, .34], legH: .05, head: [.26, .24, .26], snout: [.12, .09, .12], snoutC: 'h', eye: 'cute', eyeSize: .9, ears: 'pointy', earC: 'd', wing: .55, feat: {} } });
+
+  add({ id: 'condor', name: 'Andean condor', theme: 'animal', habitat: 'aviary', desc: 'One of the biggest flying birds on Earth. It can soar for hours without one flap of its wings.',
+    price: 4200, research: 'exhibit_aviary', fame: 2, size: 1.3, space: 10, group: [1, 3],
+    terrain: { rock: .6, grass: .25, dirt: .15 }, foliage: ['alpine'], foliageWant: .05, rocksWant: .18,
+    diet: 'meat', foodCost: 16, danger: 1, strength: 5,
+    lifespan: 700, adultAge: 26, breed: { kind: 'egg', every: 30, litter: [1, 1], incubate: 12 }, appeal: 8, call: 'screech',
+    model: { plan: 'bird', c: { b: '#1e1c20', u: '#2a282c', h: '#d88a8a', d: '#8a8478', a: '#f4f2ea', m: '#1e1c20' },
+      body: [.4, .44, .6], legH: .2, neck: [.14, 62, .1], head: [.2, .2, .24], eye: 'calm', wing: .95, feat: { cloudRuff: 1, beak: 'd' } } });
 
   /* ---------------- original creatures ---------------- */
   /* Exhibit theme each creature type loves (`etheme`; `theme` stays 'animal' | 'creature' | 'dino'). */
@@ -367,14 +480,14 @@
   // ELECTRIC (water-loving): glowgill -> thundereel
   C({ id: 'glowgill', name: 'Glowgill', ctype: 'electric', desc: 'A pocket-sized eel with a glowing lure. It lights up the pond like a tiny lighthouse.',
     price: 2200, research: 'creature_lore2', size: .6, space: 4, group: [2, 6],
-    terrain: { water: .6, mud: .2, rock: .2 }, foliage: ['swamp'], foliageWant: .1, swim: true, needsWater: true, nocturnal: true,
+    terrain: { water: .6, mud: .2, rock: .2 }, foliage: ['swamp'], foliageWant: .1, swim: true, needsWater: true,
     diet: 'insects', foodCost: 6, danger: 0, strength: 2, enemies: ['rock', 'grass'],
     lifespan: 420, adultAge: 15, evolve: { to: 'thundereel', age: 24, happy: .7 }, appeal: 6, call: 'chirp',
     model: { plan: 'serpent', c: { b: '#2a8a8a', u: '#c8f4e8', h: '#2a8a8a', d: '#0e3a3a', a: '#f4d23a', g: '#fff07a', m: '#5ad8b8' },
       segs: 4, r: .2, head: [.4, .34, .36], eye: 'cute', eyeSize: 1.2, feat: { lure: 1, finRidge: 1, smile: 1 } } });
   C({ id: 'thundereel', name: 'Thundereel', ctype: 'electric', buyable: false, desc: 'A giant river eel that hums with power. When it surfaces, every light in the park flickers.',
     price: 5500, research: 'creature_lore2', size: 3.0, space: 20, group: [1, 2],
-    terrain: { water: .6, mud: .2, rock: .2 }, foliage: ['swamp'], foliageWant: .1, swim: true, needsWater: true, nocturnal: true,
+    terrain: { water: .6, mud: .2, rock: .2 }, foliage: ['swamp'], foliageWant: .1, swim: true, needsWater: true,
     diet: 'fish', foodCost: 36, danger: 2, strength: 14, enemies: ['rock', 'grass'], predatorOf: ['penguin', 'puddlewig', 'glowgill'],
     lifespan: 560, adultAge: 25, appeal: 9, call: 'hiss',
     model: { plan: 'serpent', c: { b: '#1a2a3a', u: '#3a5a6a', h: '#1a2a3a', d: '#080c10', a: '#f4d23a', g: '#fff07a', m: '#5ad8b8' },
@@ -471,6 +584,131 @@
     model: { plan: 'bird', c: { b: '#1e1a2e', u: '#3a3454', h: '#1e1a2e', d: '#0c0a14', a: '#8affd0', m: '#2e2848', g: '#8affd0', f: '#efe8d4' },
       body: [.46, .58, .6], legH: .22, neck: [.08, 60, .18], head: [.36, .34, .3], eye: 'fierce', eyeGlow: '#8affd0', ears: 'none', wing: .95,
       feat: { face: 1, beak: 'd', horns: 'swept', tatterWings: 1, longTail: 1, talons: 1 } } });
+
+  /* ---- more creatures (v4): seven new lines, favouring the thin types (three ice entries before, now seven) ---- */
+  // ICE: rimefawn -> aurorelk (legendary)
+  C({ id: 'rimefawn', name: 'Rimefawn', ctype: 'ice', desc: 'A wobbly fawn with frost for freckles. Its hoofprints stay frozen until lunchtime.',
+    price: 4400, research: 'creature_lore2', fame: 3, size: .8, space: 6, group: [1, 3],
+    terrain: { snow: .5, grass: .3, rock: .2 }, foliage: ['tundra', 'alpine'], foliageWant: .18, rocksWant: .06,
+    diet: 'plants', foodCost: 9, danger: 0, strength: 3, enemies: ['fire'],
+    lifespan: 900, adultAge: 20, evolve: { to: 'aurorelk', age: 40, happy: .7 }, appeal: 8, call: 'chirp',
+    breed: { kind: 'egg', every: 30, litter: [1, 1], incubate: 12 },
+    model: { plan: 'quad', c: { b: '#b8d8ec', u: '#f2f8fc', h: '#b8d8ec', d: '#3a5a7a', a: '#ffffff', m: '#7ab0d8', g: '#8affc8' },
+      body: [.26, .28, .5], legH: .34, legW: .06, neck: [.18, 55, .11], head: [.24, .22, .26], snout: [.11, .09, .1], eye: 'cute', ears: 'pointy',
+      tail: { len: .1, w: .05, droop: -.5, tuft: 'a' }, patches: { c: 'a', f: 13 }, hornK: .45, feat: { horns: 'antler', hooves: 1 } } });
+  C({ id: 'aurorelk', name: 'Aurorelk', ctype: 'ice', buyable: false, legendary: true, desc: 'A legendary stag crowned with antlers of clear ice. On cold nights the northern lights follow it around like a pet.',
+    price: 6500, research: 'creature_lore2', fame: 3, size: 2.6, space: 22, group: [1, 1],
+    terrain: { snow: .5, grass: .3, rock: .2 }, foliage: ['tundra', 'alpine'], foliageWant: .18, rocksWant: .06,
+    diet: 'plants', foodCost: 46, danger: 2, strength: 20, enemies: ['fire'],
+    lifespan: 1500, adultAge: 40, appeal: 10, call: 'bellow',
+    breed: { kind: 'egg', every: 30, litter: [1, 1], incubate: 12 },
+    model: { plan: 'quad', c: { b: '#e8f2f8', u: '#b8cce0', h: '#e8f2f8', d: '#2a3a5a', a: '#f6fbff', m: '#9ad8ff', g: '#8affc8' },
+      body: [.4, .44, .84], legH: .56, legW: .09, neck: [.36, 55, .16], head: [.2, .2, .34], snout: [.13, .11, .12], eye: 'fierce', eyeGlow: '#8affc8', ears: 'pointy',
+      tail: { len: .14, w: .05, droop: -.4, tuft: 'a' }, hornK: 1.6, hornC: 'm', hornGlow: 1, feat: { horns: 'antler', cloudRuff: 1, sparkMane: 1, hooves: 1 } } });
+
+  // ICE: shiverskink -> glaciodile
+  C({ id: 'shiverskink', name: 'Shiverskink', ctype: 'ice', desc: 'A pale blue lizard that is always cold and never minds. It keeps a lump of ice on its tail for emergencies.',
+    price: 2100, research: 'creature_lore2', size: .7, space: 4, group: [2, 5],
+    terrain: { snow: .5, rock: .25, water: .25 }, foliage: ['tundra'], foliageWant: .08, rocksWant: .12, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 7, danger: 0, strength: 2, enemies: ['fire'],
+    lifespan: 460, adultAge: 16, evolve: { to: 'glaciodile', age: 30, happy: .7 }, appeal: 6, call: 'chirp',
+    model: { plan: 'quad', c: { b: '#7ac8e0', u: '#e8f6fa', h: '#7ac8e0', d: '#1e4a6a', a: '#c8f0ff', g: '#e8fbff', m: '#4a9ac8' },
+      body: [.28, .2, .56], legH: .09, legW: .08, splay: 1, neck: [.04, 10, .18], head: [.3, .22, .3], snout: null, eye: 'cute', eyeSize: 1.1, ears: 'none',
+      tail: { len: .55, w: .09, droop: .1, club: 1, clubC: 'g' }, feat: { crystals: 3, smile: 1 } } });
+  C({ id: 'glaciodile', name: 'Glaciodile', ctype: 'ice', buyable: false, desc: 'A crocodile carved out of a glacier. It floats like an iceberg: most of the trouble is under the water.',
+    price: 5600, research: 'creature_lore2', size: 3.0, space: 20, group: [1, 2],
+    terrain: { snow: .5, rock: .25, water: .25 }, foliage: ['tundra'], foliageWant: .08, rocksWant: .12, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 38, danger: 2, strength: 22, enemies: ['fire'], predatorOf: ['penguin', 'puddlewig', 'glowgill'],
+    lifespan: 600, adultAge: 28, appeal: 9, call: 'hiss',
+    model: { plan: 'quad', c: { b: '#3a7a9a', u: '#c8e8f0', h: '#3a7a9a', d: '#0e2a3e', a: '#c8f0ff', g: '#e8fbff', m: '#9ad8ff' },
+      body: [.42, .24, .92], legH: .1, legW: .11, splay: 1, neck: [.04, 0, .2], head: [.26, .16, .5], snout: null, eye: 'fierce', eyeGlow: '#c8f0ff', ears: 'none',
+      tail: { len: .9, w: .18, droop: .05, club: 1, clubC: 'g' }, feat: { crocJaw: 1, teeth: 2, topEyes: 1, crystals: 6, iceShoulders: 1 } } });
+
+  // ROCK (crystal caves): glintbug -> prismantle
+  C({ id: 'glintbug', name: 'Glintbug', ctype: 'rock', desc: 'A beetle that polishes its shell until it sparkles. Shine a torch into a cave and a hundred of them wink back.',
+    price: 2400, research: 'exhibit_themes', fame: 1, size: .55, space: 3, group: [3, 8],
+    terrain: { rock: .6, dirt: .3, sand: .1 }, foliage: ['desert'], foliageWant: .04, rocksWant: .22,
+    diet: 'minerals', foodCost: 5, danger: 0, strength: 3, enemies: ['electric', 'water'],
+    lifespan: 560, adultAge: 18, evolve: { to: 'prismantle', age: 32, happy: .7 }, appeal: 6, call: 'chirp',
+    model: { plan: 'quad', c: { b: '#4a3a6a', u: '#8a7aa8', h: '#3a2c54', d: '#1a1228', a: '#2a2040', m: '#6a4aa8', g: '#ff9ae0' },
+      body: [.4, .3, .48], legH: .08, legW: .06, splay: 1, neck: [.03, 5, .16], head: [.22, .18, .2], snout: null, eye: 'cute', eyeSize: 1.2, ears: 'none',
+      tail: null, feat: { shell: 1, gems: 3, antennae: 1 } } });
+  C({ id: 'prismantle', name: 'Prismantle', ctype: 'rock', buyable: false, desc: 'A beetle as big as a car, wearing a cloak of living crystal. Sunlight goes in one side and rainbows come out the other.',
+    price: 5600, research: 'exhibit_themes', fame: 1, size: 2.2, space: 18, group: [1, 3],
+    terrain: { rock: .6, dirt: .3, sand: .1 }, foliage: ['desert'], foliageWant: .04, rocksWant: .22,
+    diet: 'minerals', foodCost: 30, danger: 2, strength: 28, enemies: ['electric', 'water'],
+    lifespan: 760, adultAge: 30, appeal: 9, call: 'grunt',
+    model: { plan: 'quad', c: { b: '#3a2c54', u: '#6a5a8a', h: '#2a2040', d: '#120c1e', a: '#ff9ae0', m: '#7a5ac8', g: '#aef6ff' },
+      body: [.62, .46, .8], legH: .2, legW: .12, splay: 1, neck: [.06, 5, .26], head: [.3, .24, .3], snout: null, eye: 'fierce', eyeGlow: '#aef6ff', ears: 'none',
+      tail: null, feat: { shell: 1, crystals: 5, gems: 6, horns: 'ox' } } });
+
+  // GHOST (marsh, awake at night): croakwisp -> hauntoad
+  C({ id: 'croakwisp', name: 'Croakwisp', ctype: 'ghost', desc: 'A see-through marsh frog with a throat that glows like a night light. Its croak sounds like someone saying "boo" very politely.',
+    price: 3200, research: 'creature_lore2', fame: 2, size: .55, space: 4, group: [2, 6],
+    terrain: { mud: .45, water: .35, grass: .2 }, foliage: ['swamp'], foliageWant: .2, swim: true, needsWater: true, nocturnal: true,
+    diet: 'spirit', foodCost: 6, danger: 0, strength: 1, enemies: ['sky'],
+    lifespan: 600, adultAge: 18, evolve: { to: 'hauntoad', age: 32, happy: .7 }, appeal: 7, call: 'hoot',
+    model: { plan: 'quad', c: { b: '#7ad8c0', u: '#d8fff0', h: '#7ad8c0', d: '#1a4a44', a: '#b8a8f0', g: '#b8ffe0', m: '#4aa898' },
+      body: [.4, .28, .42], legH: .1, legW: .09, splay: 1, neck: [.02, 10, .2], head: [.42, .28, .3], snout: null, eye: 'cute', eyeSize: 1.2, ears: 'none',
+      tail: null, feat: { topEyes: 1, throatGlow: 1, smile: 1, backEmbers: 1 } } });
+  C({ id: 'hauntoad', name: 'Hauntoad', ctype: 'ghost', buyable: false, desc: 'A toad the size of a shed, with ghost fire flickering on its back. It only ever blinks one eye at a time, so it is always watching.',
+    price: 6000, research: 'creature_lore2', fame: 2, size: 2.0, space: 16, group: [1, 2],
+    terrain: { mud: .45, water: .35, grass: .2 }, foliage: ['swamp'], foliageWant: .2, swim: true, needsWater: true, nocturnal: true,
+    diet: 'spirit', foodCost: 32, danger: 2, strength: 16, enemies: ['sky'],
+    lifespan: 900, adultAge: 30, appeal: 9, call: 'bellow',
+    model: { plan: 'quad', c: { b: '#2e4a4a', u: '#7a9a8a', h: '#2e4a4a', d: '#0c1818', a: '#8a6ad8', g: '#9affd8', m: '#1e3434' },
+      body: [.7, .46, .7], legH: .16, legW: .16, splay: 1, neck: [.02, 5, .3], head: [.6, .34, .4], snout: null, eye: 'fierce', eyeGlow: '#9affd8', ears: 'none',
+      tail: null, feat: { topEyes: 1, throatGlow: 1, bigJaw: 1, gems: 5, backEmbers: 1 } } });
+
+  // WATER (coral reef, aquarium tank): polypip -> krakoral
+  C({ id: 'polypip', name: 'Polypip', ctype: 'water', habitat: 'tank', desc: 'A bashful baby octopus with a coral bud for a hat. It changes colour when it is embarrassed, which is always.',
+    price: 2600, research: 'exhibit_tank', fame: 1, size: .6, space: 4, group: [2, 5],
+    terrain: { water: .9, sand: .1 }, foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 6, danger: 0, strength: 1, enemies: ['fire', 'electric'],
+    lifespan: 440, adultAge: 16, evolve: { to: 'krakoral', age: 30, happy: .7 }, appeal: 7, call: 'squeak',
+    model: { plan: 'fish', fluke: 'tent', flippers: 0, c: { b: '#f08ab0', u: '#fbd8e4', h: '#f08ab0', d: '#7a2a4a', a: '#ff6a5a', m: '#c85a8a', g: '#ffe07a' },
+      body: [.5, .54, .5], head: null, eye: 'cute', eyeSize: 1.2, dorsal: 0, finC: 'm', tailLen: .5, feat: { coralCrown: 1 } } });
+  C({ id: 'krakoral', name: 'Krakoral', ctype: 'water', habitat: 'tank', buyable: false, desc: 'A giant octopus with a whole coral reef growing on its head. Little fish move in and pay their rent in tickles.',
+    price: 6400, research: 'exhibit_tank', fame: 1, size: 3.0, space: 22, group: [1, 2],
+    terrain: { water: .9, sand: .1 }, foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 40, danger: 2, strength: 20, enemies: ['fire', 'electric'], predatorOf: ['crab', 'penguin', 'puddlewig'],
+    lifespan: 640, adultAge: 30, appeal: 10, call: 'bellow',
+    model: { plan: 'fish', fluke: 'tent', flippers: 0, tent: 7, c: { b: '#7a2a6a', u: '#e0a8c8', h: '#7a2a6a', d: '#2a0e28', a: '#ff7a5a', m: '#a84a8a', g: '#7af6e8' },
+      body: [.7, .74, .8], head: null, eye: 'fierce', eyeGlow: '#7af6e8', dorsal: 0, finC: 'm', tailLen: .9, feat: { coralCrown: 3, glowSpots: 1 } } });
+
+  // SKY (high cliffs): drizzlekid -> galehorn
+  C({ id: 'drizzlekid', name: 'Drizzlekid', ctype: 'sky', desc: 'A mountain kid with a little rain cloud for a fleece. It leaves damp hoofprints and the odd tiny rainbow.',
+    price: 2300, research: 'creature_lore', size: .65, space: 5, group: [2, 6],
+    terrain: { rock: .45, grass: .4, snow: .15 }, foliage: ['alpine'], foliageWant: .12, rocksWant: .14,
+    diet: 'plants', foodCost: 6, danger: 0, strength: 3, enemies: ['ghost', 'electric'],
+    lifespan: 480, adultAge: 16, evolve: { to: 'galehorn', age: 28, happy: .7 }, appeal: 6, call: 'squeak',
+    model: { plan: 'quad', c: { b: '#8aa0b8', u: '#e8eef4', h: '#8aa0b8', d: '#2a3448', a: '#f6f8ff', m: '#5a6a88', g: '#ffe87a' },
+      body: [.3, .3, .46], legH: .2, legW: .07, neck: [.08, 45, .14], head: [.26, .24, .26], snout: [.12, .1, .1], eye: 'cute', ears: 'pointy',
+      tail: { len: .1, w: .04, droop: -.6 }, hornK: .4, feat: { horns: 'ibex', cloudBack: 1, hooves: 1 } } });
+  C({ id: 'galehorn', name: 'Galehorn', ctype: 'sky', buyable: false, desc: 'A great cliff ram wrapped in storm cloud. When it charges, the wind gets there first.',
+    price: 5200, research: 'creature_lore', size: 2.0, space: 16, group: [1, 3],
+    terrain: { rock: .45, grass: .4, snow: .15 }, foliage: ['alpine'], foliageWant: .12, rocksWant: .14,
+    diet: 'plants', foodCost: 30, danger: 2, strength: 24, enemies: ['ghost', 'electric'],
+    lifespan: 560, adultAge: 26, appeal: 8, call: 'bellow',
+    model: { plan: 'quad', c: { b: '#4a5a7a', u: '#b8c4d8', h: '#4a5a7a', d: '#161c2e', a: '#f6f8ff', m: '#d8dcec', g: '#ffe87a' },
+      body: [.42, .44, .8], legH: .4, legW: .1, neck: [.2, 48, .2], head: [.2, .22, .32], snout: [.14, .12, .12], eye: 'fierce', eyeGlow: '#ffe87a', ears: 'small',
+      tail: { len: .14, w: .05, droop: -.4 }, hornK: 1.1, hornGlow: 1, feat: { horns: 'ibex', cloudRuff: 1, cloudBack: 1, beard: 1, hooves: 1 } } });
+
+  // GRASS (marsh): reedling -> marshspire
+  C({ id: 'reedling', name: 'Reedling', ctype: 'grass', desc: 'A leggy marsh chick with a cattail growing out of its head. It stands very still and hopes you think it is a plant.',
+    price: 1700, research: 'creature_lore', size: .7, space: 4, group: [2, 6],
+    terrain: { mud: .4, water: .3, grass: .3 }, foliage: ['swamp'], foliageWant: .22, swim: true, needsWater: true,
+    diet: 'insects', foodCost: 5, danger: 0, strength: 2, enemies: ['fire'],
+    lifespan: 460, adultAge: 16, evolve: { to: 'marshspire', age: 28, happy: .7 }, appeal: 6, call: 'chirp',
+    model: { plan: 'bird', c: { b: '#8ab85a', u: '#eef0c0', h: '#8ab85a', d: '#6a5a2a', a: '#e8c24a', m: '#4a8a3a', g: '#fff07a' },
+      body: [.36, .36, .38], legH: .3, neck: [.1, 65, .09], head: [.28, .26, .26], eye: 'cute', eyeSize: 1.1, wing: .24, feat: { beak: 'a', reedCrest: 1 } } });
+  C({ id: 'marshspire', name: 'Marshspire', ctype: 'grass', buyable: false, desc: 'A heron as tall as a lamp post, with reeds for a crest and wings like lily pads. Frogs queue up for a ride.',
+    price: 4800, research: 'creature_lore', size: 2.4, space: 14, group: [1, 3],
+    terrain: { mud: .4, water: .3, grass: .3 }, foliage: ['swamp'], foliageWant: .22, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 28, danger: 1, strength: 10, enemies: ['fire'],
+    lifespan: 600, adultAge: 26, appeal: 8, call: 'honk',
+    model: { plan: 'bird', c: { b: '#3a7a4a', u: '#e0eac0', h: '#3a7a4a', d: '#5a4a22', a: '#e8c24a', m: '#5aa83a', g: '#ffb0d0' },
+      body: [.34, .36, .56], legH: .8, neck: [.6, 72, .07], head: [.15, .15, .2], eye: 'fierce', eyeGlow: '#fff07a', wing: .7, feat: { longBeak: 1, reedCrest: 3, longTail: 2 } } });
 
   /* ---------------- dinosaurs (from the fossil lab) ---------------- */
   const D = (o) => add(Object.assign({ theme: 'dino', buyable: false, research: 'paleo', lifespan: 600, foliage: ['jungle', 'swamp'],
@@ -638,6 +876,110 @@
     model: { plan: 'fish', fluke: 'v', flippers: 4, c: { b: '#3a5a5a', u: '#d0d8c0', h: '#3a5a5a', d: '#142424', a: '#1e3a3a', m: '#2a4a4a' },
       body: [.5, .46, 1.4], head: [.34, .3, .7], eye: 'fierce', eyeGlow: '#f4c430', dorsal: 0, tailLen: .8, flukeW: .7,
       stripes: { c: 'a', f: 12, thr: .5 }, feat: { crocJaw: 1, teeth: 2, backRidge: 1 } } });
+
+  /* ---- more dinosaurs and prehistoric reptiles (v4) ---- */
+  D({ id: 'protoceratops', name: 'Protoceratops', desc: 'A sheep-sized cousin of Triceratops with a frill and no horns. It makes up for it with attitude.',
+    price: 9000, size: 1.5, space: 8, group: [3, 8],
+    terrain: { sand: .5, dirt: .3, savanna: .2 }, foliage: ['desert', 'savanna'], foliageWant: .08,
+    diet: 'plants', foodCost: 10, danger: 0, strength: 8, enemies: ['raptor'],
+    adultAge: 18, breed: { kind: 'egg', every: 20, litter: [1, 3], incubate: 14 }, appeal: 6, call: 'grunt',
+    model: { plan: 'quad', c: { b: '#c8a060', u: '#ecd8a8', h: '#d0a868', d: '#3a2a18', a: '#f4eedc', m: '#b85a3a' },
+      body: [.44, .4, .7], legH: .2, legW: .12, legShape: 'cyl', neck: [.05, 5, .26], head: [.28, .26, .36], snout: null, eye: 'calm', ears: 'none',
+      tail: { len: .5, w: .12, droop: .2 }, feat: { frill: 1, beakJaw: 1 } } });
+  D({ id: 'iguanodon', name: 'Iguanodon', desc: 'One of the first dinosaurs ever discovered. It gives everyone a thumbs-up, because its thumbs are spikes.',
+    price: 11500, size: 3.6, space: 20, group: [2, 6],
+    terrain: { grass: .6, dirt: .2, mud: .2 }, foliageWant: .18,
+    diet: 'plants', foodCost: 32, danger: 1, strength: 20, enemies: ['trex', 'allosaurus', 'giganoto'],
+    adultAge: 30, breed: { kind: 'egg', every: 24, litter: [1, 3], incubate: 18 }, appeal: 7, call: 'bellow',
+    model: { plan: 'biped', c: { b: '#5a7a4a', u: '#d8d4a0', h: '#5a7a4a', d: '#26301c', a: '#3a5230', m: '#3a5230' },
+      body: [.44, .48, .78], legH: .46, legW: .14, neck: [.3, 42, .17], head: [.17, .19, .36], arms: .36, armClaws: 1.6, eye: 'calm', eyeSize: .8,
+      tail: { len: 1.0, w: .16, droop: .08 }, stripes: { c: 'a', f: 16, thr: .6 }, feat: { beakJaw: 1, backRidge: 1 } } });
+  D({ id: 'kentrosaurus', name: 'Kentrosaurus', desc: 'The prickly little cousin of Stegosaurus: plates at the front, long spikes at the back and one on each shoulder for luck.',
+    price: 15000, size: 2.8, space: 18, group: [2, 5],
+    terrain: { grass: .4, dirt: .3, savanna: .3 }, foliageWant: .14,
+    diet: 'plants', foodCost: 28, danger: 2, strength: 24, enemies: ['trex', 'allosaurus'],
+    adultAge: 30, appeal: 8, call: 'grunt',
+    model: { plan: 'quad', c: { b: '#8a6a3e', u: '#d8c898', h: '#8a6a3e', d: '#2e2414', a: '#3a5a6a', m: '#ece0c0' },
+      body: [.44, .48, .84], legH: .26, legW: .13, legShape: 'cyl', frontLift: -.1, neck: [.2, -5, .14], head: [.13, .13, .24], snout: null, eye: 'calm', eyeSize: .7, ears: 'none',
+      tail: { len: .8, w: .14, droop: -.05, thagomizer: 1 }, feat: { kentro: 1 } } });
+  D({ id: 'troodon', name: 'Troodon', desc: 'Huge eyes, a big brain and a habit of hunting after dark. It has worked out how the gate latch works and is being polite about it.',
+    price: 12000, fame: 1, size: 1.4, space: 8, group: [2, 6],
+    terrain: { grass: .5, dirt: .3, snow: .2 }, foliage: ['jungle', 'alpine'], foliageWant: .15, nocturnal: true,
+    diet: 'meat', foodCost: 12, danger: 2, strength: 10, enemies: ['raptor'], predatorOf: ['compy', 'meerkat', 'redpanda', 'fennec', 'crab', 'sproutle', 'turniptoe'],
+    adultAge: 18, breed: { kind: 'egg', every: 20, litter: [1, 3], incubate: 14 }, appeal: 8, call: 'chirp',
+    model: { plan: 'biped', c: { b: '#4a5a7a', u: '#d8dce8', h: '#4a5a7a', d: '#161c2c', a: '#2a3450', m: '#e8e4d0' },
+      body: [.24, .26, .5], legH: .36, legW: .07, neck: [.2, 50, .09], head: [.15, .15, .28], arms: .2, eye: 'cute', eyeSize: 1.3,
+      tail: { len: .85, w: .09, droop: -.05 }, stripes: { c: 'a', f: 28, thr: .55 }, feat: { featherCrest: 1, sickleClaw: 1, teeth: 1 } } });
+  D({ id: 'pachyrhino', name: 'Pachyrhinosaurus', desc: 'A horned dinosaur from the frozen north, with a big bony bump where the nose horn should be. Great for breaking ice. And fences.',
+    price: 16500, fame: 1, size: 3.2, space: 22, group: [3, 7],
+    terrain: { snow: .45, grass: .35, dirt: .2 }, foliage: ['tundra', 'alpine'], foliageWant: .12,
+    diet: 'plants', foodCost: 36, danger: 2, strength: 30, enemies: ['trex', 'allosaurus', 'giganoto'],
+    adultAge: 34, appeal: 8, call: 'bellow',
+    model: { plan: 'quad', c: { b: '#6a7688', u: '#d0d4d8', h: '#74808f', d: '#262c36', a: '#f0ece0', m: '#4a5a78' },
+      body: [.54, .5, .86], legH: .25, legW: .16, legShape: 'cyl', neck: [.06, 5, .3], head: [.32, .28, .42], snout: null, eye: 'calm', ears: 'none',
+      tail: { len: .5, w: .13, droop: .15 }, feat: { frill: 1, boss: 1, beakJaw: 1 } } });
+  D({ id: 'amargasaurus', name: 'Amargasaurus', desc: 'A small long-neck with two rows of tall spines down its neck, like a punk haircut that never went out of style.',
+    price: 23000, research: 'paleo_big', fame: 1, size: 4.6, space: 28, group: [2, 4],
+    terrain: { grass: .5, savanna: .3, water: .2 }, foliage: ['jungle', 'savanna'], foliageWant: .2, needsWater: true,
+    diet: 'plants', foodCost: 44, danger: 1, strength: 28, enemies: ['giganoto', 'carnotaurus'],
+    lifespan: 750, adultAge: 36, appeal: 9, call: 'bellow',
+    model: { plan: 'quad', c: { b: '#b87a4a', u: '#e8d8a8', h: '#b87a4a', d: '#3a2414', a: '#7a3a2a', m: '#f0c850' },
+      body: [.44, .46, .8], legH: .34, legW: .16, legShape: 'cyl', neck: [.75, 34, .15], head: [.14, .13, .26], snout: null, eye: 'calm', eyeSize: .7, ears: 'none',
+      tail: { len: 1.3, w: .14, droop: .1 }, stripes: { c: 'a', f: 16, thr: .6 }, feat: { neckSpines: 1, backRidge: 1 } } });
+  D({ id: 'baryonyx', name: 'Baryonyx', desc: 'A fishing dinosaur with a crocodile smile and a hook claw on each hand. It stands in the shallows all day like a very scary heron.',
+    price: 22000, research: 'paleo_big', fame: 1, size: 3.6, space: 24, group: [1, 3],
+    terrain: { water: .35, mud: .35, grass: .3 }, foliage: ['swamp', 'jungle'], foliageWant: .12, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 38, danger: 3, strength: 34, enemies: ['spino', 'trex', 'dino'], predatorOf: HERBIVORES.concat(['seaotter', 'crab']),
+    adultAge: 32, appeal: 9, call: 'hiss',
+    model: { plan: 'biped', c: { b: '#4a6a5a', u: '#d8d0a0', h: '#4a6a5a', d: '#182420', a: '#2a4438', m: '#e8b83a' },
+      body: [.38, .4, .8], legH: .44, legW: .12, neck: [.26, 36, .15], head: [.17, .16, .52], arms: .32, armClaws: 2.2, eye: 'fierce', eyeGlow: '#f4c430',
+      tail: { len: 1.15, w: .15, droop: .04 }, stripes: { c: 'a', f: 20, thr: .5 }, feat: { crocJaw: 1, teeth: 2, backRidge: 1 } } });
+  D({ id: 'giganoto', name: 'Giganotosaurus', desc: 'Even longer than T. rex, and it knows it. Hatch one and the whole town hears about your zoo.',
+    price: 44000, research: 'paleo_big', fame: 3, size: 4.9, space: 38, group: [1, 2],
+    terrain: { savanna: .35, dirt: .35, grass: .2, rock: .1 }, foliage: ['savanna', 'jungle'], foliageWant: .1, rocksWant: .08,
+    diet: 'meat', foodCost: 62, danger: 3, strength: 50, enemies: ['trex', 'spino', 'allosaurus', 'dino'],
+    predatorOf: HERBIVORES.concat(['brachio', 'diplodocus', 'amargasaurus', 'kentrosaurus', 'pachyrhino', 'elephant', 'rhino', 'hippo']),
+    lifespan: 650, adultAge: 40, appeal: 10, call: 'roar',
+    model: { plan: 'biped', c: { b: '#7a3a2a', u: '#d8c8a0', h: '#7a3a2a', d: '#1e0e0a', a: '#2a1a16', m: '#e8a83a' },
+      body: [.48, .48, .86], legH: .5, legW: .15, neck: [.2, 32, .24], head: [.28, .27, .6], arms: .2, eye: 'fierce', eyeGlow: '#f4c430',
+      tail: { len: 1.3, w: .21, droop: .04 }, patches: { c: 'a', f: 10 }, feat: { bigJaw: 1, teeth: 2, backRidge: 1, brow: 1 } } });
+  D({ id: 'titanoboa', name: 'Titanoboa', desc: 'The biggest snake that ever lived: as long as a bus and as wide as a doorway. It is in no hurry at all.',
+    price: 27000, research: 'paleo_big', fame: 2, size: 5.4, space: 26, group: [1, 2],
+    terrain: { water: .4, mud: .35, grass: .25 }, foliage: ['swamp', 'jungle'], foliageWant: .15, swim: true, needsWater: true,
+    diet: 'meat', foodCost: 40, danger: 3, strength: 26, enemies: ['spino', 'baryonyx', 'crocodile'], predatorOf: HERBIVORES.concat(['crocodile', 'anaconda', 'seaotter']),
+    lifespan: 700, adultAge: 34, appeal: 9, call: 'hiss',
+    model: { plan: 'serpent', noTailFin: 1, c: { b: '#6a4a2a', u: '#e0c88a', h: '#6a4a2a', d: '#1e140a', a: '#2e2010', m: '#2e2010' },
+      segs: 7, r: .22, head: [.34, .22, .44], eye: 'fierce', eyeGlow: '#f4c430', patches: { c: 'a', f: 8 }, feat: { teeth: 1 } } });
+  D({ id: 'microraptor', name: 'Microraptor', habitat: 'aviary', desc: 'A crow-sized dinosaur with four wings and glossy black feathers. It glides from tree to tree after dark.',
+    price: 10500, research: 'exhibit_aviary', size: .9, space: 5, group: [2, 6],
+    terrain: { grass: .6, dirt: .25, rock: .15 }, foliage: ['jungle'], foliageWant: .28, nocturnal: true,
+    diet: 'insects', foodCost: 6, danger: 0, strength: 2, enemies: [],
+    adultAge: 14, breed: { kind: 'egg', every: 18, litter: [1, 3], incubate: 12 }, appeal: 7, call: 'chirp',
+    model: { plan: 'bird', c: { b: '#1c1e2c', u: '#2e3450', h: '#1c1e2c', d: '#3a3a40', a: '#3a6ad8', m: '#24284a' },
+      body: [.26, .28, .42], legH: .14, neck: [.12, 55, .09], head: [.16, .15, .24], snout: [.1, .07, .12], snoutC: 'b', eye: 'calm', eyeSize: 1.2, ears: 'none', wing: .5,
+      tail: { len: .7, w: .07, droop: .05, tuft: 'a' }, feat: { hindWings: 1, featherCrest: 1 } } });
+  D({ id: 'quetzal', name: 'Quetzalcoatlus', habitat: 'aviary', desc: 'The largest flying animal of all time: tall as a giraffe on the ground, wide as a small plane in the air.',
+    price: 26000, research: 'exhibit_aviary', fame: 2, size: 3.4, space: 24, group: [1, 3],
+    terrain: { rock: .4, grass: .4, sand: .2 }, foliage: ['alpine', 'savanna'], foliageWant: .06, rocksWant: .12,
+    diet: 'meat', foodCost: 34, danger: 2, strength: 14, enemies: ['pteranodon'], predatorOf: ['macaw', 'compy', 'microraptor', 'barnowl', 'fruitbat', 'meerkat'],
+    lifespan: 650, adultAge: 32, breed: { kind: 'egg', every: 30, litter: [1, 1], incubate: 18 }, appeal: 10, call: 'screech',
+    model: { plan: 'bird', wingStyle: 'membrane', c: { b: '#e8e4d8', u: '#f6f4ec', h: '#e8e4d8', d: '#4a4640', a: '#e8c450', m: '#3a6a9a' },
+      body: [.3, .32, .5], legH: .5, neck: [.7, 66, .08], head: [.14, .14, .26], eye: 'calm', ears: 'none', wing: 1.0, wingC: 'm', feat: { longBeak: 1, headCrest: 1 } } });
+  D({ id: 'ichthyosaurus', name: 'Ichthyosaurus', habitat: 'tank', desc: 'A reptile shaped like a dolphin, with eyes the size of dinner plates for hunting in the deep.',
+    price: 16000, research: 'exhibit_tank', size: 2.4, space: 14, group: [2, 5],
+    terrain: { water: .9, sand: .1 }, foliage: [], foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 26, danger: 1, strength: 8, enemies: ['mosasaurus'], predatorOf: ['clownfish', 'guppling', 'crab'],
+    adultAge: 24, breed: { kind: 'egg', every: 24, litter: [1, 2], incubate: 16 }, appeal: 8, call: 'chirp',
+    model: { plan: 'fish', fluke: 'v', flippers: 4, c: { b: '#3e4a66', u: '#e4e8ec', h: '#3e4a66', d: '#141a28', a: '#26304a', m: '#e8c450' },
+      body: [.4, .44, 1.1], head: [.32, .32, .4], snout: [.1, .08, .5], snoutC: 'b', eye: 'calm', eyeSize: 2.2, dorsal: .55, tailLen: .5, flukeW: .7,
+      stripes: { c: 'a', f: 12, thr: .55 }, feat: { teeth: 1 } } });
+  D({ id: 'plesiosaurus', name: 'Plesiosaurus', habitat: 'tank', desc: 'Four flippers, a round body and a neck like a garden hose. Some people say one still lives in a lake in Scotland.',
+    price: 24000, research: 'exhibit_tank', fame: 1, size: 4.0, space: 26, group: [1, 3],
+    terrain: { water: .9, sand: .1 }, foliage: [], foliageWant: 0, rocksWant: 0, swim: true, needsWater: true,
+    diet: 'fish', foodCost: 40, danger: 1, strength: 14, enemies: ['mosasaurus'], predatorOf: ['clownfish', 'guppling', 'penguin', 'crab'],
+    lifespan: 700, adultAge: 34, breed: { kind: 'egg', every: 28, litter: [1, 1], incubate: 18 }, appeal: 9, call: 'bellow',
+    model: { plan: 'fish', fluke: 'none', flippers: 4, flipLen: .5, c: { b: '#4a7a8a', u: '#e8e8d0', h: '#4a7a8a', d: '#16282e', a: '#2e5a68', m: '#2e5a68' },
+      body: [.56, .46, .9], neck: [.9, 22, .13], head: [.15, .13, .24], eye: 'calm', dorsal: 0, tailLen: .45, patches: { c: 'a', f: 9 }, feat: { teeth: 1 } } });
 
   /* Menu order: animals, then creatures (base forms, then evolved), then dinosaurs. */
   const ids = Object.keys(SP);

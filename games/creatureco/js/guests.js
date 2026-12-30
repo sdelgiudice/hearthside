@@ -45,7 +45,29 @@
      heat −0.02), guests top up at stands sooner and pick rides and shows more, towers less.
    - Fences with a `view` value (glass 1.3) multiply the appeal of the animals behind them (best fence of the enclosure).
    - Hardcore: a bite from a loose dangerous animal sends the guest home hurt: $250 to make it right ($600 for a VIP
-     critic), −2 fame, and a "scare" (+0.06 each, max 0.3) that trims arrivals and arriving mood and halves each day. */
+     critic), −2 fame, and a "scare" (+0.06 each, max 0.3) that trims arrivals and arriving mood and halves each day.
+
+   v4 (guest types, guards, tour guides, late opening, underwater tunnels). Saved: park.guests.late (bool, old saves: off),
+   plus napN and nudged.late (the one-time "open late" hint).
+   - Guest types (GT below): kid, adult, senior, dino (dino nerd), creature (creature collector), and the VIP critic.
+     Who arrives follows what the zoo offers (weights, then shared out): kid 24 (+5 with a ride, +2 with a treat cart),
+     adult 34, senior 16 (+2 with 4 benches, +2 with 2 info signs), dino nerd and creature collector 5 + 30 × that
+     theme's share of your species each (3 when you have none). After 18:00 kids ×0.5 and seniors ×0.6.
+     Types change what guests ask for much more than what they spend: pocket money kid $16–34, adult $25–75,
+     senior $35–90, nerds $28–78; patience in lines 3 / 4 / 6 / 4 tries; kids take more rides and treats, seniors fewer
+     rides and bigger donations (×1.4), nerds buy more plush toys. Their favourite theme counts ×1.6 (others ×0.85) and
+     lifts their fun ceiling (+0.035 per favourite kind seen, up to +0.1; −0.06 with none).
+   - Guards (CC.staff.guardNear, world coordinates): no vandalism and no angry littering within 6 tiles, dropped
+     wrappers halved, and in hardcore a guard nearby stops 60% of bites.
+   - Tour guides (CC.staff.guides, matched by encId): watching an enclosure with a guide gives mood +0.05, fun +0.04,
+     fun ceiling +0.03 (twice per visit at most) and +$1.50 per guided stop at the donation box.
+   - Late opening: closeHour() is 18 or 22; last entry is 1.5 hours before. Evening arrivals (16:30–20:30) run at
+     0.06 + 0.06 × night species (up to 3) of the morning rate: about +4% visitors with no night animals, +17% with three.
+     After 19:00 a lamp within 3 tiles gives +0.03 happiness and an unlit path −0.06 (−0.03 at dusk, as before).
+     A sleeping animal counts ×0.4, a night animal awake after dark ×1.3, a themed home ×1.15, a tunnel tank ×1.15.
+   - Paid viewing attractions (underwater tunnels): the fair price is the attraction's own `fair` (whole dollars); a paid
+     look without one is worth half a ride with the same fun. A free viewing tower is unchanged (fair only when free).
+     Paid looks count toward the guest's 0–2 paid rides and shows, and refusals work like rides. */
 (function () {
   const N = CC.N, S = CC.state, W = CC.world, T = CC.terrain;
   const DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1];
@@ -283,7 +305,24 @@
   const encAnimals = new Map();       // enclosure id → a few of its animals (one of every species first)
   let gP = -1, gB = -1, gE = -1, gEp = -1;
   const ST = { inPark: 0, avgHappy: .6, hunger: 1, thirst: 1, bathroom: 1, energy: 1, fun: 1, cant: [0, 0, 0, 0], lines: [0, 0, 0, 0] };
-  const ZOO = { species: 0, count: 0 };
+  const ZOO = { species: 0, count: 0, dino: 0, creature: 0, noct: 0 };
+  /* v4: guest types, guards, guides, late opening */
+  const MIX = { kid: 0, adult: 0, senior: 0, dino: 0, creature: 0 }, WTS = { kid: 0, adult: 0, senior: 0, dino: 0, creature: 0 };
+  const TYPE_IDS = ['kid', 'adult', 'senior', 'dino', 'creature'];
+  const guideEnc = new Set();         // enclosure ids where a tour guide is standing right now
+  let guideT = 0, awakeFn = null, hasTreat = false, benchN = 0, signN = 0, lampN = 0;
+  const late = () => !!(S.park && S.park.guests && S.park.guests.late);
+  const closeHour = () => late() ? 22 : 18;
+  const lastEntry = () => closeHour() - 1.5;                    // nobody new comes in after this
+  const darkAt = h => h >= 19 || h < 5.5;
+  const eveRate = () => .06 + .06 * Math.min(ZOO.noct, 3);      // evening arrivals next to the morning rush (late opening only)
+  function guarded(g, r) { const st = CC.staff; if (!st || !st.guardNear) return false; try { return !!st.guardNear(g.wx, g.wz, r || 6); } catch (e) { return false; } }
+  function asleep(raw) { if (awakeFn) { try { return !awakeFn(raw); } catch (e) {} } return raw.st === 'sleep'; }
+  function readGuides() {
+    guideEnc.clear();
+    const st = CC.staff; if (!st || !st.guides) return;
+    try { const L = st.guides(); if (L) for (let k = 0; k < L.length; k++) if (L[k] && L[k].encId != null) guideEnc.add(L[k].encId); } catch (e) {}
+  }
   /* v3: attractions and weather */
   const EMPTY = [];
   let ATT = EMPTY, attSig = 0, attVer = 0, hasRide = false, hasShow = false, everRide = false, everShow = false, catRide = false, catShow = false;
@@ -314,11 +353,24 @@
   const aZ = a => a.z != null ? a.z : a.pos ? a.pos.z : a.root ? a.root.position.z : 0;
   /* Refresh how many species and animals the zoo has (cheap; called every couple of seconds). */
   function refreshZoo() {
-    ZOO.species = 0; ZOO.count = 0;
-    const A = CC.animals; if (!A || !A.stats) return;
+    ZOO.species = 0; ZOO.count = 0; ZOO.dino = 0; ZOO.creature = 0; ZOO.noct = 0;
+    hasTreat = false; benchN = signN = lampN = 0;               // what the zoo offers each kind of guest
+    for (const o of mine) {
+      if (o.s.broken) continue;
+      if (o.t === 'bench') benchN++; else if (o.t === 'infosign') signN++; else if (o.t === 'lamp') lampN++;
+      else if (o.def.gu && o.def.gu.need === 'treat') hasTreat = true;
+    }
+    const A = CC.animals; awakeFn = A && typeof A.awake === 'function' ? A.awake : null;
+    if (!A || !A.stats) return;
     try {
       const s = A.stats() || {}, v = s.species != null ? s.species : s.speciesCount;
       ZOO.species = Array.isArray(v) ? v.length : v instanceof Set ? v.size : +v || 0;
+      const ids = Array.isArray(v) ? v : v instanceof Set ? [...v] : null;
+      if (ids && CC.SPECIES) for (let k = 0; k < ids.length; k++) {
+        const sp = CC.SPECIES[ids[k]]; if (!sp) continue;
+        if (sp.theme === 'dino') ZOO.dino++; else if (sp.theme === 'creature') ZOO.creature++;
+        if (sp.nocturnal) ZOO.noct++;
+      }
       ZOO.count = +(s.count != null ? s.count : s.total) || 0;
       if (!ZOO.count && ZOO.species) ZOO.count = ZOO.species;
     } catch (e) {}
@@ -369,7 +421,28 @@
     angry: { sum: 'Angry', lines: ['This place stinks! Take that, {obj}!'] },
     plush: { sum: 'Bought souvenirs', good: 1, lines: ['I got a plush {sp}!', 'My new plush toy is the best!'] },
     treat: { sum: 'Enjoying a treat', good: 1, lines: ['Mmm, {item}!', 'Nothing beats {item} at the zoo.'] },
-    dark: { sum: 'Paths too dark', lines: ["It's getting dark. Where are the lights?"] },
+    dark: { sum: 'Paths too dark, wants lamps', lines: ["It's getting dark. Where are the lights?", 'I can barely see the path. This zoo needs lamps!', 'Spooky. A few lamp posts would help.'] },
+    lamps: { sum: 'Enjoying the lamp-lit paths', good: 1, lines: ['The zoo looks magical under the lamps.', 'So pretty with all the lights on!'] },
+    asleep: { sum: 'Night animals are asleep by day', lines: ["The {sp} is fast asleep. Maybe it wakes up at night?", 'Aww, the {sp} is snoozing. I wish I could see it awake after dark.'] },
+    nightsleep: { sum: 'Day animals have gone to bed', lines: ['The {sp} has gone to bed. Are there any night animals?', 'Shh, the {sp} is sleeping. What wakes up after dark?'] },
+    nightwow: { sum: 'Seeing night animals wide awake', good: 1, lines: ['The {sp} is wide awake! Night is the best time to visit.', 'Look at the {sp} go! It was worth staying late.'] },
+    kidride: { sum: 'Kids are asking for rides', good: 1, lines: ['I wanna go on a ride!', 'Are there any rides? Pleeease?', 'Zoos are better with a ride.'] },
+    kidtreat: { sum: 'Kids are asking for treats', good: 1, lines: ['Can I have an ice cream? Pleeease?', 'I want a treat! Is there an ice cream cart?'] },
+    senbench: { sum: 'Seniors want more benches', lines: ['I could use a bench about now.', 'My knees need a sit-down. Where are the benches?'] },
+    senshade: { sum: 'Seniors enjoy the plants and shade', good: 1, lines: ['Lovely and shady under these trees.', 'What a peaceful spot. I do like a garden.'] },
+    sensign: { sum: 'Seniors wish for info signs', good: 1, lines: ['I wish there was a sign about the {sp}.', 'What does a {sp} eat, I wonder? A sign would tell me.'] },
+    dinowow: { sum: 'Dino nerds thrilled by dinosaurs', good: 1, lines: ["A {sp}! I've read every book about them!", 'A real {sp}! Best day of my life!', 'Dinosaur number {n} today. {sp}! Yes!'] },
+    dinonone: { sum: 'Dino nerds want dinosaurs', lines: ['Where are the dinosaurs? I came for dinosaurs!', 'No dinosaurs at all? Aw, man.'] },
+    dinomore: { sum: 'Dino nerds want more dinosaurs', good: 1, lines: ['Great dinosaurs! I just wish there were more kinds.', 'More dinosaurs next time, please!'] },
+    crewow: { sum: 'Creature collectors thrilled by creatures', good: 1, lines: ['A {sp}! That makes {n} on my creature list!', 'I finally spotted a {sp}!', 'A {sp}, up close! Gotta write that down.'] },
+    crerare: { sum: 'Creature collectors spotting rare kinds', good: 1, lines: ["A rare {sp}! I can't believe my luck!", 'That {sp} is one in a million!'] },
+    cretheme: { sum: 'Creature collectors love themed homes', good: 1, lines: ['A {sp} in its very own themed home. Perfect!', 'That home suits the {sp} so well!'] },
+    crenone: { sum: 'Creature collectors want creatures', lines: ['Not one creature? My list is empty!', 'I came to spot creatures. Where are they?'] },
+    cremore: { sum: 'Creature collectors want more creatures', good: 1, lines: ['Cool creatures! My list still has lots of gaps, though.', 'More kinds of creature next time, please!'] },
+    guide: { sum: 'Learning from tour guides', good: 1, lines: ['The guide told us all about the {sp}!', 'I learned something new from the guide.', 'That tour guide knows everything about the {sp}.'] },
+    guardsave: { sum: 'Kept safe by a guard', good: 1, lines: ['Phew! The guard stepped in just in time.', 'Thank goodness for that guard!'] },
+    tunnel: { sum: 'Loving the underwater tunnel', good: 1, lines: ['Fish swimming right over my head!', 'I walked under the water! So cool!', 'The {ride} was like being a diver.'] },
+    tunnelsaw: { sum: 'Loving the underwater tunnel', good: 1, lines: ['A {sp} swam right past the glass!', 'I was nose to nose with a {sp}!'] },
     ride: { sum: 'Loving the rides', good: 1, lines: ['The {ride} was the best part!', 'Let\'s go on the {ride} again!', 'That {ride} was so cool!'] },
     show: { sum: 'Loving the shows', good: 1, lines: ['What a show! Bravo!', 'The {ride} was amazing!', 'I clapped so hard my hands hurt.'] },
     viewtop: { sum: 'Enjoying the view', good: 1, lines: ['What a view from up here!', 'I can see the whole zoo!'] },
@@ -388,7 +461,7 @@
   };
   function fill(s, a) {
     if (!a) return s;
-    return s.replace('{sp}', a.sp || 'animal').replace('{item}', a.item || 'snack').replace('{price}', a.price || '').replace('{obj}', a.obj || 'thing').replace('{ride}', a.ride || 'ride');
+    return s.replace('{sp}', a.sp || 'animal').replace('{item}', a.item || 'snack').replace('{price}', a.price || '').replace('{obj}', a.obj || 'thing').replace('{ride}', a.ride || 'ride').replace('{n}', a.n || 1);
   }
   function say(g, key, args) {
     const th = TH[key]; if (!th) return;
@@ -437,18 +510,59 @@
   const CRITICS = [['Penny Quill', 'The Weekly Roar'], ['Rex Fairweather', 'Zoo and Yonder Magazine'], ['Dot Matrix', 'The Daily Burrow'],
     ['Hugo Vantage', 'Channel 9 Critter Watch'], ['Margo Plume', 'Fun Parks Monthly']];
   const LETTERS = 'ABCDEFGHJKLMNPRSTVW';
-  const FAN = { animal: 'Animal lover', creature: 'Creature collector', dino: 'Dino nerd' };
-  const typeName = g => g.vip ? `VIP critic, ${g.paper}` : g.type === 'fan' ? FAN[g.fan] : g.type === 'kid' ? 'Kid' : g.type === 'senior' ? 'Senior' : 'Adult';
+  /* Guest types. cash = [least, spread] pocket money, pat = tries in a full line before giving up, stay = hours added to the visit,
+     rides = chance of 0 and of at most 1 paid ride or show (the rest take 2). */
+  const GT = {
+    kid: { name: 'Kid', many: 'Kids', spd: 2.7, cash: [16, 18], pat: 3, stay: -.3, rides: [.1, .55], wants: 'Rides, treats, babies and cute little animals. Not much patience or pocket money.' },
+    adult: { name: 'Adult', many: 'Adults', spd: 2.5, cash: [25, 50], pat: 4, stay: 0, rides: [.25, .75], wants: 'A bit of everything, at fair prices.' },
+    senior: { name: 'Senior', many: 'Seniors', spd: 2.1, cash: [35, 55], pat: 6, stay: -.1, rides: [.4, .9], wants: 'Benches, plants and shade, info signs and tidy paths. Generous at donation boxes.' },
+    dino: { name: 'Dino nerd', many: 'Dino nerds', spd: 2.5, cash: [28, 50], pat: 4, stay: 0, rides: [.25, .75], wants: 'Dinosaurs above all. The more kinds, the happier (and the more plush toys).' },
+    creature: { name: 'Creature collector', many: 'Creature collectors', spd: 2.5, cash: [28, 50], pat: 4, stay: 0, rides: [.25, .75], wants: 'Creatures, themed homes and rare kinds.' },
+    vip: { name: 'VIP critic', many: 'VIP critics', spd: 2.3, cash: [150, 0], pat: 4, stay: 0, rides: [0, 1], wants: 'Happy guests and lots of different animals. Their review changes your fame.' },
+  };
+  const typeName = g => g.vip ? `VIP critic, ${g.paper}` : (GT[g.type] || GT.adult).name;
+  /* Who is likely to walk in next: weights that follow what the zoo offers (see the top of this file). */
+  function arrivalWeights() {
+    const n = Math.max(1, ZOO.species), w = WTS, eve = S.park && S.park.hour >= 18;
+    w.kid = (24 + (hasRide ? 5 : 0) + (hasTreat ? 2 : 0)) * (eve ? .5 : 1);
+    w.adult = 34;
+    w.senior = (16 + (benchN >= 4 ? 2 : 0) + (signN >= 2 ? 2 : 0)) * (eve ? .6 : 1);
+    w.dino = ZOO.dino ? 5 + 30 * Math.min(1, ZOO.dino / n) : 3;
+    w.creature = ZOO.creature ? 5 + 30 * Math.min(1, ZOO.creature / n) : 3;
+    return w;
+  }
+  function pickType() {
+    const only = CC.guests && CC.guests._only; if (only && GT[only]) return only;   // (balance tests)
+    const w = arrivalWeights(); let r = rnd() * (w.kid + w.adult + w.senior + w.dino + w.creature);
+    for (let k = 0; k < 5; k++) if ((r -= w[TYPE_IDS[k]]) < 0) return TYPE_IDS[k];
+    return 'adult';
+  }
+  /* Looks: models.js draws 24 guest outfits picked by seed. Find the ones with grey hair (seniors), a green shirt
+     (dino nerds) and a purple shirt (creature collectors) the same way it does. Only looks depend on this. */
+  let LOOKS = null;
+  function lookSeed(type) {
+    if (!LOOKS) {
+      LOOKS = { senior: [], dino: [], creature: [] };
+      try {
+        for (let v = 0; v < 24; v++) {
+          const r = CC.rng(v * 7919 + 1 + 5 * 31); r();
+          const hair = Math.floor(r() * 7), shirt = Math.floor(r() * 10);
+          if (hair === 5) LOOKS.senior.push(v); if (shirt === 3) LOOKS.dino.push(v); if (shirt === 6) LOOKS.creature.push(v);
+        }
+      } catch (e) {}
+    }
+    const base = ((rnd() * 4e7) | 0) * 24, l = LOOKS[type];
+    return base + (l && l.length ? pick(l) : (rnd() * 24) | 0);
+  }
 
   /* ====================================================================================
      Spawning, movement, leaving
      ==================================================================================== */
   function spawn(vip) {
-    const r = rnd();
-    const type = vip ? 'vip' : r < .24 ? 'kid' : r < .62 ? 'adult' : r < .78 ? 'senior' : 'fan';
-    const kid = type === 'kid', seed = (rnd() * 1e9) | 0;
+    const type = vip ? 'vip' : pickType(), gt = GT[type];
+    const kid = type === 'kid', seed = lookSeed(type);
     let m = null;
-    try { if (CC.models && CC.models.human) m = CC.models.human({ role: 'guest', kid, seed }); } catch (e) { console.error(e); }
+    try { if (CC.models && CC.models.human) m = CC.models.human({ role: 'guest', kid, seed, type }); } catch (e) { console.error(e); }
     if (!m || !m.root) m = fallbackHuman(kid, seed);
     let name;
     if (vip) { const c = pick(CRITICS); name = c[0]; }
@@ -458,21 +572,22 @@
     const x = N / 2 - .85 + rnd() * 1.7, z = 68 + rnd() * 4;
     const g = {
       id: ++gid, key: 'gu:' + gid,
-      name, type, kid, vip: !!vip, paper: vip ? CRITICS.find(c => c[0] === name)[1] : '', fan: type === 'fan' ? pick(['animal', 'creature', 'dino']) : null,
+      name, type, kid, vip: !!vip, paper: vip ? CRITICS.find(c => c[0] === name)[1] : '', fan: type === 'dino' || type === 'creature' ? type : null, pat: gt.pat,
       m, root: m.root, dead: false,
       wx: x, wz: z, ax: x, az: z, bx: x, bz: z, segLen: 1, p: 0, moving: false, rotY: Math.PI,
       tx: -1, tz: -1, px: -1, pz: -1, offX: (rnd() - .5) * .5, offZ: (rnd() - .5) * .5,
-      spd: (kid ? 2.7 : type === 'senior' ? 2.1 : vip ? 2.3 : 2.5) * (.9 + rnd() * .2),
+      spd: gt.spd * (.9 + rnd() * .2),
       state: 'arrive', goal: null, leaving: false, flee: false, wait: 0, use: null, tries: 0,
       hunger: .58 + rnd() * .32, thirst: .58 + rnd() * .32, bathroom: .65 + rnd() * .35, energy: .8 + rnd() * .2, fun: .3,
-      money: vip ? 150 : kid ? 12 + rnd() * 18 : type === 'senior' ? 35 + rnd() * 55 : 25 + rnd() * 50, spent: 0,
+      money: gt.cash[0] + rnd() * gt.cash[1], spent: 0,
       happy: .55, mood: 0, thinkT: rnd() * .5, th: 0, t: rnd() * 10, cheerT: 0,
       trash: 0, trashH: 0, seen: {}, seenN: 0, vis: {}, fav: '', favApp: 0, learned: 0, donated: false, gifted: false, treated: 0,
       nf: 0, lineBit: 0, gripe: 0, lines: 0, mess: 0, hfSum: 0, hfN: 0, sawBaby: 0, final: -1, base: 0, short: false,
       recent: [], thought: 'Can\'t wait to see the zoo!', miss: { hunger: 0, thirst: 0, bathroom: 0, energy: 0, gift: 0, view: 0, treat: 0, ride: 0 },
       arrAbs: 0, leaveAt: 0, viewCd: 0, stuck: 0, counted: false,
-      att: null, attKey: '', attId: null, attNo: null, rides: 0, rideMax: vip ? 1 : (r => r < .25 ? 0 : r < .75 ? 1 : 2)(rnd()), rideFun: 0, rideSpent: 0,
+      att: null, attKey: '', attId: null, attNo: null, rides: 0, rideMax: (r => r < gt.rides[0] ? 0 : r < gt.rides[1] ? 1 : 2)(rnd()), rideFun: 0, rideSpent: 0,
       hid: false, wished: 0, wxSaid: 0,
+      favN: 0, capAdd: 0, guided: 0, gd: null, rested: 0, napSaid: 0, lampSaid: 0, saved: 0,
       bubNext: 0, bubEnd: 0, pos: { x, y: 0, z }, getPos: null,
     };
     g.getPos = () => g.dead ? null : g.pos;      // one closure per guest, made once (used by mood bubbles and camera follow)
@@ -538,10 +653,13 @@
     }
     takeFee(fee);
     g.state = 'walk'; g.arrAbs = absHour(p);
-    g.leaveAt = g.arrAbs + (g.vip ? 5 + rnd() : 3.6 + rnd() * 1.6) + .3 * Math.min(encIds.length, 8);   // more to see = a longer day out
+    g.leaveAt = g.arrAbs + (g.vip ? 5 + rnd() : 3.6 + rnd() * 1.6) + .3 * Math.min(encIds.length, 8) + (GT[g.type] || GT.adult).stay;   // more to see = a longer day out
+    const favs = g.fan ? ZOO[g.fan] : 0;                        // dino nerds and creature collectors: is their favourite thing here at all?
+    if (g.fan && favs) g.leaveAt += .15 * Math.min(favs, 3);
     if (!ZOO.count) { g.leaveAt = g.arrAbs + .4 + rnd() * .4; g.mood -= .2; say(g, 'nothing'); }
     else if (fee > 0 && ratio > 1.15) { g.base = -CC.clamp((ratio - 1.15) * .25 + .03, 0, .14); g.gripe++; say(g, 'feeouch', { price: CC.fmtMoney(fee) }); }   // stays with them all day
     else if (ratio <= .8) { g.base = .03; if (fee > 0 && rnd() < .5) say(g, 'feegood', { price: CC.fmtMoney(fee) }); }
+    if (g.fan && !favs && ZOO.count) { g.leaveAt -= .5; g.base -= .03; say(g, g.fan === 'dino' ? 'dinonone' : 'crenone'); }
     if (q.scare > 0) g.base -= q.scare * .5;                    // hardcore: word got around that somebody was hurt
     if (g.vip) CC.news(`${g.name} from ${g.paper} just walked in. Time to impress!`, 'info', { x: N / 2, z: N - 2 });
     const e = W.ENTRY_TILES[g.wx < N / 2 ? 0 : 1];
@@ -763,7 +881,7 @@
       const b = busy.get(o.u) || 0;
       if (b >= (gu.cap || 3)) {                               // full: wait in line a little, then give up
         if (NEED_BIT[need] && g[need] > .5) { g.tries = 0; g.miss[need] = ab + .4; return false; }   // not urgent: come back later
-        if (++g.tries > 4) {
+        if (++g.tries > g.pat) {
           g.tries = 0; g.lines++; g.mood -= .05; g.miss[need] = ab + .6;
           if (NEED_BIT[need]) g.lineBit |= NEED_BIT[need];
           say(g, 'queue'); return false;
@@ -785,6 +903,7 @@
       const gu = o.def.gu, s = o.s, price = s.price || 0, need = gu.need;
       if (need === 'energy') {
         g.energy = Math.max(g.energy, .95); g.mood += g.type === 'senior' ? .08 : .03; if (rnd() < .3) say(g, 'rest');
+        if (g.type === 'senior' && !g.rested) { g.rested = 1; g.capAdd += .03; }   // a good sit-down makes a senior's day
       } else if (g.money >= price) {
         const q = pg();
         if (price > 0) {
@@ -797,7 +916,7 @@
         if (need === 'hunger') { g.hunger = Math.min(1, g.hunger + gu.fill); g.trash = 1; g.trashH = 0; }
         else if (need === 'thirst') { g.thirst = Math.min(1, g.thirst + gu.fill); g.bathroom = Math.max(0, g.bathroom - .15); g.trash = 1; g.trashH = 0; }
         else if (need === 'bathroom') { g.bathroom = 1; if (rnd() < .3) sfx('flush', o.x, o.z, 3); if (price > 1) { g.mood -= .04; g.gripe++; } }
-        else if (need === 'treat') { g.hunger = Math.min(1, g.hunger + gu.fill); g.treated++; g.mood += .05; g.trash = 1; g.trashH = 0; if (rnd() < .5) say(g, 'treat', a); }
+        else if (need === 'treat') { g.hunger = Math.min(1, g.hunger + gu.fill); g.treated++; g.mood += g.kid ? .08 : .05; g.trash = 1; g.trashH = 0; if (rnd() < .5) say(g, 'treat', a); }
         else if (need === 'gift') { g.gifted = true; g.mood += .1; g.fun = Math.min(1, g.fun + .05); say(g, 'plush', { sp: g.fav || 'critter' }); }
         if (gu.fun) g.fun = Math.min(1, g.fun + gu.fun * (o.t === 'icecream' && summer ? 2 : 1));
         if (need === 'hunger' || need === 'thirst') {
@@ -812,7 +931,8 @@
   }
 
   /* ---------- rides, shows and viewing towers (CC.attractions) ---------- */
-  const attName = a => String(a.name || (a.kind === 'show' ? 'show' : a.kind === 'view' ? 'viewing tower' : 'ride')).toLowerCase();
+  const isTunnel = a => String(a.id).indexOf('tunnel:') === 0;
+  const attName = a => String(a.name || (a.kind === 'show' ? 'show' : isTunnel(a) ? 'underwater tunnel' : a.kind === 'view' ? 'viewing tower' : 'ride')).toLowerCase();
   const attCap = a => a.cap > 0 ? a.cap : 8;
   function attOpen(a) { try { return !a.open || !!a.open(); } catch (e) { return false; } }
   function attSees(a) {
@@ -825,8 +945,12 @@
   }
   /* What guests think a turn is worth: more fun and more animals on show = a higher fair price. */
   function attFair(a) {
-    if (!a || a.kind === 'view') return 1;
-    return Math.max(1, Math.round((1.5 + 20 * CC.clamp(+a.fun || 0, 0, 1) + .4 * Math.min(attSees(a).length, 10)) * (a.kind === 'show' ? 1.15 : 1)));
+    if (!a) return 1;
+    if (a.kind === 'view') {                                   // a look: the owner's own fair price (underwater tunnels), else free is fair
+      if (+a.fair > 0) return Math.max(1, Math.round(+a.fair));
+      if (!(+a.fee > 0)) return 1;                             // (a paid look with no fair price of its own: half a ride with the same fun)
+    }
+    return Math.max(1, Math.round((1.5 + 20 * CC.clamp(+a.fun || 0, 0, 1) + .4 * Math.min(attSees(a).length, 10)) * (a.kind === 'show' ? 1.15 : a.kind === 'view' ? .5 : 1)));
   }
   function attStat(a) {
     const q = pg(), m = q.attr || (q.attr = {});
@@ -876,7 +1000,9 @@
       if (!wantFun && !fresh) continue;
       const dist = Math.abs(a.x - gx) + Math.abs(a.z - gz);
       let s = .3 + (+a.fun || 0) * (wantFun ? 1.5 : .5) + Math.min(fresh, 4) * .12 - dist * .012 - load * .5 + rnd() * .35;
-      if (wet) s += view ? -.3 : .2;                            // in the rain, covered seats beat an open tower
+      if (wet) s += view && !isTunnel(a) ? -.3 : .2;            // in the rain, covered seats beat an open tower
+      if (g.kid) s += a.kind === 'ride' ? .15 : isTunnel(a) ? .1 : 0;                       // kids head for the rides first
+      else if (g.type === 'senior') s += a.kind === 'ride' ? -.25 : .1;                   // seniors would rather sit at a show or enjoy a view
       if (a.kind === 'show') s += .3;                           // a show is only on now and then: don't miss it
       if (s > bs) { bs = s; best = a; }
     }
@@ -905,7 +1031,7 @@
       }
     }
     if ((a.busy || 0) >= attCap(a)) {                           // full: wait a little, then give up
-      if (++g.tries > 4) { g.tries = 0; g.lines++; g.mood -= .04; no[a.id] = 1; g.miss.ride = ab + .6; say(g, 'ridefull', { ride: nm }); return false; }
+      if (++g.tries > g.pat) { g.tries = 0; g.lines++; g.mood -= .04; no[a.id] = 1; g.miss.ride = ab + .6; say(g, 'ridefull', { ride: nm }); return false; }
       g.moving = false; g.wait = .1 * HOURS(); return true;
     }
     g.tries = 0; g.state = 'ride'; g.goal = null; g.moving = false; g.attId = a.id;
@@ -937,15 +1063,15 @@
     g.state = 'walk'; g.attId = null; g.att = null; hide(g, false);
     if (a) {
       a.busy = Math.max(0, (a.busy || 0) - 1);
-      const fee = +a.fee || 0, nm = attName(a), f = CC.clamp(+a.fun || 0, 0, 1) * (g.kid && a.kind === 'ride' ? 1.15 : 1);
+      const fee = +a.fee || 0, nm = attName(a), tun = isTunnel(a), f = CC.clamp(+a.fun || 0, 0, 1) * (g.kid && (a.kind === 'ride' || tun) ? 1.15 : 1);
       g.fun = Math.min(1, g.fun + f); g.rideFun = Math.min(.2, g.rideFun + f * .5); g.mood += .05;
       const ids = attSees(a); let fresh = null, fa = 0;
       for (let k = 0; k < ids.length; k++) {
         const sp = CC.SPECIES && CC.SPECIES[ids[k]]; if (!sp) continue;
-        let app = (sp.appeal || 5) * (sp.legendary ? 1.5 : 1); if (g.fan && sp.theme === g.fan) app *= 1.6;
+        let app = (sp.appeal || 5) * (sp.legendary ? 1.5 : 1); if (g.fan) app *= sp.theme === g.fan ? 1.6 : .85;
         if (!g.seen[sp.id]) {
-          g.seen[sp.id] = 1; g.seenN++;
-          g.fun = Math.min(1, g.fun + (.05 + .01 * Math.min(app, 16)) * .6);   // a quick look from the ride: a bit less than up close
+          g.seen[sp.id] = 1; g.seenN++; if (g.fan && sp.theme === g.fan) g.favN++;
+          g.fun = Math.min(1, g.fun + (.05 + .01 * Math.min(app, 16)) * (tun ? 1 : .6));   // a quick look from the ride: a bit less than up close (a tunnel is as close as it gets)
           if (app > fa) { fa = app; fresh = sp; }
         }
         if (app > g.favApp) { g.favApp = app; g.fav = sp.name; }
@@ -953,8 +1079,8 @@
       const ratio = fee > 0 ? fee / attFair(a) : 0, args = { ride: nm, price: CC.fmtMoney(fee), sp: fresh ? fresh.name : '' };
       if (fee > 0 && ratio > 1.2) { g.mood -= .04; g.gripe++; say(g, 'rideouch', args); }
       else if (fee > 0 && ratio <= .8 && rnd() < .4) { g.mood += .04; say(g, 'ridebargain', args); }
-      else if (fresh && rnd() < .5) say(g, 'ridesaw', args);
-      else if (rnd() < .7) say(g, a.kind === 'show' ? 'show' : a.kind === 'view' ? 'viewtop' : 'ride', args);
+      else if (fresh && rnd() < .5) say(g, tun ? 'tunnelsaw' : 'ridesaw', args);
+      else if (rnd() < .7) say(g, a.kind === 'show' ? 'show' : tun ? 'tunnel' : a.kind === 'view' ? 'viewtop' : 'ride', args);
       if (!g.leaving && f >= .2 && rnd() < .35) { bubble(g, '😍'); g.cheerT = 1; }
       try { if (a.onLeave) a.onLeave(g); } catch (e) { console.error(e); }
     }
@@ -965,7 +1091,7 @@
   function wish(g) {
     const kind = !hasRide && (hasShow || rnd() < .6) ? 'wantride' : !hasShow ? 'wantshow' : null;
     g.wished = 1; if (!kind) return;
-    say(g, kind);
+    say(g, kind === 'wantride' && g.kid ? 'kidride' : kind);
     const q = pg(), p = S.park, n = q.wishN || (q.wishN = {}), done = q.nudged || (q.nudged = {});
     n[kind] = (n[kind] || 0) + 1;
     if (done[kind] || n[kind] < 6 || p.day - (q.nudgeDay || -9) < 3) return;
@@ -1004,6 +1130,7 @@
     if (!g.seenN) return ZOO.count ? 'empty' : 'nothing';
     if (g.happy >= .8) return 'great';
     if (g.happy >= .7 && g.fav && g.seenN >= 4) return 'loved';
+    if (g.fan && g.favN < 3 && g.fun < .8) return g.fan === 'dino' ? (g.favN ? 'dinomore' : 'dinonone') : g.favN ? 'cremore' : 'crenone';
     if (g.gripe >= 2) return 'pricey2';
     if (g.lines >= 2) return 'queue';
     if (g.mess >= 3) return 'litter';
@@ -1021,7 +1148,7 @@
     if (why === 'unhappy') { sfx('boo', g.wx, g.wz, 3); bubble(g, '😡'); }
     else if (v === 'great' || v === 'loved') bubble(g, '😍');
     const t = g.tx, z = g.tz;
-    if (why !== 'unhappy' && why !== 'closing' && why !== 'closed' && g.money >= 12 && !g.gifted && g.happy > .5 && rnd() < .35 && reachable('gift', t, z)) g.goal = 'gift';
+    if (why !== 'unhappy' && why !== 'closing' && why !== 'closed' && g.money >= 12 && !g.gifted && g.happy > .5 && rnd() < (g.favN ? .5 : .35) && reachable('gift', t, z)) g.goal = 'gift';
     else g.goal = 'exit';
     if (g.state !== 'use' && !g.moving && g.wait > 0) g.wait = 0;
   }
@@ -1066,7 +1193,10 @@
       let biter = null;
       if (CC.animals.attackCheck) { try { biter = CC.animals.attackCheck(g.wx, g.wz); } catch (e) {} }   // (animals.js spaces the bites out)
       else if (sp && (sp.danger || 0) >= 2 && wd < 1.44 && rnd() < .5) biter = worst;
-      if (biter) { const bs = aSp(biter); injure(g, bs ? bs.name : name); }
+      if (biter) {
+        if (guarded(g) && rnd() < .6) { if (!g.saved) { g.saved = 1; say(g, 'guardsave'); } }   // a guard close by usually gets in the way in time
+        else { const bs = aSp(biter); injure(g, bs ? bs.name : name); }
+      }
     }
   }
 
@@ -1096,11 +1226,11 @@
     if (g.state !== 'use' && viewGrid[i] && --g.viewCd <= 0) {
       g.viewCd = 2;
       const a1 = encAnimals.get(viewE1[i]), a2 = viewE2[i] >= 0 ? encAnimals.get(viewE2[i]) : null;
-      if (a1 && a1.length) look(g, a1, hrs * 2, i, encMul.get(viewE1[i]) || 1);
-      if (a2 && a2.length) look(g, a2, hrs * 2, i, encMul.get(viewE2[i]) || 1);
+      if (a1 && a1.length) look(g, a1, hrs * 2, i, encMul.get(viewE1[i]) || 1, viewE1[i]);
+      if (a2 && a2.length) look(g, a2, hrs * 2, i, encMul.get(viewE2[i]) || 1, viewE2[i]);
       if (!a1 && !a2 && CC.animals && CC.animals.near) {       // no animal list to go by: fall back to whoever is close
         let arr = null; try { arr = CC.animals.near(g.wx, g.wz, 6); } catch (e) {}
-        if (arr && arr.length) look(g, arr, hrs * 2, i, 1);
+        if (arr && arr.length) look(g, arr, hrs * 2, i, 1, -1);
       }
     }
 
@@ -1112,18 +1242,26 @@
         const o = W.object(b);
         if (o && !o.s.broken && (o.s.fill || 0) < BIN_CAP) { o.s.fill = (o.s.fill || 0) + 1; g.trash = 0; jobsDirty = true; if (o.s.fill >= BIN_CAP) bver++; }
       }
-      if (g.trash && g.trashH > 1.2 && rnd() < .12) { dropLitter(g.tx, g.tz); g.trash = 0; }
+      if (g.trash && g.trashH > 1.2 && rnd() < .12 && !(rnd() < .5 && guarded(g))) { dropLitter(g.tx, g.tz); g.trash = 0; }   // (people think twice with a guard watching)
     }
 
     // mood from surroundings
     let env = 0, lc = 0;
     if (litList.length) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) { const xx = g.tx + dx, zz = g.tz + dz; if (xx >= 0 && zz >= 0 && xx < N && zz < N) lc += lit[zz * N + xx]; }
-    if (lc) { env -= Math.min(.2, lc * .03); if (lc >= 3) { g.mess++; if (!g.leaving && rnd() < .08) say(g, 'litter'); } }
-    const dc = decorGrid[i]; if (dc) { env += Math.min(.08, dc * .015); if (dc >= 5 && !g.leaving && rnd() < .02) say(g, 'pretty'); }
+    if (lc) { env -= Math.min(.2, lc * (sen ? .045 : .03)); if (lc >= 3) { g.mess++; if (!g.leaving && rnd() < .08) say(g, 'litter'); } }   // seniors like it tidy
+    const dc = decorGrid[i];
+    if (dc) {
+      if (sen) { env += Math.min(.12, dc * .025); if (dc >= 3 && !g.leaving && rnd() < .02) say(g, 'senshade'); }   // and green and shady
+      else { env += Math.min(.08, dc * .015); if (dc >= 5 && !g.leaving && rnd() < .02) say(g, 'pretty'); }
+    }
     if (W.path(g.tx, g.tz) === 2) env += .02;
-    if (p.hour >= 17.5 && !lampGrid[i]) { env -= .03; if (!g.leaving && rnd() < .01) say(g, 'dark'); }
+    if (p.hour >= 17.5 || p.hour < 5.5) {                      // dusk and after dark: lamps make all the difference
+      const dark = darkAt(p.hour);
+      if (!lampGrid[i]) { env -= dark ? .06 : .03; if (!g.leaving && rnd() < (dark ? .03 : .01)) say(g, 'dark'); }
+      else if (dark) { env += .03; if (!g.lampSaid && !g.leaving && rnd() < .02) { g.lampSaid = 1; say(g, 'lamps'); } }
+    }
     if (wEnv && g.state !== 'use') {                           // out in the rain, snow or heat (under a stand's awning is fine)
-      env += wEnv;
+      env += sen && wKind === 'heat' ? wEnv * 1.5 : wEnv;
       if (g.wxSaid < 2 && !g.leaving && TH[wKind] && rnd() < .02) { g.wxSaid++; say(g, wKind); }
     }
     const needs = (need01(g.hunger) + need01(g.thirst) + need01(g.bathroom) + need01(g.energy)) / 4, low = Math.min(g.hunger, g.thirst, g.bathroom, g.energy);
@@ -1134,13 +1272,13 @@
     if (g.state === 'use' || g.flee) return;
 
     // unhappy guests make a mess
-    if (g.happy < .3 && rnd() < .006) dropLitter(g.tx, g.tz);
-    if (g.happy < .2 && rnd() < .004) vandalize(g);
+    if (g.happy < .3 && rnd() < .006 && !guarded(g)) dropLitter(g.tx, g.tz);   // (not with a guard in sight)
+    if (g.happy < .2 && rnd() < .004 && !guarded(g)) vandalize(g);
 
     // time to go?
     if (!g.leaving) {
       let why = null;
-      if (p.hour >= 18 || p.hour < 7) why = 'closing';
+      if (p.hour >= closeHour() || p.hour < 7) why = 'closing';
       else if (g.happy < .2 && ab - g.arrAbs > 1) why = 'unhappy';
       else if (ab >= g.leaveAt && !(g.goal && NEED_BIT[g.goal] && g[g.goal] < .3)) why = 'done';   // (finish that snack or restroom trip first)
       else if (g.money < 1 && g.fun < .4) why = 'broke';
@@ -1155,7 +1293,8 @@
   function chooseGoal(g, ab) {
     if (g.goal) return;
     let best = null, bv = 9;
-    for (let k = 0; k < NEEDS.length; k++) { const n = NEEDS[k], v = g[n[0]]; if (v < n[1] && v < bv && g.miss[n[0]] < ab) { best = n; bv = v; } }
+    const sen = g.type === 'senior';                            // seniors look for a bench well before they are worn out
+    for (let k = 0; k < NEEDS.length; k++) { const n = NEEDS[k], v = g[n[0]]; if (v < (k === 3 && sen ? .45 : n[1]) && v < bv && g.miss[n[0]] < ab) { best = n; bv = v; } }
     if (best) {
       const bit = NEED_BIT[best[0]];
       if (reachable(best[0], g.tx, g.tz)) {
@@ -1164,26 +1303,27 @@
         if (bv < .2 && best[4]) bubble(g, best[4]);
       } else {
         g.miss[best[0]] = ab + 1.2; g.mood -= best[0] === 'energy' ? .04 : .07; g.nf |= bit;
-        say(g, best[3]); if (best[4]) bubble(g, best[4]);
+        say(g, sen && best[0] === 'energy' ? 'senbench' : best[3]); if (best[4]) bubble(g, best[4]);
       }
       if (!g.moving && g.wait > 0) g.wait = 0;
       return;
     }
-    if (g.nf) { if (g.hunger > .45) g.nf &= ~1; if (g.thirst > .45) g.nf &= ~2; if (g.bathroom > .35) g.nf &= ~4; if (g.energy > .3) g.nf &= ~8; }
+    if (g.nf) { if (g.hunger > .45) g.nf &= ~1; if (g.thirst > .45) g.nf &= ~2; if (g.bathroom > .35) g.nf &= ~4; if (g.energy > (sen ? .45 : .3)) g.nf &= ~8; }
     if (!g.moving && g.wait > 0) return;                       // standing at an enclosure, watching
     // a ride, a show or a viewing tower (a bit more often when it's wet out)
-    if (ATT.length && g.miss.ride < ab && ab - g.arrAbs > .5 && rnd() < (wet ? .5 : .35)) {
+    if (ATT.length && g.miss.ride < ab && ab - g.arrAbs > .5 && rnd() < (wet ? .5 : g.kid ? .45 : .35)) {
       if (chooseAttraction(g, ab)) return;
       g.miss.ride = ab + .4;
     }
     // no rides or shows yet in a good-sized zoo: a few guests say they'd like one
-    if (!g.wished && !(hasRide && hasShow) && ZOO.species >= 5 && g.fun < .7 && ab - g.arrAbs > 1.2 && rnd() < .006) wish(g);
+    if (!g.wished && !(hasRide && hasShow) && ZOO.species >= 5 && g.fun < .7 && ab - g.arrAbs > 1.2 && rnd() < (g.kid ? .015 : .006)) wish(g);
     // a treat on a whim (more often in summer)
-    if (g.treated < 1 && g.money >= 6 && g.miss.treat < ab && ab - g.arrAbs > .7 && rnd() < (summer ? .06 : .035)) {
-      if (reachable('treat', g.tx, g.tz) && field('treat').dist[g.tz * N + g.tx] < 14) g.goal = 'treat'; else g.miss.treat = ab + 2;
+    if (g.treated < (g.kid ? 2 : 1) && g.money >= 6 && g.miss.treat < ab && ab - g.arrAbs > .7 && rnd() < (summer ? .06 : .035) * (g.kid ? 2 : 1)) {
+      if (reachable('treat', g.tx, g.tz) && field('treat').dist[g.tz * N + g.tx] < 14) g.goal = 'treat';
+      else { g.miss.treat = ab + 2; if (g.kid && !hasTreat && rnd() < .5) say(g, 'kidtreat'); }
       return;
     }
-    if (!g.gifted && g.money >= 12 && g.happy > .6 && ab - g.arrAbs > 1.5 && g.miss.gift < ab && rnd() < .04) {
+    if (!g.gifted && g.money >= 12 && g.happy > .6 && ab - g.arrAbs > 1.5 && g.miss.gift < ab && rnd() < (g.favN ? .07 : .04)) {
       if (reachable('gift', g.tx, g.tz)) g.goal = 'gift'; else g.miss.gift = ab + 3;
       return;
     }
@@ -1212,47 +1352,81 @@
       if (g.fun < .6 && !viewGrid[here] && reachable('view', g.tx, g.tz)) g.goal = 'view';
     }
   }
-  function look(g, arr, h, i, mul) {
-    let best = null, bestApp = 0, fresh = null, freshApp = 0, freshBaby = false, sum = 0, cnt = 0;
-    const n = Math.min(arr.length, 10);
+  /* Guests keep finding a night animal asleep: tell the player, once per park, that the zoo can stay open late. */
+  function napNudge(sp) {
+    const q = pg(), done = q.nudged || (q.nudged = {});
+    q.napN = (q.napN || 0) + 1;
+    if (q.late || done.late || q.napN < 6) return;
+    done.late = 1;
+    CC.news(`Guests keep finding the ${sp.name} asleep. It wakes up after dark. To stay open late, open the ★ menu and pick Opening hours.`, 'info');
+  }
+  function look(g, arr, h, i, mul, encId) {
+    let best = null, bestApp = 0, fresh = null, freshApp = 0, freshBaby = false, freshRaw = null, sum = 0, cnt = 0, nap = null, said = false;
+    const n = Math.min(arr.length, 10), night = darkAt(S.park.hour), fan = g.fan;
     for (let k = 0; k < n; k++) {
       const a = arr[k], sp = aSp(a); if (!sp) continue;
-      const raw = a.a || a;
-      let app = a.appeal != null ? a.appeal : (sp.appeal || 5) * (raw.baby ? 1.2 : 1) * (raw.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1) * (raw.st === 'sleep' ? .6 : 1);
-      if (g.fan && sp.theme === g.fan) app *= 1.6;
-      if (g.kid && sp.theme === 'creature') app *= 1.3;
+      const raw = a.a || a, zz = asleep(raw);
+      let app = a.appeal != null ? a.appeal : (sp.appeal || 5) * (raw.baby ? 1.2 : 1) * (raw.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1) *
+        (zz ? .4 : sp.nocturnal && night ? 1.3 : 1) * (raw.themed ? 1.15 : 1) * (raw.tun ? 1.15 : 1);
+      if (fan) {                                                // dino nerds and creature collectors: their thing first, the rest is a side show
+        if (sp.theme !== fan) app *= .85;
+        else { app *= 1.6; if (fan === 'creature') { if (raw.themed) app *= 1.2; if (sp.legendary || raw.shiny) app *= 1.15; } }
+      } else if (g.kid) {
+        if (sp.theme === 'creature') app *= 1.3;
+        if (raw.baby || (sp.size || 2) <= 1) app *= 1.2;        // small and cute
+      }
       if (mul !== 1) app *= mul;                                // glass walls show them off; netting hides them a little
       const hf = a.happy != null ? .4 + .75 * a.happy : 1;       // happy animals are much more fun to watch
       sum += app; cnt++; g.hfSum += hf; g.hfN++;
       if (raw.home != null) g.vis[raw.home] = 1;
       if (app > bestApp) { bestApp = app; best = sp; }
       if (!g.seen[sp.id]) {
-        g.seen[sp.id] = 1; g.seenN++;
+        g.seen[sp.id] = 1; g.seenN++; if (fan && sp.theme === fan) g.favN++;
         g.fun = Math.min(1, g.fun + (.05 + .01 * Math.min(app, 16)) * hf); g.mood += .03;
-        if (app > freshApp) { freshApp = app; fresh = sp; freshBaby = !!raw.baby; }
+        if (app > freshApp) { freshApp = app; fresh = sp; freshBaby = !!raw.baby; freshRaw = raw; }
+        if (zz && !g.napSaid && !g.leaving) {
+          if (sp.nocturnal && !night && rnd() < ((sp.appeal || 5) >= 6 ? .35 : .2)) { g.napSaid = 1; nap = sp; say(g, 'asleep', { sp: sp.name }); bubble(g, '💤'); napNudge(sp); }
+          else if (!sp.nocturnal && night && rnd() < .3) { g.napSaid = 1; nap = sp; say(g, 'nightsleep', { sp: sp.name }); }
+        }
       }
-      if (raw.baby && !g.sawBaby) { g.sawBaby = 1; g.mood += .05; }
+      if (raw.baby && !g.sawBaby) { g.sawBaby = 1; g.mood += g.kid ? .08 : .05; }
       if (a.happy != null && a.happy < .3 && rnd() < .12) { if (!g.leaving) say(g, 'sad', { sp: sp.name }); g.mood -= .04; }
     }
     if (!cnt) return;
+    // a tour guide at this enclosure: guests learn something and enjoy it more (twice per visit at most)
+    if (encId >= 0 && g.guided < 2 && guideEnc.has(encId) && !(g.gd && g.gd[encId])) {
+      (g.gd || (g.gd = {}))[encId] = 1; g.guided++;
+      g.mood += .05; g.fun = Math.min(1, g.fun + .04); g.capAdd += .03;
+      if (!nap && best && rnd() < .7) { say(g, 'guide', { sp: best.name }); said = true; }
+    }
     // watching tops fun up to a ceiling set by how many kinds they've seen and how happy those animals looked
-    const cap = Math.min(1, (.56 + .04 * g.seenN + g.rideFun) * (.55 + .45 * g.hfSum / g.hfN));
+    let top = .56 + .04 * g.seenN + g.rideFun + g.capAdd;
+    if (fan) top += g.favN ? Math.min(.1, .035 * g.favN) : -.06;
+    else if (g.kid) top += g.rides || g.treated ? .04 : !hasRide && !hasTreat ? -.03 : 0;
+    const cap = Math.min(1, top * (.55 + .45 * g.hfSum / g.hfN));
     if (g.fun < cap) g.fun = Math.min(cap, g.fun + Math.min(.5, sum / cnt * .05) * h);
     else if (g.fun > cap + .08) g.fun = cap + .08;
     if (best && bestApp > g.favApp) { g.favApp = bestApp; g.fav = best.name; }
     if (fresh) {
-      if (freshApp >= 7 || rnd() < .4) {
-        say(g, freshBaby ? 'baby' : g.kid && fresh.theme === 'creature' && rnd() < .5 ? 'cute' : 'wow', { sp: fresh.name });
+      const mine2 = fan && fresh.theme === fan, small = fresh.theme === 'creature' || (fresh.size || 2) <= 1;
+      if (!nap && !said && (freshApp >= 7 || mine2 || rnd() < .4)) {
+        const key = freshBaby ? 'baby'
+          : mine2 ? (fan === 'dino' ? 'dinowow' : (fresh.legendary || freshRaw.shiny) ? 'crerare' : freshRaw.themed && rnd() < .5 ? 'cretheme' : 'crewow')
+            : g.kid && small && rnd() < .5 ? 'cute' : night && fresh.nocturnal ? 'nightwow' : 'wow';
+        say(g, key, { sp: fresh.name, n: g.favN });
         if (freshApp >= 7) bubble(g, '😍');
         if (freshApp >= 8) { g.cheerT = 1.2; sfx('cheer', g.wx, g.wz, 2.5); }
       }
-      if (signGrid[i] && g.learned < 3) { g.learned++; g.mood += .03; g.fun = Math.min(1, g.fun + .03); if (rnd() < .6) say(g, 'learned', { sp: fresh.name }); }
+      const sen = g.type === 'senior';
+      if (signGrid[i]) {
+        if (g.learned < (sen ? 5 : 3)) { g.learned++; g.mood += sen ? .05 : .03; g.fun = Math.min(1, g.fun + .03); if (!nap && rnd() < .6) say(g, 'learned', { sp: fresh.name }); }
+      } else if (sen && !nap && !said && !g.leaving && rnd() < .15) say(g, 'sensign', { sp: fresh.name });
     }
     const b = boxGrid[i];
     if (b && !g.donated && g.happy > .55 && g.seenN > 0 && rnd() < .3) {
       const o = W.object(b);
       if (o && !o.s.broken) {
-        const amt = Math.min(g.money, Math.round(1 + g.happy * 4 + g.learned * 1.5 + (g.vip ? 10 : 0)));
+        const amt = Math.min(g.money, Math.round((1 + g.happy * 4 + g.learned * 1.5 + g.guided * 1.5) * (g.type === 'senior' ? 1.4 : 1) + (g.vip ? 10 : 0)));
         if (amt > 0) {
           g.money -= amt; CC.econ.earn(amt, 'donations'); o.s.today = (o.s.today || 0) + amt; say(g, 'donate'); sfx('cash', o.x, o.z, 1.5);
           shopAcc.set(o.u, (shopAcc.get(o.u) || 0) + amt);
@@ -1316,18 +1490,25 @@
     r *= CC.clamp(.7 + .5 * (q.wom == null ? .6 : q.wom), .8, 1.15);
     if (CC.research.has('marketing')) r *= 1.25;
     if (q.scare > 0) r *= 1 - Math.min(.3, q.scare);            // hardcore: fewer visitors for a few days after someone was hurt
-    return r * (SEASON_MULT[CC.ui.season(p)] || 1);
+    r *= (SEASON_MULT[CC.ui.season(p)] || 1);
+    /* Crowds grow more slowly once a zoo is busy: every bonus above stacks, and without this a big
+       zoo's gate money ran away (about $15,000 a day at 15 species). Small zoos (up to ~30 an hour) are unchanged. */
+    return r <= CROWD_KNEE ? r : CROWD_KNEE + Math.pow(r - CROWD_KNEE, .72);
   }
-  const hourCurve = h => h < 12 ? 1 : h < 13.5 ? .6 : h < 14.5 ? .3 : .15;
+  const CROWD_KNEE = 30;
+  const hourCurve = h => h < 12 ? 1 : h < 13.5 ? .6 : h < 14.5 ? .3 : h < 16.5 ? .15 : eveRate();   // (after 16:30 only when open late)
   const DAY_HOURS = 5.5;   // the curve above adds up to this many "full" hours between 8:00 and 16:30
+  const dayHours = () => DAY_HOURS + (late() ? 4 * eveRate() : 0);   // plus the evening, 16:30–20:30, when open late
 
   /* ---------- stats ---------- */
   function refreshStats() {
     let n = 0, h = 0, a = 0, b = 0, c = 0, d = 0, e = 0;
     const cant = ST.cant, lines = ST.lines; cant[0] = cant[1] = cant[2] = cant[3] = 0; lines[0] = lines[1] = lines[2] = lines[3] = 0;
+    MIX.kid = MIX.adult = MIX.senior = MIX.dino = MIX.creature = 0;
     for (let k = 0; k < G.length; k++) {
       const g = G[k]; if (g.dead || g.state === 'arrive' || g.state === 'depart') continue;
       n++; h += g.happy; a += g.hunger; b += g.thirst; c += g.bathroom; d += g.energy; e += g.fun;
+      if (MIX[g.type] != null) MIX[g.type]++;
       if (g.nf) { if (g.nf & 1) cant[0]++; if (g.nf & 2) cant[1]++; if (g.nf & 4) cant[2]++; if (g.nf & 8) cant[3]++; }
       if (g.lineBit) { if (g.lineBit & 1) lines[0]++; if (g.lineBit & 2) lines[1]++; if (g.lineBit & 4) lines[2]++; }
     }
@@ -1375,7 +1556,7 @@
   function checkAlerts() {
     const AL = CC.alerts; if (!AL) return;
     const p = S.park, q = pg(), n = ST.inPark;
-    const on = gatesOpen() && n >= 10 && p.hour >= 8 && p.hour < 18;
+    const on = gatesOpen() && n >= 10 && p.hour >= 8 && p.hour < closeHour();
     for (let k = 0; k < NEED_ALERT.length; k++) {
       const d = NEED_ALERT[k], bit = 1 << k;
       if (on && ST.cant[k] > n * .25) AL.set(d[0], { text: field(d[1]).n ? d[3] : d[2], kind: 'bad', focus: firstWith(bit, false), open: openBuildings });
@@ -1393,7 +1574,7 @@
   }
   /* The gates just opened: a first handful of visitors turns up right away, so opening feels like something happened. */
   function welcome() {
-    const p = S.park; if (!p || !p.guests || p.hour < 8 || p.hour >= 16.5) return;
+    const p = S.park; if (!p || !p.guests || p.hour < 8 || p.hour >= lastEntry()) return;
     refreshZoo(); readWeather(); rateCache = baseRate() * wFactor; rateT = 2;
     spawnAcc += Math.min(6, Math.max(ZOO.count ? 2 : 0, rateCache * .4));
   }
@@ -1427,7 +1608,7 @@
     /* How the entry fee (or any fee you pass in) feels to guests: 'a bargain' | 'fair' | 'too high' | 'way too high'. */
     feeFeel: fee => { const r = feeRatio(fee); return r <= .8 ? 'a bargain' : r <= 1.15 ? 'fair' : r <= 1.6 ? 'too high' : 'way too high'; },
     /* Visitors expected on a full day at the current fee (for the Money window). */
-    expected: () => S.park && S.park.guests ? Math.round(baseRate() * DAY_HOURS * (1 - (ZOO.count ? turnChance(feeRatio()) : 0))) : 0,
+    expected: () => S.park && S.park.guests ? Math.round(baseRate() * dayHours() * (1 - (ZOO.count ? turnChance(feeRatio()) : 0))) : 0,
     stats() {
       const q = S.park && S.park.guests; let broken = 0;
       for (const o of mine) if (o.s.broken) broken++;
@@ -1460,7 +1641,32 @@
     },
     /* The price guests think is fair for this attraction (whole dollars), and how a fee feels next to it. */
     attractionFair: a => attFair(a),
-    attractionFeel: (a, fee) => !a ? 'fair' : a.kind === 'view' ? ((fee == null ? +a.fee || 0 : fee) > 0 ? 'too high' : 'fair') : feel((fee == null ? +a.fee || 0 : fee) / attFair(a)),
+    attractionFeel(a, fee) {
+      if (!a) return 'fair';
+      const f = fee == null ? +a.fee || 0 : +fee || 0;
+      if (a.kind === 'view') { if (f <= 0) return 'fair'; if (!(+a.fair > 0)) return 'too high'; }   // a plain viewing tower is only fair when free
+      return feel(f / attFair(a));
+    },
+    /* v4. How many of each kind of guest are in the park right now. */
+    mix: () => ({ kid: MIX.kid, adult: MIX.adult, senior: MIX.senior, dino: MIX.dino, creature: MIX.creature }),
+    /* The share (0–1) of each kind among the guests arriving now; it follows what the zoo offers. */
+    arrivingMix() {
+      const w = arrivalWeights(), t = w.kid + w.adult + w.senior + w.dino + w.creature || 1;
+      return { kid: w.kid / t, adult: w.adult / t, senior: w.senior / t, dino: w.dino / t, creature: w.creature / t };
+    },
+    /* Guest type names and what each wants, for other screens: { kid: { name, many, wants }, … }. */
+    types() { const o = {}; for (const k of TYPE_IDS) o[k] = { name: GT[k].name, many: GT[k].many, wants: GT[k].wants }; return o; },
+    /* Late opening: the zoo closes at 22:00 instead of 18:00 (staff.js charges 20% more wages while it is on). */
+    late,
+    setLate(on) {
+      const q = S.park && S.park.guests; if (!q) return false;
+      on = !!on; if (q.late === on) return on;
+      q.late = on; rateT = 0;
+      try { CC.save.soon(); } catch (e) {}
+      return on;
+    },
+    closeHour,
+    openHours: () => openHours(),
     jobs() { if (jobsDirty) buildJobs(); return jobList; },
     doJob(job) {
       if (job.type === 'litter') { removeLitter(job.tile); CC.sfx('sweep', { x: job.x + .5, z: job.z + .5 }); }
@@ -1480,6 +1686,41 @@
   const moodFace = h => h > .78 ? '😍' : h > .58 ? '🙂' : h > .4 ? '😐' : h > .22 ? '🙁' : '😡';
   const recentHtml = g => g.recent.length > 1 ? g.recent.slice(1).map(r => `<div>"${CC.ui.esc(r.text)}"</div>`).join('') : '<div class="dim">Nothing else yet.</div>';
   const sayHtml = g => `${moodFace(g.happy)} "${CC.ui.esc(g.thought)}"`;
+  const mixHtml = () => { let out = ''; for (const k of TYPE_IDS) if (MIX[k]) out += (out ? ' · ' : '') + MIX[k] + ' ' + (MIX[k] === 1 ? GT[k].name : GT[k].many).toLowerCase(); return out || 'Nobody yet'; };
+  /* ---------- Manage: opening hours (and who is visiting) ---------- */
+  const wageNote = () => {
+    let st = null; try { st = CC.staff && CC.staff.stats ? CC.staff.stats() : null; } catch (e) {}
+    const base = st ? +(st.baseWages != null ? st.baseWages : st.wages) || 0 : 0;
+    return base > 0 ? ` (about ${CC.fmtMoney(Math.round(base * .2))} more a day for your staff now)` : '';
+  };
+  const hoursText = () => late() ? '8:00 to 22:00 (open late)' : '8:00 to 18:00';
+  const nightText = () => ZOO.noct ? `${ZOO.noct} ${ZOO.noct === 1 ? 'kind' : 'kinds'}` : 'None yet';
+  const whoHtml = () => {
+    let share = null; try { share = CC.guests.arrivingMix(); } catch (e) {}
+    return TYPE_IDS.map(k => `<div style="margin:6px 0"><b>${GT[k].many}</b>: ${MIX[k]} here${share ? `, ${Math.round(share[k] * 100)}% of arrivals` : ''}<br><span class="dim small">${GT[k].wants}</span></div>`).join('');
+  };
+  function openHours() {
+    const U = CC.ui;
+    U.openPanel(() => {
+      const on = late();
+      return {
+        title: 'Opening hours', sub: 'Open ' + hoursText(),
+        html: U.stat('Open', hoursText()) +
+          '<p><b>Open late</b> keeps the gates open until 22:00. Some animals sleep all day and wake up after dark, and evening guests love to see them.</p>' +
+          `<p>It costs more: staff wages go up by 20%${wageNote()}. Fewer guests come in the evening than by day, and they want lamps along the paths.</p>` +
+          U.stat('Animals that wake at night', nightText(), 'hn') + U.stat('Lamp posts', String(lampN), 'hl') +
+          '<p class="small dim">Who is visiting. The mix follows what your zoo offers: more dinosaurs bring more dino nerds, rides and treats bring more kids.</p>' +
+          `<div class="small" data-live="hw">${whoHtml()}</div>`,
+        actions: [{ label: on ? 'Go back to closing at 18:00' : 'Open late (until 22:00)', primary: !on, fn: () => {
+          const now = CC.guests.setLate(!on);
+          U.toast(now ? 'Open late: the zoo now closes at 22:00.' : 'Back to normal hours: the zoo closes at 18:00.', 'good'); CC.sfx('select');
+          U.refreshPanel();
+        } }],
+        update(root) { U.live(root, 'hn', nightText()); U.live(root, 'hl', String(lampN)); U.live(root, 'hw', whoHtml()); },
+      };
+    }, 'hours');
+  }
+  CC.ui.addManage({ id: 'hours', name: 'Opening hours', icon: '🕗', order: 25, open: openHours });
   let styled = false;
   function style() {
     if (styled) return; styled = true;
@@ -1500,10 +1741,12 @@
         U.stat('Mood', moodText(g.happy), 'gm') + U.bar('Happiness', g.happy, 'gp') +
         U.bar('Fun', g.fun, 'gf') + U.bar('Food', g.hunger, 'gh') + U.bar('Drink', g.thirst, 'gt') +
         U.bar('Restroom', g.bathroom, 'gb') + U.bar('Energy', g.energy, 'ge') +
+        `<p class="small dim" style="margin:2px 0 6px">Likes: ${esc((GT[g.type] || GT.adult).wants)}</p>` +
         U.stat('Has seen', seenText(), 'gs') + U.stat('Favourite', esc(g.fav || 'Not yet'), 'gv') +
         U.stat('Money left', CC.fmtMoney(g.money), 'gy') + U.stat('Spent in shops', CC.fmtMoney(g.spent), 'gx') +
         (ATT.length || g.rideSpent ? U.stat('Spent on rides and shows', CC.fmtMoney(g.rideSpent), 'gz') : '') +
-        `<p class="small dim">Earlier thoughts</p><div class="small" data-live="gr">${recentHtml(g)}</div>`,
+        `<p class="small dim">Earlier thoughts</p><div class="small" data-live="gr">${recentHtml(g)}</div>` +
+        `<p class="small dim" style="margin-top:8px">In the park now: <span data-live="gk">${mixHtml()}</span></p>`,
       actions: [
         { label: 'Follow', primary: true, fn: () => { if (CC.cam.follow) { CC.cam.set({ tx: g.wx, tz: g.wz }); CC.cam.follow(g.getPos); } else CC.cam.set({ tx: g.wx, tz: g.wz }); } },
       ],
@@ -1512,7 +1755,7 @@
         U.live(root, 'gm', moodText(g.happy)); U.live(root, 'gy', CC.fmtMoney(g.money)); U.live(root, 'gx', CC.fmtMoney(g.spent)); U.live(root, 'gz', CC.fmtMoney(g.rideSpent));
         U.liveBar(root, 'gp', g.happy); U.liveBar(root, 'gh', g.hunger); U.liveBar(root, 'gt', g.thirst);
         U.liveBar(root, 'gb', g.bathroom); U.liveBar(root, 'ge', g.energy); U.liveBar(root, 'gf', g.fun);
-        U.live(root, 'gs', seenText()); U.live(root, 'gv', esc(g.fav || 'Not yet')); U.live(root, 'gq', sayHtml(g)); U.live(root, 'gr', recentHtml(g));
+        U.live(root, 'gs', seenText()); U.live(root, 'gv', esc(g.fav || 'Not yet')); U.live(root, 'gq', sayHtml(g)); U.live(root, 'gr', recentHtml(g)); U.live(root, 'gk', mixHtml());
       },
     };
   };
@@ -1521,7 +1764,7 @@
      System hooks
      ==================================================================================== */
   const defaults = () => ({ total: 0, todayVisitors: 0, todayLeft: 0, todayRated: 0, todayHappy: 0, todaySpend: 0, sales: 0, cogs: 0, turned: 0, turnedDay: 0, injured: 0, wom: .6, history: [], litter: [],
-    attr: {}, rideInc: 0, showInc: 0, rideN: 0, scare: 0, wishN: {}, nudged: {} });
+    attr: {}, rideInc: 0, showInc: 0, rideN: 0, scare: 0, wishN: {}, nudged: {}, late: false, napN: 0 });
   function everKinds(p) {                                       // has this park had a ride or a show lately? (shows may only be listed at show time)
     everRide = everShow = false;
     const q = p && p.guests, m = q && q.attr; if (!m) return;
@@ -1534,6 +1777,8 @@
       p.guests = Object.assign(defaults(), p.guests || {});
       if (!Array.isArray(p.guests.history)) p.guests.history = [];
       for (const k of ['attr', 'wishN', 'nudged']) if (!p.guests[k] || typeof p.guests[k] !== 'object') p.guests[k] = {};
+      p.guests.late = p.guests.late === true; p.guests.napN = +p.guests.napN || 0;   // old saves: normal hours
+      guideEnc.clear(); guideT = 0; MIX.kid = MIX.adult = MIX.senior = MIX.dino = MIX.creature = 0;
       despawnAll();
       ATT = EMPTY; attSig = 0; attVer++; attHead.clear(); attAcc.clear(); seesCache.clear(); encMul.clear(); everKinds(p); readWeather();
       mine.clear(); for (const o of W.objects()) if (o.def.gs) mine.add(o);
@@ -1549,6 +1794,7 @@
     unload() {
       despawnAll(); mine.clear(); lit.fill(0); litList = []; jobList = []; jobsDirty = true; shopAcc.clear(); gateAcc = 0;
       ATT = EMPTY; attHead.clear(); attAcc.clear(); seesCache.clear(); encMul.clear(); hasRide = hasShow = everRide = everShow = false;
+      guideEnc.clear(); awakeFn = null;
       for (const k in fields) delete fields[k];
       if (litMesh) litMesh.count = 0;
     },
@@ -1561,7 +1807,7 @@
       const open = gatesOpen();
       if (open !== wasOpen) { wasOpen = open; if (open) welcome(); else sendHome(); }
       // arrivals
-      if (open && p.hour >= 8 && p.hour < 16.5) {
+      if (open && p.hour >= 8 && p.hour < lastEntry()) {
         spawnAcc += (rateCache || 0) * hourCurve(p.hour) * hrs; if (!(spawnAcc >= 0)) spawnAcc = 0;
         while (spawnAcc >= 1) {
           spawnAcc -= 1;
@@ -1594,6 +1840,7 @@
       }
       let j = 0; for (let k = 0; k < G.length; k++) if (!G[k].dead) G[j++] = G[k]; G.length = j;
       if ((statT -= sdt) <= 0) { statT = .5; refreshStats(); sweepAttractions(); }
+      if ((guideT -= sdt) <= 0) { guideT = 1; readGuides(); }
       if ((gateT -= sdt) <= 0) { gateT = 1.5; flushGate(); }
       if ((shopT -= sdt) <= 0) { shopT = 2; flushShops(); flushAttractions(); }
       if ((alertT -= sdt) <= 0) { alertT = 2; checkAlerts(); }
@@ -1605,15 +1852,20 @@
       if (lampMat) { const night = 1 - ((CC.light && CC.light.daylight) || 0); lampMat.color.setRGB(.85 + night * .15, .82 + night * .14, .62 - night * .12); }
     },
     hour(h) {
-      if (h === 21) { despawnAll(); refreshStats(); }
+      if (h === (late() ? 1 : 21) || (h === 1 && G.length)) { despawnAll(); refreshStats(); }   // three hours after closing, the last stragglers are gone
       /* A ride, show or tower that no path joins to the entrance: tell the player, guests can't. */
       try {
         if (CC.alerts && CC.attractions) {
           const e = W.ENTRY_TILES[0], seen = {};
+          const cut = {};                                          // one alert per kind of attraction, not one per station
           for (const a of CC.attractions.list()) {
-            const k = 'noreach:' + a.id; seen[k] = 1;
-            if (e && !reachable('@' + a.id, e[0], e[1])) CC.alerts.set(k, { text: `Guests can't walk to the ${attName(a)}. Join it to the entrance with a path.`, kind: 'warn', focus: { x: a.x + .5, z: a.z + .5 } });
-            else CC.alerts.clear(k);
+            if (!e || reachable('@' + a.id, e[0], e[1])) continue;
+            const nm = attName(a), c = cut[nm] || (cut[nm] = { n: 0, a });
+            c.n++;
+          }
+          for (const nm in cut) {
+            const c = cut[nm], k = 'noreach:' + nm; seen[k] = 1;
+            CC.alerts.set(k, { text: (c.n > 1 ? `Guests can't walk to ${c.n} stops of the ${nm}.` : `Guests can't walk to the ${nm}.`) + ' Join it to the entrance with a path.', kind: 'warn', focus: { x: c.a.x + .5, z: c.a.z + .5 } });
           }
           for (const al of CC.alerts.list()) if (al.key.indexOf('noreach:') === 0 && !seen[al.key]) CC.alerts.clear(al.key);
         }
@@ -1621,6 +1873,7 @@
     },
     day(d) {
       const q = pg();
+      for (let k = 0; k < G.length; k++) if (!G[k].dead && G[k].leaving) tally(G[k]);   // open late: guests still walking out at midnight count for the day they visited
       const rated = q.todayRated != null ? q.todayRated : q.todayLeft, had = rated > 0, happy = had ? q.todayHappy / rated : 0;
       q.history.push({ day: d - 1, visitors: q.todayVisitors, happy: Math.round(happy * 100) / 100, spend: q.todayLeft > 0 ? Math.round((q.todaySpend || 0) / q.todayLeft * 10) / 10 : 0, sales: Math.round(q.sales || 0), cogs: Math.round(q.cogs || 0),
         rides: q.todayLeft > 0 ? Math.round((q.rideInc || 0) / q.todayLeft * 10) / 10 : 0, shows: q.todayLeft > 0 ? Math.round((q.showInc || 0) / q.todayLeft * 10) / 10 : 0 });

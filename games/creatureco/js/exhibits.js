@@ -6,7 +6,8 @@
      - seven themed centerpieces (tag 'theme:<name>') with a soft glow ring around the one that sets an enclosure's biome
      - the viewing tower (a CC.attractions entry, kind 'view')
      - the "Special exhibits" build tab (id 'exhibits')
-   Nothing here is saved: it is all rebuilt from the world's fences and objects. */
+     - v4: the underwater tunnel's glass tube, its walking figures, its CC.attractions entry ('tunnel:<id>') and its panel
+   Nothing here is saved: it is all rebuilt from the world's fences, objects and tunnels (world.js saves those). */
 (function () {
   const { N, STEP } = CC, T = CC.terrain, W = CC.world, LP = () => CC.lowpoly;
   const X = CC.exhibits = {};
@@ -210,6 +211,7 @@
     waterMesh = quadMesh(waterMesh, tanks, e => e.waterY, M.water, false, 4);
     roofMesh = quadMesh(roofMesh, avs, (e, x, z) => cornerH(x, z) + roofH, M.roof, true, 4);
     glowMesh = glowRings(glowMesh, encs);
+    X.syncTunnels();
     anim = []; for (const o of W.objects()) if (o.def.theme && o.mesh && o.mesh.children[0] && o.mesh.children[0].userData.fx) anim.push(o.mesh.children[0].userData);
   };
   function clearOverlays() {
@@ -234,6 +236,146 @@
     }
   }
 
+  /* ---------- underwater tunnels (v4) ----------
+     world.js owns the tunnel records (W.tunnels(), saved in park.world.tunnels) and tells us about changes through the
+     `tunnels` hook. Here: one group per tunnel (frame + glass tube + up to four walking figures while guests are inside),
+     the attraction entry and the tap-to-inspect panel. */
+  const tun = new Map();          // tunnel id → { t, key, g, L, figs: [{ root, m }], a }
+  const tunGeo = {}, tunSees = new Map();
+  let tunGlass = null;
+  const tunnelId = t => 'tunnel:' + t.id;
+  X.tunnelId = tunnelId;
+  /* Species ids living in the tank this tunnel runs through. */
+  X.tunnelSees = t => {
+    const now = Date.now(), c = tunSees.get(t.id); if (c && now - c.at < 2000 && now >= c.at) return c.ids;
+    const ids = [];
+    try { const A = CC.animals; if (A && A.list) for (const a of A.list()) if (a.home === t.enc && !a.escaped && !ids.includes(a.sp)) ids.push(a.sp); } catch (e) { console.error(e); }
+    tunSees.set(t.id, { at: now, ids }); return ids;
+  };
+  /* What guests think a walk through is worth: a couple of dollars, more with more kinds of animals in the tank. */
+  X.tunnelFair = t => Math.round(2 + Math.min(6, X.tunnelSees(t).length) * .5);
+  X.tunnelStats = t => {
+    let s = null; try { s = CC.guests && CC.guests.attractionStats ? CC.guests.attractionStats(tunnelId(t)) : null; } catch (e) {}
+    const a = CC.attractions ? CC.attractions.get(tunnelId(t)) : null;
+    return { today: s ? s.today || 0 : 0, total: s ? s.total || 0 : 0, income: s ? s.income || 0 : 0, busy: a ? a.busy || 0 : 0 };
+  };
+  function tunnelGeo(len) {
+    if (tunGeo[len]) return tunGeo[len];
+    const p = LP().part, L = len + .6, h = len / 2, parts = [
+      p(Bx(.86, .08, L), '#d8c9a0', 0, .04, 0), p(Bx(.07, .16, L), '#3d5a6a', .46, .08, 0), p(Bx(.07, .16, L), '#3d5a6a', -.46, .08, 0),
+    ];
+    for (let i = 0; i <= len; i++) { const end = i === 0 || i === len; parts.push(p(new THREE.TorusGeometry(end ? .67 : .63, end ? .09 : .035, 4, 10), '#3d5a6a', 0, .5, -h + i)); }
+    for (const s of [-1, 1]) parts.push(p(Bx(.8, .22, .1), '#d9822b', 0, 1.36, s * (h + .22)), p(Bx(.26, .1, .12), '#9ad8ff', 0, 1.36, s * (h + .23)));
+    const frame = LP().merge(parts);
+    const glass = new THREE.CylinderGeometry(.62, .62, L, 8, 1, true).rotateX(Math.PI / 2).translate(0, .5, 0);
+    return tunGeo[len] = { frame, glass };
+  }
+  /* A stretch of tunnel as a model (also the build-menu picture). */
+  function tunnelModel(len) {
+    if (!tunGlass) tunGlass = new THREE.MeshLambertMaterial({ color: 0xd4f3ff, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide });
+    const G = tunnelGeo(len), g = new THREE.Group();
+    g.add(new THREE.Mesh(G.frame, LP().mat));
+    const gl = new THREE.Mesh(G.glass, tunGlass); gl.renderOrder = 5; g.add(gl);
+    return g;
+  }
+  function tunnelFloorY(t) {
+    let mx = -Infinity; for (const [x, z] of W.tunnelTiles(t)) mx = Math.max(mx, T.heightAt(x + .5, z + .5));
+    const wy = X.waterY(W.encById.get(t.enc)); if (wy != null) mx = Math.min(mx, wy - 1.3);
+    return mx;
+  }
+  function dropTunnelMesh(r) {
+    for (const f of r.figs) { try { f.m && f.m.dispose && f.m.dispose(); } catch (e) {} }
+    r.figs = []; if (r.g) { CC.scene.remove(r.g); r.g = null; }
+  }
+  function figure(seed) {
+    let m = null;
+    try { if (CC.models && CC.models.human) m = CC.models.human({ role: 'guest', seed, kid: seed % 3 === 0 }); } catch (e) { console.error(e); }
+    const root = new THREE.Group();
+    if (m && m.root) root.add(m.root); else { m = null; root.add(lp('tunnel_fig', p => [p(Bx(.22, .5, .16), '#e8481c', 0, .45, 0), p(Ic(.12), '#e8b890', 0, .82, 0)])); }
+    return { root, m };
+  }
+  /* Bring meshes and attraction entries in line with the world's tunnels. Cheap when nothing changed. */
+  X.syncTunnels = () => {
+    const list = W.tunnels ? W.tunnels() : [], live = new Set();
+    for (const t of list) {
+      live.add(t.id);
+      let r = tun.get(t.id); if (!r) tun.set(t.id, r = { t, key: '', g: null, L: 1, figs: [] });
+      r.t = t;
+      if (CC.scene) {
+        const y = tunnelFloorY(t), key = [t.x, t.z, t.dx, t.dz, t.len, y.toFixed(2)].join(',');
+        if (key !== r.key || !r.g) {
+          dropTunnelMesh(r); r.key = key; r.L = t.len;
+          const g = tunnelModel(t.len);
+          g.position.set(t.x + .5 + t.dx * (t.len + 1) / 2, y, t.z + .5 + t.dz * (t.len + 1) / 2);
+          g.rotation.y = Math.atan2(t.dx, t.dz);
+          CC.scene.add(g); r.g = g;
+        }
+      }
+      if (CC.attractions) {
+        const id = tunnelId(t); let a = CC.attractions.get(id);
+        if (!a || a.tunnel !== t) a = CC.attractions.add({ id, kind: 'view', name: 'Underwater tunnel', cat: 'rides', fun: .3, secs: .3, cap: 8, tunnel: t, busy: a ? a.busy || 0 : 0,
+          open: () => !!t.ok && (!CC.gates || CC.gates.isOpen()), sees: () => X.tunnelSees(t) });
+        a.x = t.ax == null ? t.x : t.ax; a.z = t.az == null ? t.z : t.az; a.fee = t.fee || 0; a.fair = X.tunnelFair(t); a.enc = t.enc;
+      }
+    }
+    for (const [id, r] of tun) if (!live.has(id)) { dropTunnelMesh(r); tun.delete(id); tunSees.delete(id); if (CC.attractions) CC.attractions.remove('tunnel:' + id); }
+  };
+  function clearTunnels() { for (const r of tun.values()) dropTunnelMesh(r); tun.clear(); tunSees.clear(); }
+  let tunT = 0, tunFairT = 0;
+  function animateTunnels(dt) {
+    if (!tun.size) return;
+    tunT += dt; tunFairT -= dt; const fair = tunFairT <= 0; if (fair) tunFairT = 3;
+    for (const r of tun.values()) {
+      const a = CC.attractions ? CC.attractions.get(tunnelId(r.t)) : null, n = a ? Math.min(4, a.busy || 0) : 0;
+      if (a && fair) a.fair = X.tunnelFair(r.t);   // more kinds of animals in the tank: worth a little more
+      if (!r.g) continue;
+      if (!n && !r.figs.length) continue;
+      while (r.figs.length < n) { const f = figure(r.t.id * 7 + r.figs.length * 3 + 1); r.g.add(f.root); r.figs.push(f); }
+      const span = Math.max(.2, r.L - .5);
+      for (let i = 0; i < r.figs.length; i++) {
+        const f = r.figs[i], on = i < n; f.root.visible = on; if (!on) continue;
+        const u = (tunT * .9 / span + i * .53) % 2, back = u > 1, k = back ? 2 - u : u;   // there and back again
+        f.root.position.set(i % 2 ? .17 : -.17, .09, -span / 2 + k * span);
+        f.root.rotation.y = back ? Math.PI : 0;
+        if (f.m) f.m.anim('walk', tunT + i, 1);
+      }
+    }
+  }
+  CC.inspectors = CC.inspectors || {};
+  CC.inspectors.tunnel = t => {
+    if (!W.tunnels || !W.tunnels().includes(t)) return null;
+    const U = CC.ui, K = W.TUNNEL, e = W.encById.get(t.enc), a = () => CC.attractions ? CC.attractions.get(tunnelId(t)) : null;
+    const feeText = () => t.fee ? CC.fmtMoney(t.fee) : 'Free';
+    const feel = () => {
+      let f = ''; try { const at = a(); if (at && CC.guests && CC.guests.attractionFeel) f = CC.guests.attractionFeel(at, t.fee || 0) || ''; } catch (err) {}
+      if (!t.fee) f = "great, it's free"; else if (!f) { const r = t.fee / Math.max(.5, X.tunnelFair(t)); f = r <= .8 ? 'a bargain' : r <= 1.2 ? 'fair' : r <= 1.6 ? 'a bit high' : 'too high'; }
+      return `<span class="${/bargain|fair|free|fine|good/.test(f) ? 'pos' : 'negv'}">${U.esc(f)}</span>`;
+    };
+    const nowText = () => { const s = X.tunnelStats(t); return !t.ok ? 'No path reaches it' : CC.gates && !CC.gates.isOpen() ? 'The zoo is closed' : s.busy ? `${s.busy} walking through` : 'Waiting for guests'; };
+    const seeText = () => { const n = X.tunnelSees(t).map(id => CC.SPECIES && CC.SPECIES[id] ? CC.SPECIES[id].name : id); return n.length ? U.esc(n.slice(0, 6).join(', ') + (n.length > 6 ? ` and ${n.length - 6} more` : '')) : 'Nothing lives in this tank yet'; };
+    const setFee = d => { W.setTunnelFee(t, (t.fee || 0) + d); CC.sfx('click'); U.refreshPanel(); };
+    const back = Math.round((t.c || 0) * .5), s0 = X.tunnelStats(t);
+    return {
+      title: 'Underwater tunnel', sub: e ? 'Through ' + e.name : 'A glass walkway through the water',
+      html: (t.ok ? '' : '<p><b>Guests can\'t get in.</b> Lay a path up to one end of the tunnel.</p>') +
+        U.stat('Fee', feeText(), 'tf') + U.stat('Guests think this fee is', feel(), 'tl') +
+        `<p class="dim small">About ${CC.fmtMoney(X.tunnelFair(t))} is fair. More kinds of animals in the tank make it worth more.</p>` +
+        U.stat('Right now', nowText(), 'tn') + U.stat('Visitors today', String(s0.today), 'tt') + U.stat('Income today', CC.fmtMoney(s0.income), 'ti') +
+        U.stat('Visitors so far', String(s0.total), 'ta') + U.stat('Guests can see', seeText(), 'ts') + U.stat('Upkeep', CC.fmtMoney(K.upkeep) + ' a day') +
+        '<p class="dim small">Everyone living in this tank draws a bigger crowd while the tunnel is open.</p>',
+      actions: [
+        { label: 'Fee − $1', fn: () => setFee(-1) }, { label: 'Fee + $1', fn: () => setFee(1) },
+        e ? { label: 'See the tank', fn: () => U.inspect('enclosure', e) } : null,
+        { label: back ? `Remove (+${CC.fmtMoney(back)})` : 'Remove', fn: () => { W.removeTunnel(t); CC.sfx('bulldoze'); U.closePanel(); CC.save.soon(); } },
+      ].filter(Boolean),
+      update(root) {
+        const s = X.tunnelStats(t);
+        U.live(root, 'tf', feeText()); U.live(root, 'tl', feel()); U.live(root, 'tn', nowText());
+        U.live(root, 'tt', String(s.today)); U.live(root, 'ti', CC.fmtMoney(s.income)); U.live(root, 'ta', String(s.total)); U.live(root, 'ts', seeText());
+      },
+    };
+  };
+
   /* ---------- enclosure panel: say what kind of exhibit this is ---------- */
   const baseInspect = CC.inspectors && CC.inspectors.enclosure;
   if (baseInspect) CC.inspectors.enclosure = e => {
@@ -251,15 +393,17 @@
   const objItems = W.objectItems(d => d.tab === 'exhibits');
   CC.ui.addBuildTab({ id: 'exhibits', name: 'Special exhibits', order: 25, items: () => {
     const objs = objItems(), tower = objs.filter(i => i.tool.id === 'view_tower'), themes = objs.filter(i => i.tool.id !== 'view_tower');
-    return [W.penItem(tank), W.penItem(aviary), ...themes, ...tower, W.fenceItem(tank), W.fenceItem(aviary)];
+    const tunnel = W.tunnelItem ? [W.tunnelItem(`<img src="${CC.thumb('tunnel', () => tunnelModel(3))}" alt="">`)] : [];
+    return [W.penItem(tank), W.penItem(aviary), ...tunnel, ...themes, ...tower, W.fenceItem(tank), W.fenceItem(aviary)];
   } });
 
   /* ---------- system hooks ---------- */
   CC.systems.push({
     name: 'exhibits',
     load() { seeCache.clear(); for (const o of W.objectsOfType('view_tower')) addTower(o); X.rebuild(); },
-    unload() { clearOverlays(); seeCache.clear(); },
+    unload() { clearOverlays(); clearTunnels(); seeCache.clear(); },
     enclosures() { X.rebuild(); },
-    frame(dt) { animate(dt); },
+    tunnels() { X.syncTunnels(); },
+    frame(dt) { animate(dt); animateTunnels(dt); },
   });
 })();

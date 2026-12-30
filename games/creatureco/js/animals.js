@@ -8,6 +8,8 @@
        lab: { work: { sp, left, total } | null, ready: [spId…], gap (days since a find), found, focus (spId dug for) },
        flags: { escFeed, born: { spId: 1 }, spread (hardcore: the first cross-enclosure sickness was explained) },
        grants: [{ sp, why }] (free adoptions waiting to be placed; v3) }
+     v4 adds only flags.noct (the "awake at night" tip was shown) and lab.dig (spare part of a digging day, 0–1), and lets
+     lab.work.left and egg days hold fractions.
    hunger: 0 = full, 1 = starving. energy, hp, happy: 1 = best.
 
    Player feedback (v2): species cards before adopting, a live "72% right for zebras" prediction while placing,
@@ -21,7 +23,8 @@
    - Hunger fills over ~14 game hours; an animal goes to eat past 0.35. A full food bin (food = 1) feeds an enclosure for
      about one day whatever the head count. Keepers refill below 0.5 and the bill is sum(foodCost) × amount refilled,
      so food costs about sum(foodCost) a day.
-   - Energy lasts ~17 awake hours. Sleep 20:00–6:00 (nocturnal species 8:00–17:00), ~7 hours to recover; hunger grows half as fast asleep.
+   - Energy lasts ~17 awake hours. Sleep 20:00–6:00 (nocturnal species 6:00–19:00), ~7 hours to recover; hunger grows half as fast asleep.
+     A sleeper that is properly hungry (> 0.7) gets up for a bite when there is food, so food left by day feeds the night shift.
    - Health: sick −1/40 per game hour (≈ 1.7 days untreated), starving −1/60 per game hour, recovers 1/30 when fed.
    - Sickness chance per game hour: 0.0001 base (about one case per 10 animals a season), + up to 0.005 when unhappy,
      + up to 0.004 when dirty (halved by vet_med). It spreads inside an enclosure (0.3% an hour per sick neighbour;
@@ -47,7 +50,13 @@
    v3: special exhibits (sp.habitat 'tank' | 'aviary' must match enc.kind; in a tank the ground, water, plants, rocks and
    shelter needs count as met, residents swim, there is no dung and keepers feed from outside the glass, so a tank needs
    no gate), themes (a matching enc.theme adds 6% to the home score and 15% guest appeal), free adoptions (A.grant),
-   weather comfort (CC.weather.comfort, a nudge of at most ±0.08 happiness), hardcore sickness between enclosures. */
+   weather comfort (CC.weather.comfort, a nudge of at most ±0.08 happiness), hardcore sickness between enclosures.
+
+   v4: nocturnal species (sp.nocturnal: asleep 6:00–19:00, a lasting 💤 by day; guest appeal ×0.4 for any sleeper, ×1.3 for
+   a nocturnal animal awake after dark; never a wish, a fix or an alert), paleontologists speed up the fossil lab
+   (finds, bringing back and lab eggs: × 1 + 0.5 × min(2, paleontologists) × their work speed), guards may bring escaped
+   animals home (guardOk on recapture jobs), underwater tunnels (enc.tunnel: appeal ×1.15), and a filter row on the
+   Animals tab so 110+ species stay easy to browse. */
 (function () {
   'use strict';
   const N = CC.N, S = CC.state, W = CC.world, T = CC.terrain, ui = CC.ui;
@@ -498,6 +507,7 @@
     a.hk = k; a.wy = k === 'tank' ? tankTop(enc) : 0; a.sw = !!sp && canSwim(sp, enc);
     a.fly = k === 'aviary' && !!sp && flyer(sp) ? aviaryRoom() : 0;
     const t = sp && enc ? themeOf(sp) : null; a.themed = !!t && enc.theme === t;
+    a.tun = !!enc && enc.tunnel === true;   // an underwater tunnel runs through its tank
   }
   const suitOf = a => a.escaped ? null : (suitCache.get(a.home) || EMPTY).get(a.sp) || null;
   function targetHappy(a) {
@@ -512,7 +522,7 @@
     a.t = rnd() * 10; a.yaw = rnd() * 6.28; a.tyaw = a.yaw; a.dungT = 3 + rnd() * 6; a.target = a.happy;
     a.biteCd = 0; a.run = false; a.wantOut = null; a.pushKey = null; a.pushLeft = 0; a.pushAcc = 0; a.dead = false;
     a.bub = null; a.flash = 0; a.zzz = false; a.sad = 0;
-    a.hk = 'open'; a.wy = 0; a.sw = false; a.fly = 0; a.themed = false; a.alt = 0; a.altNow = 0;
+    a.hk = 'open'; a.wy = 0; a.sw = false; a.fly = 0; a.themed = false; a.tun = false; a.alt = 0; a.altNow = 0;
     const bp = { x: a.x, y: 0, z: a.z };   // reused every frame by the mood bubble and the follow camera
     a.getPos = () => {
       const sp = spOf(a.sp);
@@ -535,6 +545,12 @@
     if (here) a.home = here.id; else escape(a);
     mark(a, here);
     dexAdd(spId);
+    if (sp.nocturnal && loaded && !ad.flags.noct) {   // explain it once per park
+      ad.flags.noct = 1;
+      let late = false; try { late = !!(CC.guests && CC.guests.late); } catch (e) { /* guests.js not there */ }
+      CC.news(`${plural(sp.name)} are awake at night and sleep through the day. That is normal for them.` +
+        (late ? ' Stay open late (Manage → Opening hours) and guests can see them at their best.' : ''), 'info', pos(a));
+    }
     if (sp.legendary) {
       if (CC.park && CC.park.addFame) try { CC.park.addFame(5, `A legendary ${sp.name} arrived`); } catch (e) { console.error(e); }
       if (!o.noFeed && first('legend:' + spId)) CC.hub.feed('loot', `welcomed a legendary ${sp.name}!`);
@@ -581,7 +597,10 @@
   }
 
   /* ---------- movement and decisions ---------- */
-  const isNight = (sp, h) => sp.nocturnal ? h >= 8 && h < 17 : h >= 20 || h < 6;
+  /* Is it this species' time to sleep?  Day species 20:00–6:00 (as always); nocturnal ones 6:00–19:00. */
+  const isNight = (sp, h) => sp.nocturnal ? h >= 6 && h < 19 : h >= 20 || h < 6;
+  const DUSK = 19, DAWN = 6;
+  const darkNow = () => { const h = S.park ? S.park.hour : 12; return h >= DUSK || h < DAWN; };
   function goTo(a, t, then, sp, enc) {
     if (!t) return false;
     const tx = tileOf(a.x), tz = tileOf(a.z);
@@ -644,7 +663,8 @@
     a.run = false; a.wait = .3 + rnd() * 1.2;
     const night = isNight(sp, S.park.hour);
     if (a.st === 'sleep') {
-      if (night || a.energy < .7) { a.wait = .5; return; }
+      const peckish = a.hunger > .7 && !a.escaped && !!here && encState(here.id).food > .02;   // up for a bite, then back to bed
+      if (!peckish && (night || a.energy < .7)) { a.wait = .5; return; }
       a.st = 'idle'; a.zzz = false;
     }
     if (a.escaped || !here) { wanderOpen(a, sp, tx, tz); return; }
@@ -898,9 +918,10 @@
       if (ev && !a.baby && !a.escaped && a.age >= (ev.age || 0) && a.happy >= (ev.happy || 0) && spOf(ev.to)) evolve(a, sp);
     }
     breeding(d);
+    const eggMult = eggs.some(e => e.src === 'lab') ? labMult() : 1;   // paleontologists tend the lab's eggs
     for (const e of eggs.slice()) {
       if (!W.enclosureAt(tileOf(e.x), tileOf(e.z))) continue;   // eggs only hatch inside an enclosure
-      e.days -= 1; if (e.days <= 0) hatch(e);
+      e.days -= e.src === 'lab' ? eggMult : 1; if (e.days <= 0) hatch(e);
     }
     labDay();
   }
@@ -953,6 +974,20 @@
   function labPos() { const o = W.objectsOfType('fossil_lab')[0]; return o ? { x: o.x + .5, z: o.z + .5 } : null; }
   const labDays = sp => sp.labDays || (info(sp).danger >= 3 || sp.legendary ? 10 : 8);
   const LAB_HATCH = 8;   // days a lab egg takes to hatch (eggs laid in the park take the species' own time)
+  /* Paleontologists on duty and how much faster they make the lab: { n, mult } with mult = 1 + 0.5 × min(2, n) × work speed. */
+  function paleo() {
+    let n = 0, speed = 1;
+    try {
+      const st = CC.staff;
+      if (st) {
+        n = typeof st.count === 'function' ? +st.count('paleo') || 0 : st.stats ? +((st.stats() || {}).byRole || {}).paleo || 0 : 0;
+        if (n > 0 && typeof st.roleSpeed === 'function') { const v = +st.roleSpeed('paleo'); if (isFinite(v) && v > 0) speed = CC.clamp(v, .5, 1.6); }
+      }
+    } catch (e) { n = 0; }
+    n = Math.max(0, Math.floor(n));
+    return { n, mult: n ? 1 + .5 * Math.min(2, n) * speed : 1 };
+  }
+  const labMult = () => paleo().mult;
   /* The dinosaur the team digs for: the player's pick, else the cheapest one they can bring back. */
   function digFocus(pool) {
     const L = ad.lab; let f = pool.find(sp => sp.id === L.focus);
@@ -961,10 +996,13 @@
   }
   function labDay() {
     const labs = W.objectsOfType('fossil_lab').length; if (!labs) return;
-    const L = ad.lab, pool = dinos().filter(dinoOK);
-    if (pool.length) {
-      // A find every day or two: the very first within 2 days, later ones within 3. About two in three finds are the kind being dug for.
-      L.gap = (L.gap || 0) + 1;
+    const L = ad.lab, pool = dinos().filter(dinoOK), mult = labMult();
+    // A find every day or two: the very first within 2 days, later ones within 3. About two in three finds are the kind being dug for.
+    // Paleontologists fit more digging into a day: the spare part of a day is kept in L.dig until it adds up to a whole one.
+    L.dig = pool.length ? (+L.dig || 0) + mult : 0;
+    for (let turn = 0; L.dig >= 1 && turn < 4; turn++) {
+      L.dig = r2(L.dig - 1);
+      L.gap = Math.floor(+L.gap || 0) + 1;
       const odds = L.found ? [.25, .55, 1] : [.6, 1];
       if (rnd() < odds[Math.min(L.gap, odds.length) - 1] + .1 * (labs - 1)) {
         L.gap = 0; L.found = (L.found || 0) + 1;
@@ -981,7 +1019,7 @@
     }
     const work = L.work;
     if (work) {
-      work.left -= 1;
+      work.left = r2(work.left - mult);
       if (work.left <= 0) {
         L.work = null; L.ready.push(work.sp);
         CC.news(`The fossil lab brought back ${art(spName(work.sp))} ${spName(work.sp)} egg! Tap the lab to place it.`, 'good', labPos()); CC.sfx('fanfare');
@@ -992,10 +1030,12 @@
   const daysLeft = n => { const d = Math.max(1, Math.ceil(n)); return `${d} day${d === 1 ? '' : 's'} left`; };
   function labHtml() {
     if (!ad) return '';
-    const L = ad.lab, rows = [], ds = dinos(), pool = ds.filter(dinoOK), focus = digFocus(pool);
+    const L = ad.lab, rows = [], ds = dinos(), pool = ds.filter(dinoOK), focus = digFocus(pool), pal = paleo();
     if (L.ready.length) rows.push('<p class="small"><b>Eggs ready</b></p>' + L.ready.map((id, i) =>
       `<div class="an-lrow"><span>🥚 <b>${esc(spName(id))} egg</b></span><button class="btn sm primary" data-place="${i}">Place egg</button></div>`).join(''));
-    if (L.work) rows.push(`<div class="an-card"><p class="small"><b>🧪 Bringing back ${art(spName(L.work.sp))} ${esc(spName(L.work.sp))}</b></p>${ui.bar('Progress', 1 - L.work.left / L.work.total, 'labw')}<p class="dim small" data-live="labd">${daysLeft(L.work.left)}</p></div>`);
+    if (L.work) rows.push(`<div class="an-card"><p class="small"><b>🧪 Bringing back ${art(spName(L.work.sp))} ${esc(spName(L.work.sp))}</b></p>${ui.bar('Progress', 1 - L.work.left / L.work.total, 'labw')}<p class="dim small" data-live="labd">${daysLeft(L.work.left / pal.mult)}</p></div>`);
+    rows.push(pal.n ? `<p class="an-love small">🧑‍🔬 ${pal.n} paleontologist${pal.n > 1 ? 's' : ''} on the team: digging, lab work and lab eggs go ${Math.round((pal.mult - 1) * 100)}% faster.${pal.n === 1 ? ' A second one helps even more.' : ''}</p>` :
+      `<div class="an-fix"><i>🧑‍🔬</i><span>Hire a paleontologist to work faster. They speed up digging, lab work and lab eggs.</span><div class="an-fbtns"><button class="btn sm" data-hire="1">Staff</button></div></div>`);
     rows.push(`<p class="an-how small"><b>How it works:</b> 1. Your team digs up fossils, about one every two days. Most are the kind you dig for. 2. With enough fossils of one kind, the lab brings it back (one at a time). 3. Place the egg in an enclosure and wait for it to hatch.</p>`);
     for (const sp of pool) {
       const have = ad.fossils[sp.id] || 0, need = fossilNeed(sp), can = have >= need && !L.work, dig = sp === focus;
@@ -1016,6 +1056,7 @@
     const b = e.target.closest('button'); if (!b || !ad || b.disabled) return;
     CC.sfx('click');
     if (b.dataset.card) { openCard(b.dataset.card, 'lab'); return; }
+    if (b.dataset.hire) { ui.closePanel(); ui.openTray('staff'); return; }
     if (b.dataset.place != null) { const id = ad.lab.ready[+b.dataset.place]; if (id) { ui.closePanel(); CC.tools.set({ kind: 'egg', sp: id }); } return; }
     if (b.dataset.dig) { if (spOf(b.dataset.dig)) { ad.lab.focus = b.dataset.dig; ui.refreshPanel(); CC.save.soon(); } return; }
     if (b.dataset.buy) {
@@ -1035,14 +1076,16 @@
   }
   function labWire(root) { const box = root.querySelector('.an-lab'); if (box && !box._anWired) { box._anWired = 1; box.onclick = labClick; } }
   function labInspect() {
+    const was = paleo();
     return {
       sub: 'Digs up fossils and brings dinosaurs back to life.',
       html: labHtml(),
       wire: labWire,
       update(root) {
         labWire(root);
+        const now = paleo(); if (now.n !== was.n) { ui.refreshPanel(); return; }   // someone was hired or left: redraw once
         const w = ad && ad.lab.work;
-        if (w) { ui.liveBar(root, 'labw', 1 - w.left / w.total); ui.live(root, 'labd', daysLeft(w.left)); }
+        if (w) { ui.liveBar(root, 'labw', 1 - w.left / w.total); ui.live(root, 'labd', daysLeft(w.left / now.mult)); }
       },
     };
   }
@@ -1276,7 +1319,7 @@
     row(I.danger >= 2 ? '⚠️' : '🙂', 'Temper', DANGER[Math.min(3, I.danger)] + (I.danger >= 2 ? '. Guests run if it gets out.' : '.'));
     const foes = foesOf(sp);
     if (foes.length) row('⚔️', 'Keep apart from', esc(foes.length > 4 ? foes.slice(0, 4).join(', ') + ' and others' : listWords(foes)) + '.');
-    if (sp.nocturnal) row('🌙', 'Sleep', 'Awake at night, sleepy by day.');
+    if (sp.nocturnal) row('🌙', 'Sleep', 'Awake at night. It sleeps through the day, and that is fine. Guests love to see it up after dark.');
     row(I.kind === 'egg' ? '🥚' : '🍼', 'Babies', I.kind === 'egg' ? `Happy pairs lay eggs about every ${I.every} days.` : `Happy pairs have a baby about every ${I.every} days.`);
     const ev = sp.evolve && spOf(sp.evolve.to);
     if (ev) row('⭐', 'Evolves', `Into ${art(ev.name)} ${esc(ev.name)} at ${sp.evolve.age} days old, if happy.`);
@@ -1307,12 +1350,51 @@
   }
   function openCard(spId, from) { ui.openPanel(() => speciesCard(spId, from), 'species'); }
   A.card = openCard;
-  /* The Animals tab, easy to browse with 70+ species: free ones first, then everything you can adopt right now
-     (animals, then creatures, in species.js order), then the fossil lab, then what is still locked. */
+  /* The Animals tab, easy to browse however long the roster gets (110+): free ones first, then everything you can adopt
+     right now (animals, then creatures, in species.js order), then the fossil lab, then what is still locked.
+     A row of filter pills sits above the tiles (All / Animals / Creatures / Tanks and aviaries / Night); picking an animal
+     is still one tap. ui.js has no slot for such a row, so it is slipped in above the tile grid whenever this tab draws
+     and taken away when any other tab draws (a MutationObserver on the grid tells the two apart). */
   const HAB_TAG = { tank: ' · tank', aviary: ' · aviary' };
+  const FILTERS = [
+    { id: 'all', name: 'All', ok: () => true },
+    { id: 'animal', name: 'Animals', ok: sp => sp.theme === 'animal' },
+    { id: 'creature', name: 'Creatures', ok: sp => isCreature(sp) },
+    { id: 'home', name: 'Tanks and aviaries', ok: sp => sp.habitat === 'tank' || sp.habitat === 'aviary' },
+    { id: 'night', name: '🌙 Night', ok: sp => !!sp.nocturnal },
+  ];
+  let filt = 'all', trayMine = false, filtEl = null, filtWatch = null;
+  const adoptable = () => { const sps = CC.SPECIES || {}; return (CC.SPECIES_ORDER || Object.keys(sps)).map(id => sps[id]).filter(sp => sp && sp.theme !== 'dino' && sp.buyable !== false); };
+  function filterRow(show) {
+    const grid = document.getElementById('toolGrid'); if (!grid || !grid.parentNode) return;
+    if (!show) { if (filtEl) filtEl.style.display = 'none'; return; }
+    if (!filtEl) {
+      filtEl = document.createElement('div'); filtEl.className = 'an-filt';
+      filtEl.onclick = e => {
+        const b = e.target.closest('button'); if (!b || b.dataset.f === filt) return;
+        filt = b.dataset.f; CC.sfx('click'); grid.scrollTop = 0;
+        if (ui.refreshTray) ui.refreshTray();
+      };
+    }
+    if (filtEl.parentNode !== grid.parentNode || filtEl.nextSibling !== grid) grid.parentNode.insertBefore(filtEl, grid);
+    const all = adoptable();
+    const sl = filtEl.scrollLeft;
+    filtEl.innerHTML = FILTERS.map(f => { const n = all.filter(f.ok).length; return n || f.id === 'all' ? `<button data-f="${f.id}"${f.id === filt ? ' class="on"' : ''}>${f.name} <small>${n}</small></button>` : ''; }).join('');
+    filtEl.style.display = ''; filtEl.scrollLeft = sl;   // keep the picked pill in view on a narrow phone
+  }
+  function watchTray() {
+    if (filtWatch || typeof MutationObserver === 'undefined') return;
+    const grid = document.getElementById('toolGrid'); if (!grid) return;
+    filtWatch = new MutationObserver(() => { const mine = trayMine; trayMine = false; filterRow(mine); });
+    filtWatch.observe(grid, { childList: true });
+  }
   ui.addBuildTab({ id: 'animals', name: 'Animals', order: 40, items: () => {
     const sps = CC.SPECIES || {}, order = CC.SPECIES_ORDER || Object.keys(sps), out = [], locked = [], seen = new Set();
-    if (ad) for (const g of ad.grants) {
+    watchTray(); trayMine = !!filtWatch;
+    if (trayMine) setTimeout(() => { trayMine = false; }, 0);   // the grid redraw is seen first; this covers a call that draws nothing
+    let F = FILTERS.find(f => f.id === filt) || FILTERS[0];
+    if (!filtWatch || (F.id !== 'all' && !adoptable().some(F.ok))) { filt = 'all'; F = FILTERS[0]; }   // no filter row (or nothing left in it): show everything
+    if (ad) for (const g of ad.grants) {   // gifts always show, whatever the filter
       const sp = sps[g.sp]; if (!sp || seen.has(g.sp)) continue; seen.add(g.sp);
       const n = ad.grants.filter(x => x.sp === g.sp).length, id = g.sp;
       out.push({ tool: { kind: 'adopt', sp: id, free: 1 }, name: sp.name + (n > 1 ? ' × ' + n : ''), sub: '🎁 Free: ' + (g.why || 'a gift'), icon: iconHtml(id), pick: () => openCard(id, 'free') });
@@ -1320,11 +1402,11 @@
     const themes = ['animal', 'creature'];
     for (const id of order) { const sp = sps[id]; if (sp && sp.theme !== 'dino' && !themes.includes(sp.theme)) themes.push(sp.theme); }   // any theme added later still shows
     for (const theme of themes) for (const id of order) {
-      const sp = sps[id]; if (!sp || sp.theme !== theme || sp.buyable === false) continue;
+      const sp = sps[id]; if (!sp || sp.theme !== theme || sp.buyable === false || !F.ok(sp)) continue;
       const lock = lockReason(sp);   // locked ones still open their card, so the lock sits in the price line instead of blocking the tap
-      (lock ? locked : out).push({ tool: { kind: 'adopt', sp: id }, name: sp.name, sub: (lock ? '🔒 ' + lock : CC.fmtMoney(info(sp).price)) + (HAB_TAG[sp.habitat] || ''), icon: iconHtml(id), pick: () => openCard(id, 'tray') });
+      (lock ? locked : out).push({ tool: { kind: 'adopt', sp: id }, name: sp.name, sub: (lock ? '🔒 ' + lock : CC.fmtMoney(info(sp).price)) + (HAB_TAG[sp.habitat] || '') + (sp.nocturnal ? ' 🌙' : ''), icon: iconHtml(id), pick: () => openCard(id, 'tray') });
     }
-    if (dinos().length) out.push({ tool: { kind: 'none' }, name: 'Dinosaurs', sub: 'From the fossil lab', icon: '<i class="gly">🦴</i>', pick: openLab });
+    if (F.id === 'all' && dinos().length) out.push({ tool: { kind: 'none' }, name: 'Dinosaurs', sub: 'From the fossil lab', icon: '<i class="gly">🦴</i>', pick: openLab });
     return out.concat(locked);
   } });
 
@@ -1380,7 +1462,7 @@
     if (a.sick) return '🤒 Feeling sick. A vet can help.';
     const st = ad && ad.encs[a.home];
     if (a.hunger > .8) return st && st.food <= .02 ? '🍖 Hungry, and the food is all gone!' : '🍖 Hungry!';
-    if (a.st === 'sleep') return '💤 Sleeping. Zzz…';
+    if (a.st === 'sleep') return sp.nocturnal && !darkNow() ? '💤 Fast asleep. It wakes up when it gets dark.' : '💤 Sleeping. Zzz…';
     if (a.st === 'push' || a.wantOut) return '❗ Trying to get out!';
     if (a.energy < .2) return '🥱 Sleepy.';
     const s = suitOf(a), face = a.happy >= .7 ? '😀' : a.happy >= .4 ? '🙂' : '☹️';
@@ -1390,6 +1472,7 @@
       for (const k of PARTS) if (s.parts[k] < wv) { wv = s.parts[k]; worst = k; }
       if (worst) return `${face} ${complaint(worst, s, sp)}`;
       if (a.happy > .75) {
+        if (sp.nocturnal && darkNow()) return '🌙 Wide awake and loving the night.';
         if (s.parts.theme) return '😀 Loves the theme of this place!';
         if (s.parts.terrain > .85 && s.parts.plants >= .9) return '😀 Feels right at home here.';
         return '😀 Very happy here!';
@@ -1478,7 +1561,7 @@
     const res = members(e.id), st = encState(e.id), suit = A.suitability(e), warns = encWarnings(e, res);
     const groups = new Map(); for (const a of res) { let g = groups.get(a.sp); if (!g) groups.set(a.sp, g = []); g.push(a); }
     const eg = eggs.filter(x => inEnc(e, x)).length, cr = crates.filter(c => c.enc === e.id).length;
-    const sig = () => A.suitability(e).map(s => s.sp + s.n + s.tips.join('') + s.extras.length + s.note).join('|') + encWarnings(e, members(e.id)).length;
+    const sig = () => A.suitability(e).map(s => s.sp + s.n + s.tips.join('') + s.extras.length + s.note).join('|') + encWarnings(e, members(e.id)).length + (e.tunnel === true ? 't' : '');
     const kind = kindOf(e), kindText = kind === 'tank' ? 'Aquarium tank' : kind === 'aviary' ? 'Aviary' : '';
     const key = sig();
     let html = '<div class="an-wrap">' + warns.map(w => `<div class="an-warn an-fix"><i>⚠️</i><span>${esc(w.text)}</span><div class="an-fbtns"><button class="btn sm" data-fix="${fixActs.push(w.act) - 1}">${esc(w.act.label)}</button></div></div>`).join('');
@@ -1498,11 +1581,13 @@
         (s.fixes.length ? s.fixes.map(fixRow).join('') : '<p class="an-love small">💚 They love it here!</p>') +
         (s.parts.theme ? `<p class="an-love small">✨ They love the ${esc(e.theme)} theme. Guests do too.</p>` : '') +
         (s.note ? `<p class="an-note small">${esc(s.note)}</p>` : '') +
+        (sp.nocturnal ? '<p class="an-note small">🌙 Awake at night. They sleep through the day, and that is fine.</p>' : '') +
         (s.extras.length ? s.extras.map(x => fixRow(x).replace('an-fix', 'an-fix an-extra')).join('') : '') +
         `<details><summary class="small">All the details</summary>${DETAILS.filter(k => s.parts[k] != null).map(k => ui.bar(PART_NAMES[k], s.parts[k])).join('')}</details></div>`;
     });
     html += '<div class="an-sp">' + (kindText ? ui.stat('Kind', kindText + (e.theme ? ` · ${esc(e.theme)} theme` : '')) : e.theme ? ui.stat('Theme', esc(e.theme)) : '') +
-      ui.stat('Size', `${e.area} squares${e.water && kind !== 'tank' ? ` (${e.water} water)` : ''}`) + ui.bar('Food', st.food, 'food') + ui.bar('Cleanliness', cleanOf(e), 'clean') + (eg ? ui.stat('Eggs', eg) : '') + '</div>';
+      ui.stat('Size', `${e.area} squares${e.water && kind !== 'tank' ? ` (${e.water} water)` : ''}`) + ui.bar('Food', st.food, 'food') + ui.bar('Cleanliness', cleanOf(e), 'clean') + (eg ? ui.stat('Eggs', eg) : '') +
+      (e.tunnel === true ? '<p class="an-love small">🌊 Underwater tunnel: guests walk right through the water, so everyone living here draws a bigger crowd.</p>' : '') + '</div>';
     if (res.length) html += `<p class="small an-h"><b>Who lives here</b></p><div class="an-list">${res.map(row).join('')}</div>`;
     html += '</div>';
     return {
@@ -1528,15 +1613,16 @@
     if (!e || !eggs.includes(e)) return null;
     const sp = spOf(e.sp), inside = () => !!W.enclosureAt(tileOf(e.x), tileOf(e.z));
     const total = () => Math.max(e.total || 0, e.days, 1), was = inside();
+    const left = () => daysLeft(e.days / (e.src === 'lab' ? labMult() : 1));
     return {
       title: `${sp ? sp.name : 'Mystery'} egg`, sub: e.shiny ? 'It sparkles a little…' : 'Keep it safe and warm.',
       html: `<div class="an-wrap">${was ? '' : '<p class="an-warn">Eggs only hatch inside an enclosure. Build a fence around it.</p>'}` +
-        ui.bar('Hatching', 1 - e.days / total(), 'egb') + `<p class="an-days" data-live="egd">🥚 ${daysLeft(e.days)}</p>` +
+        ui.bar('Hatching', 1 - e.days / total(), 'egb') + `<p class="an-days" data-live="egd">🥚 ${left()}</p>` +
         (sp ? `<p class="dim small">${esc(sp.desc || '')} <button class="an-link" data-card="${esc(sp.id)}">What ${esc(plural(low(sp)))} need</button></p>` : '') + '</div>',
       wire: wireWrap,
       update(root) {
         if (inside() !== was) { ui.refreshPanel(); return; }
-        ui.liveBar(root, 'egb', 1 - e.days / total()); ui.live(root, 'egd', `🥚 ${daysLeft(e.days)}`);
+        ui.liveBar(root, 'egb', 1 - e.days / total()); ui.live(root, 'egd', `🥚 ${left()}`);
       },
     };
   };
@@ -1604,7 +1690,12 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
 .an-dhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .an-fbar{margin:2px 0 6px}.an-fbar i{flex:1}
 .an-dbtns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.an-dbtns .btn{min-height:36px}.an-dig{color:#2f6b1a;font-weight:700;padding:0 4px}
-.an-lab .btn[disabled]{opacity:.45;cursor:default}`;
+.an-lab .btn[disabled]{opacity:.45;cursor:default}
+.an-filt{flex:none;display:flex;gap:5px;overflow-x:auto;padding:0 2px 6px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.an-filt::-webkit-scrollbar{display:none}
+.an-filt button{flex:none;white-space:nowrap;min-height:36px;padding:4px 11px;border:2px solid #6b5434;border-radius:999px;background:#fffaf0;color:inherit;cursor:pointer;font:800 13px Nunito,sans-serif}
+.an-filt button.on{background:#f4c430}
+.an-filt small{font-weight:700;opacity:.65}`;
   document.head.appendChild(css);
 
   /* ---------- jobs for staff ---------- */
@@ -1627,7 +1718,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       const sp = spOf(a.sp); if (!sp) continue;
       const tx = tileOf(a.x), tz = tileOf(a.z);
       if (a.escaped && !(a.noRoom > now))
-        out.push({ key: 'recapture:' + a.id, type: 'recapture', role: 'keeper', x: tx, z: tz, pri: info(sp).danger >= 2 ? 3 : 2, time: 1, animal: a.id });
+        out.push({ key: 'recapture:' + a.id, type: 'recapture', role: 'keeper', x: tx, z: tz, pri: info(sp).danger >= 2 ? 3 : 2, time: 1, animal: a.id, guardOk: true });
       if (a.sick) {
         let x = tx, z = tz;
         if (!a.escaped) {
@@ -1680,17 +1771,25 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
   A.list = () => list;
   A.get = id => byId.get(id) || null;
   A.eggs = () => eggs;
-  /* Residents in enclosures within r of (wx, wz), for guests looking at animals. The array and its objects are reused: copy if you keep them. */
+  /* Is this animal awake right now? (Nocturnal species sleep by day and are up from about 19:00 to 6:00.) */
+  A.awake = a => !!a && !a.dead && a.st !== 'sleep';
+  /* Is it dark (19:00–6:00), the hours nocturnal species are up and worth more to guests? */
+  A.dark = darkNow;
+  /* Residents in enclosures within r of (wx, wz), for guests looking at animals: [{ a, sp, happy, awake, appeal }].
+     appeal already counts sleeping (×0.4), nocturnal and awake after dark (×1.3), babies, rare colors, legendaries, a matching
+     theme and an underwater tunnel (×1.15 each). The array and its objects are reused: copy if you keep them. */
   const nearOut = [], nearPool = [];
   A.near = (wx, wz, r) => {
-    nearOut.length = 0; const rr = r * r; let k = 0;
+    nearOut.length = 0; const rr = r * r, dark = darkNow(); let k = 0;
     for (const a of list) {
       if (a.escaped) continue;
       const dx = a.x - wx, dz = a.z - wz; if (dx * dx + dz * dz > rr) continue;
       const sp = spOf(a.sp); if (!sp) continue;
       const o = nearPool[k] || (nearPool[k] = {}); k++;
-      o.a = a; o.sp = sp; o.happy = a.happy;
-      o.appeal = info(sp).appeal * (a.st === 'sleep' ? .5 : 1) * (a.baby ? 1.2 : 1) * (a.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1) * (a.themed ? 1.15 : 1);
+      const up = a.st !== 'sleep';
+      o.a = a; o.sp = sp; o.happy = a.happy; o.awake = up;
+      o.appeal = info(sp).appeal * (!up ? .4 : sp.nocturnal && dark ? 1.3 : 1) * (a.baby ? 1.2 : 1) * (a.shiny ? 1.3 : 1) * (sp.legendary ? 1.5 : 1) *
+        (a.themed ? 1.15 : 1) * (a.tun ? 1.15 : 1);
       nearOut.push(o);
     }
     return nearOut;
@@ -1805,6 +1904,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
     if (a.happy < .3) return '💢';
     const ev = sp.evolve;
     if (ev && !a.baby && a.age >= (ev.age || 0) - 2 && a.happy >= (ev.happy || 0) && spOf(ev.to)) return '⭐';
+    if (sp.nocturnal && a.st === 'sleep' && !darkNow()) return '💤';   // asleep for the day: shown, never a problem
     return null;
   }
   function moodTick() {
@@ -1899,7 +1999,7 @@ em.an-good,em.an-ok,em.an-poor{border-radius:6px;padding:2px 6px;border:0}
       }
       loaded = true;
       recomputeSuit(); for (const a of list) a.target = targetHappy(a);
-      dungDirty = true; moodT = .5; peek.key = '';
+      dungDirty = true; moodT = .5; peek.key = ''; filt = 'all';
     },
     save(p) {
       if (!ad) return;

@@ -13,7 +13,14 @@
    (× 1.4 more for vets with Better medicine). Pay factor: 0.5–1 below standard pay, up to 1.3 above it.
    Saves from v1 (keeper $45, maintenance $35, vet $70) have their wages scaled up once on load.
    Alerts: "nokeeper" when animals have nobody, "understaffed:<role>" when a role has had more than 3 open jobs
-   per worker for over 4 game hours. */
+   per worker for over 4 game hours.
+   v4: paleontologists (research "paleo"; wait at the fossil lab, animals.js reads count('paleo') and roleSpeed('paleo')),
+   security guards (patrol the paths, zone = a small area like maintenance; also take any job flagged guardOk, such as
+   bringing an escaped animal home; guests.js reads guardNear) and tour guides (stand on a path beside an enclosure
+   with animals for a few game hours, then move on; zone = one enclosure like keepers; guests.js reads guides()).
+   Nothing new is saved: a guide's zone is an enclosure id and a guard's zone is a box, both in the old `zn` field.
+   Late opening (CC.guests.late()) adds 20% to the wages charged at midnight.
+   Alerts added: "nolab" (a paleontologist with no fossil lab) and "noguidespot" (a guide with nowhere to stand). */
 (function () {
   'use strict';
   const S = CC.state, W = CC.world, N = CC.N;
@@ -24,8 +31,13 @@
     vet:         { id: 'vet',         name: 'Vet',                wage: 220, glyph: '✚', desc: 'Treats sick and hurt animals.' },
     trainer:     { id: 'trainer',     name: 'Trainer',            wage: 190, glyph: '🎪', desc: 'Runs the animal shows. A show arena needs one.', research: 'shows' },
     explorer:    { id: 'explorer',    name: 'Explorer',           wage: 180, glyph: '🧭', desc: 'Leads expeditions to find new animals, creatures and fossils.', research: 'expeditions' },
+    paleo:       { id: 'paleo',       name: 'Paleontologist',     wage: 210, glyph: '🦴', desc: 'Works at the fossil lab. Fossil work and hatching go faster.', research: 'paleo' },
+    guard:       { id: 'guard',       name: 'Security guard',     wage: 150, glyph: '🛡', tile: 'Guard', desc: 'Patrols the paths. Stops vandals and litterbugs, and helps catch escaped animals.' },
+    guide:       { id: 'guide',       name: 'Tour guide',         wage: 140, glyph: '📣', desc: 'Gives talks beside an enclosure. Guests there are happier and donate more.' },
   };
-  const ROLE_IDS = ['keeper', 'maintenance', 'vet', 'trainer', 'explorer'];
+  const ROLE_IDS = ['keeper', 'maintenance', 'vet', 'trainer', 'explorer', 'paleo', 'guard', 'guide'];
+  const ENC_ZONE = { keeper: 1, guide: 1 }, AREA_ZONE = { maintenance: 1, guard: 1 };   // who can be told to stay with one enclosure / one small area
+  const LATE_PAY = 1.2;                // wages cost 20% more while the zoo stays open late
   const JOB_ROLES = ['keeper', 'maintenance', 'vet'];   // roles whose work comes as jobs (used for the "can't keep up" alerts)
   const OLD_WAGE = { keeper: 45, maintenance: 35, vet: 70 };   // v1 standard pay, for upgrading old saves
   const MAX_STAFF = 30, WALK = 1.8, UNREACH_SECS = 20;
@@ -36,11 +48,26 @@
   /* ---------- runtime state ---------- */
   let list = [];                       // staff members (runtime objects)
   const claims = new Map();            // claim key → worker
-  const cache = { keeper: [], maintenance: [], vet: [], trainer: [], explorer: [] };   // [{ job, prov, ck, score }]
+  const cache = {}; for (const r of ROLE_IDS) cache[r] = [];   // [{ job, prov, ck, score }]
   const byCk = new Map();              // claim key → cache entry
   const cand = [];                     // scratch list for picking jobs
   let refreshT = 0, simT = 0, fireArm = null, alertT = 0, floatT = -9;
   const over = { keeper: 0, maintenance: 0, vet: 0 };   // game hours each role has been swamped
+  let guards = [];                     // guards on duty (for guardNear, which guests.js calls a lot)
+  let guideList = [];                  // guides on duty
+  const guidesOut = [];                // what guides() hands out: one reused array of reused objects
+  function reindex() {
+    guards = list.filter(s => s.role === 'guard' && !s.away);
+    guideList = list.filter(s => s.role === 'guide' && !s.away);
+    guidesOut.length = 0;
+    for (const s of guideList) { if (!s.pub) s.pub = { x: s.x, z: s.z, encId: null, wx: s.px, wz: s.pz, id: s.id }; guidesOut.push(s.pub); }
+    for (const s of guideList) pubGuide(s);
+  }
+  function pubGuide(s) {
+    const g = s.pub; if (!g) return;
+    g.x = s.x; g.z = s.z; g.wx = s.px; g.wz = s.pz;
+    g.encId = s.tour && s.tour.on && s.state === 'idle' ? s.tour.enc : null;
+  }
 
   /* ---------- job providers ---------- */
   const PROVIDERS = [['animals', () => CC.animals], ['guests', () => CC.guests], ['world', () => CC.world], ['shows', () => CC.shows]];
@@ -56,6 +83,7 @@
         if (byCk.has(ck)) continue;
         const e = { job, prov, ck, score: 0 };
         cache[job.role].push(e); byCk.set(ck, e);
+        if (job.guardOk && job.role !== 'guard') cache.guard.push(e);   // guards may take it too (the claim keeps it to one worker)
       }
     }
   }
@@ -81,10 +109,16 @@
   function arenas() {
     try { return (W.objectsWithTag && W.objectsWithTag('arena')) || []; } catch (e) { return []; }
   }
+  function labs() {
+    try { return (W.objectsWithTag && W.objectsWithTag('lab')) || []; } catch (e) { return []; }
+  }
+  const isLate = () => { try { return !!(CC.guests && CC.guests.late && CC.guests.late()); } catch (e) { return false; } };
+  const lateNote = () => (isLate() ? ' (20% extra for opening late)' : '');
   const workSpeed = s => speedOf(s) * (s.role === 'vet' && has('vet_med') ? 1.4 : 1);
   function inZone(s, job) {
     const z = s.zone; if (z == null) return true;
-    if (s.role === 'keeper') {
+    if (typeof z !== 'object') {
+      if (s.role !== 'keeper') return true;
       if (job.enc != null) return job.enc === z;
       const e = W.enclosureAt(job.x, job.z); return !!e && e.id === z;
     }
@@ -114,17 +148,25 @@
     if (s.role === 'keeper') return s.zone != null ? `All done in ${encName(s.zone) || 'their area'}. Keeping watch` : 'All caught up. Checking on the animals';
     if (s.role === 'trainer') return arenas().length ? 'Getting ready for the next show' : 'Waiting for a show arena to be built';
     if (s.role === 'explorer') return 'Ready to lead an expedition';
+    if (s.role === 'paleo') return labs().length ? 'Working at the fossil lab' : 'Waiting for a fossil lab to be built';
+    if (s.role === 'guard') return 'On patrol. Keeping an eye on things';
+    if (s.role === 'guide') {
+      const t = s.tour, nm = t ? encName(t.enc) : '';
+      if (t && nm) return t.on && s.state === 'idle' ? `Giving a tour at ${nm}` : `Walking to ${nm} to give a tour`;
+      if (s.zone != null && encName(s.zone)) return `Waiting for a spot on a path beside ${encName(s.zone)}`;
+      return animalCount() ? 'Looking for a path beside an enclosure with animals' : 'Waiting for animals to show to guests';
+    }
     return s.role === 'vet' ? 'No patients. On call' : 'All tidy. Walking the paths';
   }
   function zoneText(s) {
     if (s.zone == null) return 'Everywhere';
-    if (s.role === 'keeper') { const e = W.encById.get(s.zone); return e ? 'Only ' + e.name + (e.gates ? '' : ' (it has no gate!)') : 'Everywhere'; }
+    if (ENC_ZONE[s.role]) { const e = W.encById.get(s.zone); return e ? 'Only ' + e.name + (e.gates || s.role !== 'keeper' ? '' : ' (it has no gate!)') : 'Everywhere'; }
     return 'Only a small area (where you set it)';
   }
 
   /* ---------- models ---------- */
   const fallbackGeo = {};
-  const ROLE_COLOR = { keeper: '#4f8a3a', maintenance: '#e08a2a', vet: '#e8eef2', trainer: '#c8324a', explorer: '#b89a5a' };
+  const ROLE_COLOR = { keeper: '#4f8a3a', maintenance: '#e08a2a', vet: '#e8eef2', trainer: '#c8324a', explorer: '#b89a5a', paleo: '#8a6a42', guard: '#2f4a7a', guide: '#2aa39a' };
   function fallbackModel(role) {
     if (!fallbackGeo[role]) {
       const P = CC.lowpoly.part;
@@ -168,7 +210,7 @@
     return {
       id: d.i, role, name: d.n || randomName(), wage: d.w || ROLES[role].wage, zone, under: d.u || 0, away: +d.aw || 0, seed: d.i * 7919,
       px: x, pz: z, x: Math.floor(x), z: Math.floor(z), ry: Math.PI, state: 'idle', job: null, ck: null,
-      fpos: { x, z }, path: null, pi: 0, gx: 0, gz: 0, left: 0, think: Math.random(), retarget: 0, animT: Math.random() * 10, unreach: new Map(), model: null,
+      fpos: { x, z }, path: null, pi: 0, gx: 0, gz: 0, left: 0, think: Math.random(), retarget: 0, animT: Math.random() * 10, unreach: new Map(), model: null, tour: null, lastEnc: null, pub: null,
     };
   }
   function hire(role, x, z, pay = true) {
@@ -177,7 +219,7 @@
     if (list.length >= MAX_STAFF) { CC.ui.toast(`Your park can manage up to ${MAX_STAFF} staff.`, 'bad'); CC.sfx('error'); return null; }
     if (pay && !CC.econ.spend(ROLES[role].wage, 'staff')) return null;
     const st = p.staff, s = member({ i: st.next++, r: role, x: x + .5, z: z + .5 });
-    list.push(s); makeModel(s);
+    list.push(s); makeModel(s); reindex();
     CC.sfx('build', { x: s.px, z: s.pz });
     CC.ui.toast(`${s.name} joined as a ${ROLES[role].name.toLowerCase()}.`, 'good');
     if (pay && CC.undo) {
@@ -192,10 +234,10 @@
     if (s.ck && claims.get(s.ck) === s) claims.delete(s.ck);
     s.ck = null; s.job = null;
   }
-  function idle(s, rest) { release(s); s.state = 'idle'; s.path = null; s.think = rest == null ? .3 + Math.random() * .5 : rest; }
+  function idle(s, rest) { release(s); s.state = 'idle'; s.path = null; if (s.tour && !s.tour.on) s.tour = null; s.think = rest == null ? .3 + Math.random() * .5 : rest; }
   function fire(s) {
     const i = list.indexOf(s); if (i < 0) return;
-    release(s); dropModel(s); list.splice(i, 1);
+    release(s); dropModel(s); list.splice(i, 1); s.tour = null; reindex();
     CC.ui.inspectClosed('staff', s);
     CC.save.soon();
   }
@@ -206,7 +248,7 @@
     if (!s || !list.includes(s)) return false;
     const until = Math.max(0, Math.floor(+untilDay || 0));
     if (until > 0) {
-      if (!s.away) { idle(s); dropModel(s); }
+      if (!s.away) { idle(s); s.tour = null; dropModel(s); }
       s.away = until;
     } else if (s.away) {
       s.away = 0;
@@ -215,6 +257,7 @@
       idle(s, 1);
       if (!s.model) try { makeModel(s); } catch (e) { console.error('[staff] back', e); }
     }
+    reindex();
     if (CC.ui.panelOpen && CC.ui.panelOpen()) CC.ui.refreshPanel();
     CC.save.soon();
     return true;
@@ -245,6 +288,13 @@
         ? { text: 'Your show arena needs a trainer. Research "Show arena and trainers" first.', kind: 'warn', focus: { x: a.x + .5, z: a.z + .5 }, open: () => { if (CC.park && CC.park.openResearch) CC.park.openResearch(); } }
         : { text: 'Your show arena needs a trainer. Hire one to start the shows.', kind: 'warn', focus: { x: a.x + .5, z: a.z + .5 }, open: openStaffTab });
     } else AL.clear('notrainer');
+    const openBuildings = () => { CC.ui.openTray('buildings'); };
+    if (st.byRole.paleo && !labs().length) AL.set('nolab', { text: 'Your paleontologist has no fossil lab to work in. Build one (Build → Guests → Buildings).', kind: 'warn', focus: { x: E.x + .5, z: E.z + .5 }, open: openBuildings });
+    else AL.clear('nolab');
+    if (guideList.length && animalCount() > 0 && !anyTourSpot()) {
+      noSpot += hrs || 0;
+      if (noSpot > 2) AL.set('noguidespot', { text: 'Your tour guide has nowhere to give a tour. Lay a path beside an enclosure with animals.', kind: 'warn', focus: { x: guideList[0].px, z: guideList[0].pz }, open: () => CC.ui.inspect('staff', guideList[0]) });
+    } else { noSpot = 0; AL.clear('noguidespot'); }
     for (const r of JOB_ROLES) {
       const jobs = st.openJobs[r], have = st.byRole[r];
       const swamped = r === 'keeper' && !have ? false : have ? jobs > have * 3 : jobs > 3 || (r === 'vet' && jobs > 0);
@@ -301,15 +351,27 @@
   }
   function wander(s) {
     let tx, tz;
-    if (s.role === 'trainer' || s.role === 'explorer') {
-      // trainers wait by the show arena, explorers by the front gate (both fall back to strolling the paths)
+    if (s.role === 'trainer' || s.role === 'explorer' || s.role === 'paleo') {
+      // trainers wait by the show arena, paleontologists by the fossil lab, explorers by the front gate
+      // (all fall back to strolling the paths)
       let cx = null, cz = null, spread = 4;
       if (s.role === 'trainer') { const as = arenas(); if (as.length) { const a = as[Math.random() * as.length | 0]; cx = a.x; cz = a.z; } }
+      else if (s.role === 'paleo') {
+        const ls = labs();
+        if (ls.length) {   // the nearest lab; they stay close to its front door
+          let l = ls[0], bd = 1e9; for (const q of ls) { const d = Math.abs(q.x - s.x) + Math.abs(q.z - s.z); if (d < bd) { bd = d; l = q; } }
+          let f = null; try { f = W.frontTile ? W.frontTile(l) : null; } catch (e) {}
+          cx = f ? f[0] : l.x; cz = f ? f[1] : l.z; spread = f ? 2 : 4;
+        }
+      }
       else { const E = W.ENTRANCE; if (E) { cx = E.x; cz = E.z - 3; spread = 5; } }
       for (let k = 0; cx != null && k < 10 && tx == null; k++) {
         const x = CC.clamp(Math.round(cx + (Math.random() * 2 - 1) * spread), 0, N - 1), z = CC.clamp(Math.round(cz + (Math.random() * 2 - 1) * spread), 0, N - 1);
         if (W.inPark(x, z) && (W.path(x, z) || (k > 5 && W.walkable(x, z, 'staff')))) { tx = x; tz = z; }
       }
+    } else if (s.role === 'guide') {   // nowhere to give a tour right now: stroll the paths near the animals
+      const e = s.zone != null ? W.encById.get(s.zone) : W.enclosures[Math.random() * W.enclosures.length | 0];
+      const t = nearEnclosure(e); if (t && W.path(t[0], t[1])) { tx = t[0]; tz = t[1]; }
     } else if (s.role === 'keeper' && s.zone != null && W.encById.get(s.zone)) { const t = W.randomTileIn(W.encById.get(s.zone)); if (t) { tx = t[0]; tz = t[1]; } }
     else if (s.zone && typeof s.zone === 'object') {
       for (let k = 0; k < 8 && tx == null; k++) {
@@ -328,8 +390,9 @@
     }
     if (tx == null) {   // a spot on a path nearby (maintenance workers patrol the paths)
       let fx, fz;
+      const reach = s.role === 'guard' ? 29 : 17, half = reach >> 1;   // guards cover more ground on patrol
       for (let k = 0; k < 12; k++) {
-        const x = CC.clamp(s.x + (Math.random() * 17 | 0) - 8, 0, N - 1), z = CC.clamp(s.z + (Math.random() * 17 | 0) - 8, 0, N - 1);
+        const x = CC.clamp(s.x + (Math.random() * reach | 0) - half, 0, N - 1), z = CC.clamp(s.z + (Math.random() * reach | 0) - half, 0, N - 1);
         if (W.path(x, z)) { tx = x; tz = z; break; }
         if (fx == null && W.walkable(x, z, 'staff')) { fx = x; fz = z; }
       }
@@ -339,6 +402,82 @@
     const p = W.findPath(s.x, s.z, tx, tz, { mode: 'staff', max: 600 });
     if (p && p.length > 1) { release(s); setPath(s, p, tx, tz); s.think = 2; }
     else s.think = 2 + Math.random() * 3;
+  }
+
+  /* ---------- tour guides ---------- */
+  /* Guests get a view of an enclosure from any path tile within three tiles of it (guests.js), so a guide stands
+     on one of those, as close to the fence as the paths allow, with their back to the animals. */
+  const TOUR_MIN = 3, TOUR_MAX = 5;    // game hours at one enclosure
+  const spotCache = new Map();         // enclosure id → { tiles, ver, spots: [[x, z, ry]…] }
+  const homes = new Set(); let homesT = -9, noSpot = 0;
+  function occupied() {                // ids of enclosures with animals at home (refreshed every couple of seconds)
+    if (simT - homesT < 2 && simT >= homesT) return homes;
+    homesT = simT; homes.clear();
+    let L = null; try { const A = CC.animals; L = A && typeof A.list === 'function' ? A.list() : null; } catch (e) {}
+    if (L) for (let i = 0; i < L.length; i++) { const a = L[i]; if (a && !a.escaped && a.home != null && W.encById.has(a.home)) homes.add(a.home); }
+    return homes;
+  }
+  function tourSpots(enc) {
+    if (!enc || !enc.tiles || !enc.set) return [];
+    const c = spotCache.get(enc.id);
+    if (c && c.tiles === enc.tiles && c.ver === W.pathVersion) return c.spots;
+    let x0 = N, z0 = N, x1 = 0, z1 = 0;
+    for (const i of enc.tiles) { const x = i % N, z = (i / N) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    let best = 9; const found = [];
+    for (let z = Math.max(0, z0 - 3); z <= Math.min(N - 1, z1 + 3); z++) for (let x = Math.max(0, x0 - 3); x <= Math.min(N - 1, x1 + 3); x++) {
+      if (!W.path(x, z) || !W.inPark(x, z)) continue;
+      let d = 9, nx = 0, nz = 0;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        const xx = x + dx, zz = z + dz; if (xx < 0 || zz < 0 || xx >= N || zz >= N || !enc.set.has(zz * N + xx)) continue;
+        const q = Math.max(Math.abs(dx), Math.abs(dz)) + (dx && dz ? .5 : 0);
+        if (q < d) { d = q; nx = dx; nz = dz; }
+      }
+      if (d > 3.5) continue;
+      if (d < best) best = d;
+      found.push([x, z, Math.atan2(-nx, -nz), d]);   // facing away from the enclosure, towards the guests on the path
+    }
+    const spots = found.filter(f => f[3] <= best + .5);
+    spotCache.set(enc.id, { tiles: enc.tiles, ver: W.pathVersion, spots });
+    return spots;
+  }
+  function anyTourSpot() {
+    for (const id of occupied()) if (tourSpots(W.encById.get(id)).length) return true;
+    return false;
+  }
+  /* Choose the next enclosure for a guide: one with animals and a path beside it, in their zone, preferring one
+     no other guide is at and not the one they just left. Returns true when they set off (or are already there). */
+  function startTour(s) {
+    const occ = occupied(); let opts = [];
+    if (s.zone != null) { if (occ.has(s.zone)) opts.push(s.zone); }
+    else for (const id of occ) opts.push(id);
+    if (!opts.length) return false;
+    const taken = id => guideList.some(q => q !== s && q.tour && q.tour.enc === id);
+    opts = opts.map(id => ({ id, w: Math.random() + (taken(id) ? 3 : 0) + (id === s.lastEnc ? 1.5 : 0) })).sort((a, b) => a.w - b.w);
+    for (let k = 0; k < Math.min(3, opts.length); k++) {
+      const enc = W.encById.get(opts[k].id), spots = tourSpots(enc); if (!spots.length) continue;
+      for (let j = 0; j < 2; j++) {
+        const sp = spots[Math.random() * spots.length | 0];
+        if (guideList.some(q => q !== s && q.tour && q.tour.x === sp[0] && q.tour.z === sp[1])) continue;   // not shoulder to shoulder
+        const tour = { enc: enc.id, x: sp[0], z: sp[1], ry: sp[2], left: TOUR_MIN + Math.random() * (TOUR_MAX - TOUR_MIN), on: false };
+        if (s.x === sp[0] && s.z === sp[1]) { release(s); s.tour = tour; tour.on = true; s.state = 'idle'; s.path = null; s.ry = tour.ry; return true; }
+        const p = W.findPath(s.x, s.z, sp[0], sp[1], { mode: 'staff', max: 900 });
+        if (p && p.length > 1) { release(s); setPath(s, p, sp[0], sp[1]); s.tour = tour; s.think = 2; return true; }
+      }
+    }
+    return false;
+  }
+  /* A guide standing at their spot. Returns true while the tour goes on. */
+  function onTour(s, sdt, hrs) {
+    const t = s.tour; if (!t || !t.on) return false;
+    t.left -= hrs;
+    let ok = t.left > 0;
+    if (ok && (s.think -= sdt) <= 0) {   // now and then: is this still a good place to stand?
+      s.think = 2;
+      ok = occupied().has(t.enc) && !!W.path(t.x, t.z) && (s.zone == null || s.zone === t.enc);
+    }
+    if (!ok) { s.lastEnc = t.enc; s.tour = null; s.think = .3 + Math.random() * .5; return false; }
+    s.ry = t.ry;
+    return true;
   }
 
   /* ---------- moving ---------- */
@@ -374,7 +513,8 @@
       const word = DONE[e.job.type];
       if (word && CC.fx && simT - floatT >= .5) { floatT = simT; CC.fx.float(word, s.px, s.pz, 'good'); }   // at most two a second
       byCk.delete(e.ck);
-      const arr = cache[s.role], i = arr.indexOf(e); if (i >= 0) arr.splice(i, 1);
+      for (const r of e.job.role === s.role ? [s.role] : [s.role, e.job.role]) { const arr = cache[r], i = arr ? arr.indexOf(e) : -1; if (i >= 0) arr.splice(i, 1); }
+      if (e.job.guardOk && s.role !== 'guard') { const i = cache.guard.indexOf(e); if (i >= 0) cache.guard.splice(i, 1); }
     }
     idle(s, .4);
   }
@@ -401,6 +541,7 @@
       if (r < 0) { if (!e || !routeTo(s, e.job)) { if (e) s.unreach.set(s.ck, simT + UNREACH_SECS); idle(s); } return; }
       if (r > 0) {
         if (e) { s.state = 'work'; s.left = Math.max(.05, +e.job.time || .5); s.path = null; }
+        else if (s.tour && s.x === s.tour.x && s.z === s.tour.z) { s.tour.on = true; s.state = 'idle'; s.path = null; s.ry = s.tour.ry; s.think = 2; }
         else idle(s, 3 + Math.random() * 4);
       }
     } else if (s.state === 'work') {
@@ -415,9 +556,11 @@
       if (Math.abs(dx) + Math.abs(dz) > .1) s.ry = Math.atan2(dx, dz);
       s.left -= hrs * workSpeed(s);
       if (s.left <= 0) finish(s, e);
+    } else if (s.role === 'guide' && onTour(s, sdt, hrs)) {
+      /* standing at the enclosure, talking to guests */
     } else if ((s.think -= sdt) <= 0) {
       s.think = 1 + Math.random();
-      if (!pickJob(s)) wander(s);
+      if (!pickJob(s) && !(s.role === 'guide' && startTour(s))) wander(s);
     }
   }
 
@@ -430,7 +573,7 @@
   }
   CC.tools.kinds.hire = {
     label: t => 'Hire a ' + ROLES[t.role].name.toLowerCase(),
-    costText: t => `${CC.fmtMoney(ROLES[t.role].wage)} to hire, then ${CC.fmtMoney(ROLES[t.role].wage)} a day`,
+    costText: t => `${CC.fmtMoney(ROLES[t.role].wage)} to hire, then ${CC.fmtMoney(ROLES[t.role].wage)} a day` + (isLate() ? ' (+20% while you open late)' : ''),
     status: 'hiring staff', brush: false, rotatable: false,
     hover(hit, t) {
       if (!hit) { CC.tools.outline(null); CC.ui.hint(''); return; }
@@ -449,22 +592,26 @@
   };
   function roleIcon(role) {
     if (CC.models && CC.models.human && CC.thumb) {
-      const src = CC.thumb('staff:' + role, () => CC.models.human({ role }).root);
+      let src = null;
+      try { src = CC.thumb('staff:' + role, () => CC.models.human({ role }).root); } catch (e) { src = null; }   // a role with no outfit yet must not break the tab
       if (src) return `<img src="${src}" alt="">`;
     }
     return `<i class="gly">${ROLES[role].glyph}</i>`;
   }
   CC.ui.addBuildTab({ id: 'staff', name: 'Staff', order: 60, items: () => ROLE_IDS.map(r => ({
-    tool: { kind: 'hire', role: r }, name: ROLES[r].name, icon: roleIcon(r), sub: CC.fmtMoney(ROLES[r].wage) + '/day', locked: lockOf(r), desc: ROLES[r].desc,
+    tool: { kind: 'hire', role: r }, name: ROLES[r].tile || ROLES[r].name, icon: roleIcon(r), sub: CC.fmtMoney(ROLES[r].wage) + '/day', locked: lockOf(r), desc: ROLES[r].desc,
   })) });
 
   /* ---------- stats and "what needs doing" ---------- */
   function stats() {
-    const byRole = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 }, openJobs = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 };
-    let wages = 0, away = 0;
-    for (const s of list) { byRole[s.role]++; wages += s.wage; if (s.away) away++; }
-    for (const r of ROLE_IDS) for (const e of cache[r]) if (!e.job.blocked) openJobs[r]++;
-    return { count: list.length, byRole, wages, openJobs, away };
+    const byRole = {}, openJobs = {};
+    for (const r of ROLE_IDS) byRole[r] = openJobs[r] = 0;
+    let base = 0, away = 0;
+    for (const s of list) { byRole[s.role]++; base += s.wage; if (s.away) away++; }
+    for (const r of ROLE_IDS) for (const e of cache[r]) if (!e.job.blocked && e.job.role === r) openJobs[r]++;   // a job guards may also take counts once, for its own role
+    const late = isLate();
+    /* wages = what midnight really costs (20% more while the zoo opens late); baseWages = the sum of everyone's pay. */
+    return { count: list.length, byRole, wages: late ? Math.round(base * LATE_PAY) : base, baseWages: base, late, openJobs, away };
   }
   const NEEDS = {
     feed: n => `${n} ${n === 1 ? 'enclosure needs' : 'enclosures need'} feeding`,
@@ -477,12 +624,14 @@
     repair: n => `${n} ${n === 1 ? 'fence needs' : 'fences need'} repair`,
   };
   function summaryHtml() {
-    const counts = {}, other = { keeper: 0, maintenance: 0, vet: 0, trainer: 0, explorer: 0 }; let blocked = 0, stuck = 0;
+    const counts = {}, other = {}; let blocked = 0, stuck = 0;
+    for (const r of ROLE_IDS) other[r] = 0;
     const st = stats();
     for (const r of ROLE_IDS) for (const e of cache[r]) {
+      if (e.job.role !== r) continue;   // listed for guards as well: count it once
       if (e.job.blocked) { blocked++; continue; }
       if (NEEDS[e.job.type]) counts[e.job.type] = (counts[e.job.type] || 0) + 1; else other[r]++;
-      const ws = list.filter(s => s.role === r && !s.away);
+      const ws = list.filter(s => (s.role === r || (s.role === 'guard' && e.job.guardOk)) && !s.away);
       if (ws.length && ws.every(s => { const u = s.unreach.get(e.ck); return u !== undefined && u > simT; })) stuck++;
     }
     const lines = Object.keys(NEEDS).filter(k => counts[k]).map(k => NEEDS[k](counts[k]));
@@ -508,17 +657,21 @@
   const expedBtn = () => CC.expeditions && typeof CC.expeditions.open === 'function';
   const managePanel = () => {
     const st = stats();
+    /* One block per role: its name and head count with the hire button beside it, then the people (or one line
+       saying what the role is for). Eight roles stay readable on a phone this way. */
     const rows = ROLE_IDS.map(r => {
-      const ms = list.filter(s => s.role === r);
-      return `<h4 class="st-h">${CC.ui.esc(ROLES[r].name)}s (${ms.length})</h4>` + (ms.map(s =>
+      const ms = list.filter(s => s.role === r), lock = lockOf(r);
+      return `<div class="st-head"><h4 class="st-h">${CC.ui.esc(ROLES[r].name)}s (${ms.length})</h4>`
+        + `<button class="btn sm${lock ? ' st-lock' : ''}" data-hire="${r}">${lock ? '🔒 Needs research' : 'Hire · ' + CC.fmtMoney(ROLES[r].wage)}</button></div>`
+        + (ms.map(s =>
         `<button class="st-row${s.away ? ' st-away' : ''}" data-sid="${s.id}"><b>${CC.ui.esc(s.name)}</b><small data-live="st-t-${s.id}">${CC.ui.esc(taskText(s))}</small></button>`).join('')
-        || `<p class="dim small">${lockOf(r) ? '🔒 Needs research first (Manage → Research). ' + CC.ui.esc(ROLES[r].desc) : 'None hired. ' + CC.ui.esc(ROLES[r].desc)}</p>`);
+        || `<p class="dim small st-none">${CC.ui.esc(ROLES[r].desc)}</p>`);
     }).join('');
     return {
-      title: 'Staff', sub: `${st.count} staff · ${CC.fmtMoney(st.wages)} a day in wages`, wide: true,
+      title: 'Staff', sub: `${st.count} staff · ${CC.fmtMoney(st.wages)} a day in wages${lateNote()}`, wide: true,
       html: `<h4 class="st-h">What needs doing</h4><div data-live="st-sum">${summaryHtml()}</div>`
-        + `<div class="st-hire">${ROLE_IDS.map(r => `<button class="btn sm${lockOf(r) ? ' st-lock' : ''}" data-hire="${r}">${lockOf(r) ? '🔒 ' : 'Hire '}${CC.ui.esc(ROLES[r].name.toLowerCase())} (${CC.fmtMoney(ROLES[r].wage)})</button>`).join('')}</div>`
-        + `<p class="dim small">New staff start at the entrance. You can also hire from Build → Staff and tap where they should start.</p>`
+        + (st.late && st.count ? `<p class="st-late">Opening late: wages cost 20% more (${CC.fmtMoney(st.baseWages)} becomes ${CC.fmtMoney(st.wages)} a day).</p>` : '')
+        + `<p class="dim small">New staff start at the entrance and cost one day's pay to hire. You can also hire from Build → Staff and tap where they should start.</p>`
         + (st.byRole.explorer && expedBtn() ? '<div class="st-hire"><button class="btn sm" data-exped="1">🧭 Plan an expedition</button></div>' : '') + rows,
       wire(root) {
         root.querySelectorAll('[data-hire]').forEach(b => { b.onclick = () => { CC.sfx('click'); hireAtEntrance(b.dataset.hire); }; });
@@ -539,24 +692,27 @@
 
   /* ---------- staff inspector ---------- */
   function cycleZone(s) {
-    if (s.role === 'keeper') {
-      const opts = [null, ...W.enclosures.filter(e => e.gates > 0).map(e => e.id)];
-      if (opts.length === 1) { CC.ui.toast('Build an enclosure with a gate first.', 'bad'); return; }
+    if (ENC_ZONE[s.role]) {
+      const guide = s.role === 'guide', occ = guide ? occupied() : null;
+      const opts = [null, ...W.enclosures.filter(e => guide ? occ.has(e.id) : e.gates > 0).map(e => e.id)];
+      if (opts.length === 1) { CC.ui.toast(guide ? 'There are no enclosures with animals yet.' : 'Build an enclosure with a gate first.', 'bad'); return; }
       const i = opts.indexOf(s.zone);
       s.zone = opts[(i + 1) % opts.length];
-    } else if (s.role === 'maintenance') {
+      if (guide && s.tour && s.zone != null && s.tour.enc !== s.zone) { s.tour = null; if (s.state === 'walk' && !s.ck) idle(s, .2); else s.think = .2; }
+    } else if (AREA_ZONE[s.role]) {
       if (s.zone) s.zone = null;
       else { const x0 = CC.clamp(s.x - 6, 0, N - 12), z0 = CC.clamp(s.z - 6, 0, N - 12); s.zone = { x0, z0, x1: x0 + 12, z1: z0 + 12 }; }
     }
     if (s.job && !inZone(s, s.job)) idle(s);
     CC.ui.refreshPanel(); CC.save.soon();
   }
+  const lateLine = s => `Opening late: ${CC.ui.esc(s.name)} costs ${CC.fmtMoney(Math.round(s.wage * LATE_PAY))} a day (20% extra).`;
   const moodText = s => s.wage < ROLES[s.role].wage ? (s.under >= 3 ? 'Thinking about quitting' : 'Unhappy with pay') : s.wage > ROLES[s.role].wage ? 'Delighted with pay' : 'Happy with pay';
   CC.inspectors = CC.inspectors || {};
   CC.inspectors.staff = s => {
     if (!list.includes(s)) return null;
     const R = ROLES[s.role], armed = fireArm && fireArm.s === s && performance.now() - fireArm.t < 4000;
-    const zoned = s.role === 'keeper' || s.role === 'maintenance', away = !!s.away;
+    const zoned = !!(ENC_ZONE[s.role] || AREA_ZONE[s.role]), away = !!s.away;
     const panel = {
       title: s.name, sub: R.name + ' · ' + R.desc,
       html: CC.ui.stat('Doing', CC.ui.esc(taskText(s)), 'st-task')
@@ -565,12 +721,16 @@
         + CC.ui.stat('Work speed', Math.round(workSpeed(s) * 100) + '%', 'st-speed')
         + (zoned ? CC.ui.stat('Works', CC.ui.esc(zoneText(s)), 'st-zone') : '')
         + `<p class="dim small">Standard pay is ${CC.fmtMoney(R.wage)} a day. Underpaid staff work slower and may quit.</p>`
+        + `<p class="st-late" data-live="st-late"${isLate() ? '' : ' hidden'}>${lateLine(s)}</p>`
+        + (s.role === 'paleo' ? '<p class="dim small">Paleontologists speed up everything at the fossil lab. Two is the most that helps. Better-paid ones work faster.</p>' : '')
+        + (s.role === 'guard' ? '<p class="dim small">Vandals and litterbugs behave when a guard is close by. Guards also help bring escaped animals home.</p>' : '')
+        + (s.role === 'guide' ? '<p class="dim small">Guests watching the animals beside a guide are happier, learn something and donate a little more. The guide needs a path next to the enclosure.</p>' : '')
         + (s.role === 'trainer' ? '<p class="dim small">Trainers run the shows at your show arena. Slow trainers put on weaker shows.</p>' : '')
         + (s.role === 'explorer' ? `<p class="dim small">${away ? 'Explorers are still paid while they are away.' : 'Send explorers out from Manage → Expeditions. Faster explorers get home sooner.'}</p>` : ''),
       actions: [
         away ? null : { label: 'Follow', primary: true, fn: () => { CC.cam.set({ tx: s.px, tz: s.pz }); if (CC.cam.follow) CC.cam.follow(() => list.includes(s) && !s.away ? s.fpos : null); } },
         s.role === 'explorer' && expedBtn() ? { label: 'Expeditions', primary: away, fn: () => CC.expeditions.open() } : null,
-        zoned ? { label: s.role === 'keeper' ? (s.zone == null ? 'Pick one enclosure' : 'Next enclosure') : (s.zone ? 'Work everywhere' : 'Only work near here'), fn: () => cycleZone(s) } : null,
+        zoned ? { label: ENC_ZONE[s.role] ? (s.zone == null ? 'Pick one enclosure' : 'Next enclosure') : (s.zone ? 'Work everywhere' : 'Only work near here'), fn: () => cycleZone(s) } : null,
         { label: armed ? 'Tap again to fire' : 'Fire', fn: () => {
           if (s.away) { CC.ui.toast(`${s.name} is away on an expedition. You can let them go once they are back.`, 'bad'); CC.sfx('error'); return; }
           if (armed) { fireArm = null; const nm = s.name; fire(s); checkAlerts(); CC.ui.toast(`${nm} has left the park.`); return; }
@@ -592,6 +752,8 @@
         CC.ui.live(root, 'st-mood', moodText(s));
         CC.ui.live(root, 'st-speed', Math.round(workSpeed(s) * 100) + '%');
         if (zoned) CC.ui.live(root, 'st-zone', CC.ui.esc(zoneText(s)));
+        const ln = root.querySelector && root.querySelector('[data-live="st-late"]');
+        if (ln) { const late = isLate(); ln.hidden = !late; if (late) CC.ui.live(root, 'st-late', lateLine(s)); }
     }
     return panel;
   };
@@ -599,7 +761,10 @@
   /* ---------- styles ---------- */
   const css = document.createElement('style');
   css.textContent = `.st-h{margin:10px 0 4px;font-size:15px}.st-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:6px 8px;margin:2px 0;border:2px solid #d8c49a;border-radius:6px;background:#fff8e6;font:inherit;text-align:left;cursor:pointer}
-.st-row small{color:#6b5434;text-align:right}.st-sum{margin:2px 0 6px;padding-left:18px}.st-sum li{margin:2px 0}.st-adv{margin:4px 0;color:#a0402a;font-weight:800}.st-hire{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.st-row.st-away{background:#eee6d2;border-style:dashed}.btn.st-lock{opacity:.6}`;
+.st-row small{color:#6b5434;text-align:right}.st-sum{margin:2px 0 6px;padding-left:18px}.st-sum li{margin:2px 0}.st-adv{margin:4px 0;color:#a0402a;font-weight:800}.st-hire{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.st-row.st-away{background:#eee6d2;border-style:dashed}.btn.st-lock{opacity:.6}
+.st-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 3px}.st-head .st-h{margin:0;min-width:0}.st-head .btn{flex:none;white-space:nowrap}
+.st-none{margin:0 0 2px}.st-late{margin:6px 0;padding:5px 8px;border:2px dashed #c89a3a;border-radius:6px;background:#fff3cf;font-size:13px}.st-late[hidden]{display:none}
+.st-row b{flex:none;max-width:45%}.st-row small{min-width:0}`;
   document.head.appendChild(css);
 
   /* ---------- the system ---------- */
@@ -610,13 +775,14 @@
       const st = p.staff = Object.assign({ v: 2, next: 1, tip: 0, list: [] }, p.staff);
       if (!Array.isArray(st.list)) st.list = [];
       if ((st.v || 1) < 2) {   // older save: pay scales changed, so keep everyone's pay at the same level relative to standard
-        for (const d of st.list) if (d && ROLES[d.r] && d.w) d.w = Math.round(d.w / OLD_WAGE[d.r] * ROLES[d.r].wage / 5) * 5;
+        for (const d of st.list) if (d && ROLES[d.r] && OLD_WAGE[d.r] && d.w) d.w = Math.round(d.w / OLD_WAGE[d.r] * ROLES[d.r].wage / 5) * 5;
         st.v = 2;
       }
       list = []; claims.clear(); simT = 0; refreshT = 0; alertT = 1; floatT = -9; over.keeper = over.maintenance = over.vet = 0;
       for (const d of st.list) { if (!d || d.i == null) continue; const s = member(d); list.push(s); st.next = Math.max(st.next, s.id + 1); }
       for (const s of list) if (!s.away) makeModel(s);
-      refreshJobs();
+      spotCache.clear(); homes.clear(); homesT = -9; noSpot = 0;
+      reindex(); refreshJobs();
     },
     save(p) {
       if (!p.staff) p.staff = { v: 2, next: 1, tip: 0, list: [] };
@@ -629,12 +795,14 @@
     unload() {
       for (const s of list) { release(s); dropModel(s); }
       list = []; claims.clear(); byCk.clear(); for (const r of ROLE_IDS) cache[r].length = 0; fireArm = null;
+      spotCache.clear(); homes.clear(); reindex();
     },
     tick(sdt, hrs) {
       simT += sdt;
       if ((refreshT -= sdt) <= 0) { refreshT = .5; refreshJobs(); }
       if ((alertT -= sdt) <= 0) { alertT = 2; checkAlerts(2 / (CC.HOUR_SECONDS || 6)); }
       for (let i = 0; i < list.length; i++) if (!list[i].away) update(list[i], sdt, hrs);
+      for (let i = 0; i < guideList.length; i++) pubGuide(guideList[i]);
     },
     frame(dt) {
       const paused = S.paused;
@@ -664,10 +832,15 @@
           else if (s.under > 3 && Math.random() < (std - s.wage) / std * 1.2) { const nm = s.name; fire(s); CC.news(`${nm} quit over low pay.`, 'bad'); }
         } else s.under = Math.max(0, (s.under || 0) - 2);
       }
-      if (total) CC.econ.charge(total, 'staff');
+      if (total) CC.econ.charge(isLate() ? Math.round(total * LATE_PAY) : total, 'staff');   // opening late costs 20% more in wages
     },
     enclosures() {
-      for (const s of list) if (s.role === 'keeper' && s.zone != null && !W.encById.get(s.zone)) { s.zone = null; }
+      for (const s of list) {
+        if (ENC_ZONE[s.role] && s.zone != null && typeof s.zone !== 'object' && !W.encById.get(s.zone)) s.zone = null;
+        if (s.tour && !W.encById.get(s.tour.enc)) { s.tour = null; if (s.state === 'walk' && !s.ck) idle(s, .3); }
+      }
+      for (const id of spotCache.keys()) if (!W.encById.get(id)) spotCache.delete(id);
+      homesT = -9;
     },
   });
 
@@ -690,5 +863,18 @@
     roleSpeed(role) {                      // roleSpeed(role) → best speed among staff of that role who are in the park, 0 if none
       let best = 0; for (const s of list) if (s.role === role && !s.away) best = Math.max(best, speedOf(s)); return best;
     },
+    /* v4 */
+    count(role) {                          // count(role) → staff of that role on duty (in the park, not away); no role = everyone on duty
+      let n = 0; for (const s of list) if (!s.away && (role == null || s.role === role)) n++; return n;
+    },
+    guardNear(x, z, r = 6) {               // guardNear(worldX, worldZ, r = 6) → bool: is a guard on duty within r tiles? (cheap)
+      const r2 = r * r;
+      for (let i = 0; i < guards.length; i++) { const g = guards[i], dx = g.px - x, dz = g.pz - z; if (dx * dx + dz * dz <= r2) return true; }
+      return false;
+    },
+    /* guides() → [{ x, z (tile), encId (enclosure id while giving a tour there, null while walking), wx, wz (exact
+       position), id }], one per guide on duty. The array and its objects are reused: read them, don't keep or change them. */
+    guides: () => guidesOut,
+    wageFactor: () => (isLate() ? LATE_PAY : 1),   // wageFactor() → 1, or 1.2 while the zoo opens late
   };
 })();

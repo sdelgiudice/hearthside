@@ -166,7 +166,7 @@
     }
     const long = hd > hw * 1.45;
     const ex = hw * (long ? .38 : .28), ey = hc[1] + hh * (f.topEyes ? .4 : long ? .22 : .14);
-    const ez = hc[2] + hd * (f.face ? .47 : f.topEyes ? .2 : long ? .14 : .36);
+    const ez = hc[2] + hd * (f.face || f.heartFace ? .47 : f.topEyes ? .2 : long ? .14 : .36);
     eyes(X.head, m, c, ex, ey, ez, Math.min(hw, hh));
     ears(X);
   }
@@ -177,6 +177,7 @@
       if (t === 'round') { P(X.head, 'orb', c('b'), [s * hw * .36, hc[1] + hh * .42, hc[2] - hd * .08], [hw * .32, hw * .3, hw * .14]); P(X.head, 'orb', c('d'), [s * hw * .36, hc[1] + hh * .42, hc[2] - hd * .04], [hw * .17, hw * .16, hw * .08]); }
       else if (t === 'pointy') P(X.head, 'cone4', c('b'), [s * hw * .3, hc[1] + hh * .5, hc[2] - hd * .1], [hw * .22, hw * .38, hw * .12], [0, 0, -s * .25]);
       else if (t === 'tall') { P(X.head, 'cone4', c('b'), [s * hw * .3, hc[1] + hh * .62, hc[2] - hd * .1], [hw * .26, hw * .7, hw * .12], [0, 0, -s * .3]); P(X.head, 'cone4', c('a'), [s * hw * .42, hc[1] + hh * .9, hc[2] - hd * .1], [hw * .12, hw * .22, hw * .13], [0, 0, -s * .3]); }
+      else if (t === 'huge') { P(X.head, 'cone4', c('b'), [s * hw * .42, hc[1] + hh * .85, hc[2] - hd * .1], [hw * .6, hw * 1.25, hw * .14], [0, 0, -s * .38]); P(X.head, 'cone4', c('a'), [s * hw * .42, hc[1] + hh * .8, hc[2] - hd * .06], [hw * .36, hw * .9, hw * .1], [0, 0, -s * .38]); }
       else if (t === 'small') P(X.head, 'orb', c('b'), [s * hw * .46, hc[1] + hh * .12, hc[2] - hd * .05], [hw * .14, hw * .2, hw * .1]);
     }
   }
@@ -259,6 +260,27 @@
         const a = [0, hc[1] + hh * .22, hc[2] + hd * .36], b = [0, hc[1] + hh * .6, hc[2] + hd * 1.55];
         limb(X.head, c('m'), a, b, hw * .09, hw * .012, null, 5);
         for (let i = 1; i < 4; i++) { const k = i / 4.6; P(X.head, 'gem', c('a'), [0, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k], hw * (.2 - i * .035), null, { glow: 1 }); }
+      } else if (t === 'antler') {   // branching antlers; model.hornK = size, hornC = colour key, hornGlow = glowing tips
+        const m = X.m, k = m.hornK || 1, col = c(m.hornC || 'a'), tc = m.hornGlow ? c('g') : col, o = m.hornGlow ? { glow: 1 } : null;
+        for (const s of [1, -1]) {
+          const p0 = [s * hw * .22, hc[1] + hh * .35, hc[2] - hd * .1], p1 = add3(p0, [s * hw * .5 * k, hh * 1.1 * k, -hd * .25 * k]), p2 = add3(p1, [s * hw * .25 * k, hh * k, hd * .15 * k]);
+          limb(X.head, col, p0, p1, hw * .09, hw * .07, null, 5); limb(X.head, tc, p1, p2, hw * .07, hw * .015, o, 5);
+          if (k > .6) {
+            const pm = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+            limb(X.head, tc, pm, add3(pm, [s * hw * .1, hh * .35 * k, hd * .6 * k]), hw * .05, hw * .01, o, 4);
+            limb(X.head, tc, p1, add3(p1, [s * hw * .2, hh * .5 * k, hd * .6 * k]), hw * .055, hw * .01, o, 4);
+            limb(X.head, tc, p1, add3(p1, [s * hw * .7 * k, hh * .6 * k, -hd * .1]), hw * .055, hw * .01, o, 4);
+          }
+        }
+      } else if (t === 'ibex') {     // long ridged horns that arc up and back
+        const m = X.m, k = m.hornK || 1, col = c(m.hornC || 'm');
+        for (const s of [1, -1]) {
+          let p = [s * hw * .2, hc[1] + hh * .38, hc[2] - hd * .05], r = hw * .17;
+          [[.1, .75, -.15], [.14, .55, -.5], [.16, .15, -.6]].forEach((d, i) => {
+            const q = add3(p, [s * d[0] * hw * k, d[1] * hh * k * 1.3, d[2] * hd * k]), tip = i === 2 && m.hornGlow;
+            limb(X.head, tip ? c('g') : col, p, q, r, r * .7, tip ? { glow: 1 } : null, 5); p = q; r *= .7;
+          });
+        }
       } else if (t === 'cheek') {
         for (const s of [1, -1]) { P(X.head, 'cone', c('m'), [s * hw * .45, hc[1] + hh * .2, hc[2] - hd * .25], [hw * .16, hw * .3, hw * .16], [0, 0, -s * 1.1]); P(X.head, 'cone', c('m'), [s * hw * .42, hc[1] - hh * .15, hc[2] - hd * .2], [hw * .14, hw * .26, hw * .14], [0, 0, -s * 1.9]); }
       }
@@ -351,6 +373,62 @@
     bubbles(X) { const [W, H, L] = X.dims; [[0, .72, .2, .13], [.12, .92, .12, .08], [-.06, 1.06, .16, .05]].forEach(([x, y, z, r]) => P(X.body, 'orb', X.c('g'), [x * W, y * H, z * L], W * r * 2, null, { glow: 1 })); },
     frillSpikes(X) { const { hc, hw, hh, hd } = X; for (let i = 0; i < 6; i++) { const a = (i / 5 - .5) * 2.3, sx = Math.sin(a), cy = Math.cos(a); limb(X.head, X.c('a'), [sx * hw * .9, hc[1] + hh * .4 + cy * hh * .8, hc[2] - hd * .55], [sx * hw * 1.75, hc[1] + hh * .45 + cy * hh * 1.75, hc[2] - hd * 1.0], hw * .1, hw * .01, null, 4); } },
     browHorns(X) { const { hc, hw, hh, hd } = X; for (const s of [1, -1]) P(X.head, 'cone4', X.c('m'), [s * hw * .3, hc[1] + hh * .52, hc[2] + hd * .1], [hw * .16, hh * .42, hd * .22], [-.25, 0, -s * .2]); },
+    /* v4 features */
+    beard(X) { const { hc, hw, hh, hd } = X, y = X.sc ? X.sc[1] - X.sh * .5 : hc[1] - hh * .5; P(X.head, 'cone4', X.c('m'), [0, y - hh * .3, X.front - hd * .3], [hw * .26, hh * .75, hw * .2], [PI, 0, 0]); },
+    cloudBack(X) { const [W, H, L] = X.dims; for (let i = 0; i < 5; i++) P(X.body, 'gem', X.c('a'), [(i % 2 ? 1 : -1) * W * .14, H * (.4 + (i % 3) * .05), L * (.3 - i * .15)], [W * .52, H * .44, L * .3]); },
+    throatGlow(X) { const { hc, hw, hh, hd } = X; P(X.head, 'orb', X.c('g'), [0, hc[1] - hh * .42, hc[2] + hd * .2], [hw * .6, hh * .5, hd * .55], null, { glow: 1 }); },
+    eyeStalks(X) {   // crabs: eyes on stalks and a smile on the shell (for head: null)
+      const [W, H, L] = X.dims;
+      for (const s of [1, -1]) limb(X.body, X.c('b'), [s * W * .16, H * .3, L * .3], [s * W * .2, H * .8, L * .36], W * .03, W * .03, null, 4);
+      eyes(X.body, X.m, X.c, W * .2, H * .88, L * .36, W * .5);
+      smile(X.body, 0, H * .02, L * .5, W * .2);
+    },
+    pincers(X) {
+      const [W, H, L] = X.dims, c = X.c;
+      for (const s of [1, -1]) {
+        const a = [s * W * .4, 0, L * .25], b = [s * W * .62, H * .15, L * .75];
+        limb(X.body, c('b'), a, b, W * .06, W * .07, null, 5);
+        P(X.body, 'gem', c('a'), add3(b, [0, H * .05, L * .12]), [W * .24, H * .6, L * .5]);
+        P(X.body, 'cone4', c('m'), add3(b, [-s * W * .02, H * .2, L * .42]), [W * .07, L * .3, W * .07], [PI / 2, 0, 0]);
+        P(X.body, 'cone4', c('m'), add3(b, [s * W * .02, -H * .12, L * .4]), [W * .06, L * .24, W * .06], [PI / 2, 0, 0]);
+      }
+    },
+    heartFace(X) {   // barn owl: a pale heart-shaped face disc
+      const { hc, hw, hh, hd } = X, f = X.c('f');
+      for (const s of [1, -1]) P(X.head, 'ball', f, [s * hw * .2, hc[1] + hh * .08, hc[2] + hd * .3], [hw * .5, hh * .62, hd * .34], [0, 0, -s * .35]);
+      P(X.head, 'cone4', f, [0, hc[1] - hh * .28, hc[2] + hd * .36], [hw * .5, hh * .5, hd * .2], [PI, PI / 4, 0]);
+    },
+    antennae(X) { const { hc, hw, hh, hd } = X; for (const s of [1, -1]) { const t = [s * hw * .5, hc[1] + hh * 1.1, hc[2] + hd * .6]; limb(X.head, X.c('d'), [s * hw * .2, hc[1] + hh * .35, hc[2] + hd * .2], t, hw * .035, hw * .02, null, 4); P(X.head, 'orb', X.c('g'), t, hw * .16, null, { glow: 1 }); } },
+    coralCrown(X, n) {
+      const [W, H, L] = X.dims, c = X.c;
+      [[0, 0, 1], [.22, -.14, .75], [-.2, .12, .7]].slice(0, n || 1).forEach(([x, z, k], i) => {
+        const b = [x * W, H * .42, z * L], t = add3(b, [0, H * .42 * k, 0]);
+        limb(X.body, c('a'), b, t, W * .07 * k, W * .05 * k, null, 5);
+        for (const s of [1, -1]) limb(X.body, c('a'), add3(b, [0, H * .2 * k, 0]), add3(b, [s * W * .16 * k, H * .5 * k, (i % 2 ? -1 : 1) * L * .06]), W * .045 * k, W * .03 * k, null, 4);
+        P(X.body, 'orb', c('g'), t, W * .13 * k, null, { glow: 1 });
+      });
+    },
+    rayHorns(X) { const [W, H, L] = X.dims; for (const s of [1, -1]) P(X.body, 'cone4', X.c('b'), [s * W * .22, 0, L * .52], [W * .1, L * .2, H * .5], [PI / 2, 0, 0]); },
+    reedCrest(X, n) {
+      const { hc, hw, hh, hd } = X, k = n || 1;
+      for (let i = 0; i < k; i++) {
+        const o = i - (k - 1) / 2, b = [o * hw * .22, hc[1] + hh * .4, hc[2] - hd * .1], t = [o * hw * .5, hc[1] + hh * (1.5 - Math.abs(o) * .3), hc[2] - hd * (.3 + i * .12)];
+        limb(X.head, '#5a8a2a', b, t, hw * .04, hw * .035, null, 4);
+        limb(X.head, '#6a3e1e', t, add3(t, [0, hh * .6, -hd * .05]), hw * .1, hw * .1, null, 5);
+      }
+    },
+    neckSpines(X) { const { N, nt } = X; for (let i = 0; i < 6; i++) { const k = (i + 1) / 7; for (const s of [1, -1]) P(X.head, 'cone4', X.c('m'), [s * nt * .22, N[1] * k + nt * .7, N[2] * k - nt * .1], [nt * .14, nt * (1.7 - Math.abs(k - .5) * 1.4), nt * .14], [-.5, 0, -s * .15]); } },
+    kentro(X) {   // Kentrosaurus: small plates over the shoulders, long spikes over the hips, a spike on each shoulder
+      const [W, H, L] = X.dims, c = X.c;
+      for (let i = 0; i < 7; i++) {
+        const z = .38 - i / 6 * .82, s = i % 2 ? 1 : -1, top = H * .5 * Math.sqrt(Math.max(0, 1 - z * z * 4));
+        if (i < 3) P(X.body, 'cone4', c('a'), [s * W * .07, top + H * .1, z * L], [W * .06, H * (.3 + i * .06), L * .14]);
+        else P(X.body, 'cone', c('m'), [s * W * .1, top + H * .28, z * L], [W * .09, H * .75, W * .09], [0, 0, -s * .3]);
+      }
+      for (const s of [1, -1]) P(X.body, 'cone', c('m'), [s * W * .52, H * .1, L * .28], [W * .09, W * .6, W * .09], [0, 0, -s * 1.3]);
+    },
+    boss(X) { const { hc, hw, hh, hd } = X; P(X.head, 'gem', X.c('a'), [0, hc[1] + hh * .3, hc[2] + hd * .34], [hw * .5, hh * .42, hd * .42]); },
+    hindWings(X) { const [W, H, L] = X.dims, y = X.by || 0; for (const s of [1, -1]) P(X.body, 'box', X.c('a'), [s * W * .5, y - H * .3, -L * .22], [W * .55, H * .05, L * .42], [0, s * .3, -s * .5]); },
     hood() { }, lantern() { }, tatters() { }, wickFlame() { }, boltWings() { }, longTail() { }, lure() { }, glowBands() { }, finRidge() { },
   };
   function feats(X) {
@@ -489,7 +567,7 @@
   }
   function bird(X, R) {
     const m = X.m, c = X.c, [W, H, L] = m.body, lh = m.legH, bodyY = lh + H * .45, f = m.feat || {};
-    X.dims = m.body;
+    X.dims = m.body; X.by = bodyY;
     P(X.body, 'ball', c('b'), [0, bodyY, 0], [W, H, L]);
     P(X.body, 'ball', c('u'), [0, bodyY - H * .1, L * .16], [W * .78, H * .72, L * .64]);
     if (!m.neck) m.neck = m.wing > .5 ? [.16, 60, .14] : [.02, 60, .14];
@@ -570,11 +648,11 @@
     X.dims = [r * 2, r * 2, sp * n];
     for (let i = 0; i < n; i++) {
       const S = [], rr = r * (1 - i / n * .65);
-      P(S, 'ball', c('b'), [0, 0, 0], [rr * 2.1, rr * 1.8, sp * 1.7]);
+      P(S, 'ball', c('b'), [0, 0, 0], [rr * 2.1, rr * 1.8, sp * 1.7], null, X.so);
       P(S, 'ball', c('u'), [0, -rr * .35, 0], [rr * 1.7, rr * 1.1, sp * 1.55]);
       if (f.finRidge) P(S, 'cone4', c('m'), [0, rr * .9, 0], [rr * .12, rr * .9, sp * .9], [-.5, 0, 0]);
       if (f.glowBands && i % 2 === 0) P(S, 'disc', c('g'), [0, 0, -sp * .2], [rr * 2.16, sp * .18, rr * 1.86], [PI / 2, 0, 0], { glow: 1 });
-      if (i === n - 1) P(S, 'ball', c('m'), [0, rr * .2, -sp * 1.0], [rr * .16, rr * 2.6, sp * 1.4]);
+      if (i === n - 1 && !m.noTailFin) P(S, 'ball', c('m'), [0, rr * .2, -sp * 1.0], [rr * .16, rr * 2.6, sp * 1.4]);
       R.segs.push({ g: merge(S), pos: [0, rr, -i * sp] });
     }
     m.neck = [.0, 0, r];
@@ -587,7 +665,7 @@
   }
   /* Swimmers for aquarium tanks: dolphins, fish and marine reptiles. No legs: the belly rests just above the ground,
      so it reads as swimming at any depth. model: body [w, h, len], head (or null = face on the body), fluke 'h' (whale),
-     'v' (fish, reptile) or 'fan', dorsal (fin height, 0 = none), tailLen, flukeW, flippers (2 or 4), finC (fin colour key). */
+     'v' (fish, reptile), 'fan', 'none', 'whip' (rays) or 'tent' (octopus arms), ray (wing length), flipLen, neck, dorsal (fin height, 0 = none), tailLen, flukeW, flippers (2 or 4), finC (fin colour key). */
   function fish(X, R) {
     const m = X.m, c = X.c, [W, H, L] = m.body, cy = H * .5 + .06, fc = m.finC || 'b';
     X.dims = m.body;
@@ -596,7 +674,7 @@
     const df = m.dorsal == null ? .5 : m.dorsal;
     if (df) P(X.body, 'cone4', c(fc), [0, H * (.42 + df * .4), -L * .06], [W * .1, H * df, L * .28], [-.5, 0, 0]);
     if (m.head) {
-      m.neck = [0, 0, W * .5];
+      if (!m.neck) m.neck = [0, 0, W * .5];   // long-necked swimmers give their own
       head(X); R.headPos = [0, cy + H * .02, L * .34];
     } else {
       eyes(X.body, m, c, W * .31, H * .12, L * .36, Math.min(W, H));
@@ -604,16 +682,27 @@
       Object.assign(X, { hc: [0, 0, L * .2], hw: W, hh: H, hd: L * .6, front: L * .5, tipY: 0, head: X.body, headless: true });
     }
     // flippers hang down; the animation splays them outwards
-    const A = []; P(A, 'orb', c(fc), [0, -H * .22, -L * .03], [W * .1, H * .5, L * .16], [.55, 0, 0]);
+    const fl = m.flipLen || H * .5, A = []; P(A, 'orb', c(fc), [0, -fl * .44, -L * .03], [W * .1, fl, L * .16], [.55, 0, 0]);
     const ag = merge(A);
-    for (const s of [1, -1]) R.arms.push({ g: ag, pos: [s * W * .4, cy - H * .18, L * .16], phase: s > 0 ? 0 : PI, side: s });
+    if (m.ray) {   // rays: two big flat wings that beat up and down (model.ray = wing length)
+      for (const s of [1, -1]) { const Wg = []; P(Wg, 'cone4', c(fc), [s * m.ray * .5, 0, -L * .05], [H * .3, m.ray, L * .85], [0, 0, -s * PI / 2]); R.arms.push({ g: merge(Wg), pos: [s * W * .3, cy, 0], phase: 0, side: s }); }
+      R.ray = true;
+    } else if (m.flippers !== 0) for (const s of [1, -1]) R.arms.push({ g: ag, pos: [s * W * .4, cy - H * .18, L * .16], phase: s > 0 ? 0 : PI, side: s });
     if (m.flippers === 4) for (const s of [1, -1]) R.arms.push({ g: ag, pos: [s * W * .36, cy - H * .18, -L * .24], phase: s > 0 ? PI : 0, side: s, k: .75 });
     // tail stock and fluke
     const tl = m.tailLen || L * .3, tw = m.flukeW || W * 1.1, so = X.so;
-    limb(X.tail, c('b'), [0, 0, L * .08], [0, 0, -tl], H * .34, H * .1, so);
+    if (m.fluke === 'tent') {   // octopus arms trailing behind (model.tent = how many)
+      const n = m.tent || 5, r0 = W * .22;
+      for (let i = 0; i < n; i++) {
+        const a = i / n * PI * 2 + .3, dx = Math.cos(a), dy = Math.sin(a), col = c(i % 2 ? fc : 'b');
+        const p1 = [dx * r0 * 1.7, dy * r0 * 1.3 - tl * .05, -tl * .5];
+        limb(X.tail, col, [dx * r0, dy * r0 * .8, L * .1], p1, W * .09, W * .065, null, 5);
+        limb(X.tail, col, p1, [dx * r0 * 1.1, dy * r0 * .9 - tl * .1, -tl], W * .065, W * .02, null, 5);
+      }
+    } else limb(X.tail, c('b'), [0, 0, L * .08], [0, 0, -tl], H * (m.fluke === 'whip' ? .14 : .34), H * (m.fluke === 'whip' ? .02 : .1), so);
     if (m.fluke === 'h') for (const s of [1, -1]) P(X.tail, 'orb', c(fc), [s * tw * .27, 0, -tl - tw * .12], [tw * .62, H * .07, tw * .42], [0, s * .55, 0]);
     else if (m.fluke === 'fan') P(X.tail, 'disc', c(fc), [0, 0, -tl - tw * .4], [tw * 1.15, W * .05, tw], [0, 0, PI / 2], { stripe: { c: c('m'), f: 30, thr: .3, axis: 1 } });
-    else { P(X.tail, 'cone4', c(fc), [0, tw * .3, -tl - tw * .12], [W * .07, tw * .8, tw * .42], [-.75, 0, 0]); P(X.tail, 'cone4', c(fc), [0, -tw * .2, -tl - tw * .08], [W * .07, tw * .55, tw * .36], [PI + .75, 0, 0]); }
+    else if (m.fluke !== 'none' && m.fluke !== 'whip' && m.fluke !== 'tent') { P(X.tail, 'cone4', c(fc), [0, tw * .3, -tl - tw * .12], [W * .07, tw * .8, tw * .42], [-.75, 0, 0]); P(X.tail, 'cone4', c(fc), [0, -tw * .2, -tl - tw * .08], [W * .07, tw * .55, tw * .36], [PI + .75, 0, 0]); }
     R.tailPos = [0, cy, -L * .44];
     R.hip = cy; R.top = cy + H * .5; R.flukeH = m.fluke === 'h';
     feats(X);
@@ -746,7 +835,11 @@
     if (R.flukeH) { I.bob.rotation.set(pitch + w * .12, 0, 0); if (I.tail) I.tail.rotation.set(w, 0, 0); }
     else { I.bob.rotation.set(pitch, -w * .2, 0); if (I.tail) I.tail.rotation.set(0, w, 0); }
     if (I.head) I.head.rotation.set(st === 'eat' ? .2 : 0, hy + (R.flukeH ? 0 : w * .15), 0);
-    for (let i = 0; i < I.arms.length; i++) { const A = I.arms[i]; A.o.rotation.set(Math.sin(tt * f * .5 + A.ph) * .3 - .2, 0, A.side * (.95 + Math.sin(tt * f * .5 + A.ph) * .2)); }
+    for (let i = 0; i < I.arms.length; i++) {
+      const A = I.arms[i];
+      if (R.ray) A.o.rotation.set(0, 0, A.side * Math.sin(tt * f * .5) * .38);
+      else A.o.rotation.set(Math.sin(tt * f * .5 + A.ph) * .3 - .2, 0, A.side * (.95 + Math.sin(tt * f * .5 + A.ph) * .2));
+    }
   }
   M.hasFly = true;   // anim state 'fly' (wings out and beating, legs tucked; the caller sets the height)
 
@@ -767,8 +860,11 @@
     else if (role === 'vet') { shirt = '#f4f4f0'; pants = '#3a6fb0'; }
     else if (role === 'trainer') { shirt = '#d8342a'; pants = '#2a2a34'; hat = 'cap'; shoe = '#f4f4f0'; }
     else if (role === 'explorer') { shirt = '#7a8a4a'; pants = '#8a6a42'; hat = 'safari'; shoe = '#3a2a1a'; }
+    else if (role === 'paleo') { shirt = '#e8dcc0'; pants = '#6a5a42'; hat = 'safari'; shoe = '#5a3a1e'; }
+    else if (role === 'guard') { shirt = '#26324e'; pants = '#1c2438'; hat = 'cap'; shoe = '#14141a'; }
+    else if (role === 'guide') { shirt = '#f4f4f0'; pants = '#3a5a8a'; hat = 'cap'; shoe = '#f4f4f0'; }
     else if (r() < .25) hat = 'cap';
-    const capCol = role === 'maintenance' ? '#2f5fa8' : role === 'trainer' ? '#d8342a' : pick(SHIRT);
+    const capCol = role === 'maintenance' ? '#2f5fa8' : role === 'trainer' ? '#d8342a' : role === 'guard' ? '#26324e' : role === 'guide' ? '#3fc85a' : pick(SHIRT);
     const hk = kid ? 1.25 : 1;           // kids get bigger heads
     const B = [];
     P(B, 'box', shirt, [0, .16, 0], [.26, .32, .15]);
@@ -777,9 +873,23 @@
     if (role === 'keeper') P(B, 'box', '#8a7a4a', [0, .02, 0], [.27, .04, .16]);
     if (role === 'trainer') { P(B, 'box', '#f4c430', [0, .23, .078], [.27, .04, .01]); P(B, 'box', '#f4f4f0', [0, .3, .08], [.015, .1, .01]); P(B, 'orb', '#c8c8d0', [0, .24, .09], .04); }   // chest stripe and a whistle
     if (role === 'explorer') { P(B, 'box', '#5a4a2e', [0, .17, -.11], [.2, .26, .09]); for (const s of [1, -1]) P(B, 'box', '#5a4a2e', [s * .08, .2, .078], [.03, .26, .01]); P(B, 'box', '#c83a2a', [0, .33, .04], [.14, .04, .1]); }   // backpack, straps, neckerchief
+    if (role === 'paleo') {   // khaki vest with pockets, and a dusting brush in the right hand
+      for (const s of [1, -1]) { P(B, 'box', '#b89a5a', [s * .085, .17, .005], [.1, .3, .165]); P(B, 'box', '#8a7040', [s * .085, .1, .09], [.07, .06, .01]); }
+      P(B, 'box', '#8a5a2a', [.185, -.01, .07], [.025, .025, .12]); P(B, 'box', '#f0e6c8', [.185, -.01, .15], [.05, .035, .05]);
+    }
+    if (role === 'guard') {   // dark uniform: belt, gold badge, shoulder patches, radio
+      P(B, 'box', '#14141a', [0, .02, 0], [.27, .04, .16]); P(B, 'box', '#f4c430', [0, .02, .081], [.04, .035, .01]);
+      P(B, 'gem', '#f4c430', [.07, .24, .08], [.05, .06, .02]); P(B, 'box', '#14141a', [-.08, .27, .08], [.04, .07, .03]);
+      for (const s of [1, -1]) P(B, 'box', '#f4c430', [s * .165, .27, 0], [.075, .02, .085]);
+    }
+    if (role === 'guide') {   // bright vest, name tag and a little flag held up high
+      for (const s of [1, -1]) P(B, 'box', '#3fc85a', [s * .085, .17, .005], [.1, .3, .165]);
+      P(B, 'box', '#f4c430', [0, .07, .0], [.27, .03, .17]); P(B, 'box', '#f4f4f0', [-.08, .25, .09], [.06, .04, .01]);
+      P(B, 'box', '#c8c8d0', [.19, .3, .02], [.015, .62, .015]); P(B, 'box', '#f4c430', [.25, .56, .02], [.12, .09, .01]);
+    }
     for (const s of [1, -1]) {
       P(B, 'box', shirt, [s * .165, .2, 0], [.07, .14, .08], [0, 0, s * .1]);
-      P(B, 'box', role === 'vet' || role === 'maintenance' ? shirt : skin, [s * .178, .08, 0], [.06, .13, .07], [0, 0, s * .1]);
+      P(B, 'box', role === 'vet' || role === 'maintenance' || role === 'guard' ? shirt : skin, [s * .178, .08, 0], [.06, .13, .07], [0, 0, s * .1]);
       P(B, 'orb', skin, [s * .185, .0, 0], .07);
     }
     P(B, 'box', skin, [0, .34, 0], [.08, .05, .08]);
@@ -799,7 +909,7 @@
   }
   M.human = (opts = {}) => {
     const role = opts.role || 'guest', kid = !!opts.kid, seed = opts.seed != null ? opts.seed : Math.random() * 1e6;
-    const v = role === 'guest' ? Math.abs(seed | 0) % 24 : Math.abs(seed | 0) % 4;   // staff roles: keeper, maintenance, vet, trainer, explorer
+    const v = role === 'guest' ? Math.abs(seed | 0) % 24 : Math.abs(seed | 0) % 4;   // staff roles: keeper, maintenance, vet, trainer, explorer, paleo, guard, guide (any other role dresses like a guest)
     const R = humanRig(role, kid, v);
     const root = new THREE.Group();
     const body = mesh(R.body); body.position.y = R.hip; root.add(body);
