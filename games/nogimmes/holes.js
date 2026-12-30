@@ -34,7 +34,7 @@ const HOLES = (() => {
       zones: [{ s: 'sand', x: 2, z: -6.3, r: 1 }], tunnels: [{ x: -1.6, z: 1, r: .36, tx: 1.8, tz: -2.2, dx: -1, dz: -1.6 }, { x: 1.6, z: 1, r: .36, tx: -2.3, tz: -1.8, dx: 1.4, dz: -1.5 }] },
     { name: 'Goose Crossing', par: 3, tee: [0, 6.6], cup: [0, -6.4], green: R(-4, -8, 4, 8), zones: [{ s: 'water', x: 0, z: 0, r: 1.7 }],
       movers: [{ x1: -3.3, z1: 3.3, x2: 3.3, z2: 3.3, r: .32, per: 1500, kind: 'goose' }, { x1: 3.3, z1: -3.3, x2: -3.3, z2: -3.3, r: .32, per: 1300, kind: 'goose' }, { x1: -2.7, z1: -1.6, x2: -2.7, z2: 1.6, r: .32, per: 1000, kind: 'goose' }, { x1: 2.7, z1: 1.6, x2: 2.7, z2: -1.6, r: .32, per: 1100, ph: 300, kind: 'goose' }] },
-    { name: 'The Pool Jump', par: 3, tee: [0, 7.6], cup: [.6, -8], green: R(-2, -10, 2, 9), terrain: [{ t: 'ramp', x: 0, z: 3.4, nx: 0, nz: -1, len: 2.4, w: 1.1, h: .55 }],
+    { name: 'The Pool Jump', par: 3, tee: [0, 7.6], cup: [-4.6, -8], green: [[-2, 9], [2, 9], [2, -10], [-6, -10], [-6, -6], [-2, -6]], terrain: [{ t: 'ramp', x: 0, z: 3.4, nx: 0, nz: -1, len: 2.4, w: 1.1, h: .55 }],
       zones: [{ s: 'water', poly: R(-2, -1.2, 2, .9) }] },
     { name: 'Pinball Patio', par: 3, tee: [0, 6.6], cup: [0, -6.3], green: [[-2.5, 8], [2.5, 8], [4, 6.5], [4, -6.5], [2.5, -8], [-2.5, -8], [-4, -6.5], [-4, 6.5]],
       posts: [[0, 2.4, .36, 1.35], [-1.9, .2, .36, 1.35], [1.9, .2, .36, 1.35], [0, -2, .36, 1.35], [-2.5, -4.2, .3, 1.35], [2.5, -4.2, .3, 1.35]] },
@@ -43,10 +43,10 @@ const HOLES = (() => {
       movers: [{ x1: -1.4, z1: 5.6, x2: 1.4, z2: 5.6, r: .5, per: 560, kind: 'cart' }], poppers: [{ x: .3, z: 2.6, r: .38, per: 660, up: .5, kind: 'gopher' }] }
   ];
   const dino = [
-    { name: 'Hatchling', par: 2, tee: [0, 7.5], cup: [0, -7.3], green: oval(2, 9, .6), zones: [{ s: 'lava', x: -1.3, z: .9, r: .8 }, { s: 'lava', x: 1.4, z: -3.2, r: .7 }], posts: [[.7, 3.8, .3]] },
+    { name: 'Hatchling', par: 2, tee: [0, 7.5], cup: [0, -7.3], green: oval(2, 9, .6), zones: [{ s: 'lava', x: -1.3, z: .9, r: .8 }, { s: 'lava', x: 1.4, z: -3.2, r: .7 }], posts: [[0, 2.6, .34]] },
     { name: 'Rolling Stones', par: 2, tee: [0, 7.5], cup: [-.8, -7.5], green: R(-2.5, -9, 2.5, 9),
       movers: [{ x1: -2, z1: 3.2, x2: 2, z2: 3.2, r: .45, per: 520, kind: 'boulder' }, { x1: 2, z1: -.8, x2: -2, z2: -.8, r: .45, per: 430, kind: 'boulder' }, { x1: -2, z1: -4.4, x2: 2, z2: -4.4, r: .45, per: 370, ph: 90, kind: 'boulder' }] },
-    { name: 'Lava Leap', par: 3, tee: [0, 7.6], cup: [1, -8], green: R(-2.2, -10, 2.2, 9), terrain: [{ t: 'ramp', x: 0, z: 3.6, nx: 0, nz: -1, len: 2.6, w: 2.2, h: .6 }, { t: 'bump', x: -.8, z: -5.4, r: 1.6, h: .25 }],
+    { name: 'Lava Leap', par: 3, tee: [0, 7.6], cup: [5, -8], green: [[-2.2, 9], [2.2, 9], [2.2, -6], [6.5, -6], [6.5, -10], [-2.2, -10]], terrain: [{ t: 'ramp', x: 0, z: 3.6, nx: 0, nz: -1, len: 2.6, w: 2.2, h: .6 }, { t: 'bump', x: -.8, z: -5.4, r: 1.6, h: .25 }],
       zones: [{ s: 'lava', poly: R(-2.2, -1.5, 2.2, .9) }] },
     { name: 'Raptor Run', par: 3, tee: [0, 7.6], cup: [0, -8], green: R(-2.6, -9.5, 2.6, 9), posts: [[0, 3.4, .3], [0, -1.2, .3], [0, -5.2, .3]],
       movers: [{ x1: -1.3, z1: 5, x2: -1.3, z2: -6.4, r: .4, per: 700, kind: 'raptor' }, { x1: 1.3, z1: -6.4, x2: 1.3, z2: 5, r: .4, per: 560, ph: 100, kind: 'raptor' }] },
@@ -97,7 +97,7 @@ const HOLES = (() => {
   const trick = [
     { name: 'Bank Job', look: 'club', tip: 'Off a wall and in.', need: { wall: 1 }, tee: [-1.5, 3.5], cup: [1.5, 3.5], green: R(-3, -5, 3, 5), walls: [[0, 5, 0, -1.5]], terrain: [{ t: 'bump', x: 1.5, z: 3.5, r: 1.7, h: -.22 }] },
     { name: 'The Leap', look: 'dino', tip: 'Clear the lava in one.', need: { air: 1 }, tee: [0, 6.5], cup: [0, -6.5], green: R(-2, -9, 2, 8), terrain: [{ t: 'ramp', x: 0, z: 3, nx: 0, nz: -1, len: 2.4, w: 2, h: .55 }], zones: [{ s: 'lava', poly: R(-2, -2.2, 2, .5) }] },
-    { name: 'Thread the Needle', look: 'club', tip: 'Two gaps. One line.', tee: [-.7, 7.5], cup: [1.55, -7], green: R(-2.5, -9, 2.5, 9), walls: [[-2.5, 3, -.65, 3], [.65, 3, 2.5, 3], [-2.5, -2, .15, -2], [1.45, -2, 2.5, -2]], posts: [[-.45, 3, .2], [.45, 3, .2], [.35, -2, .2], [1.25, -2, .2]] },
+    { name: 'Thread the Needle', look: 'club', tip: 'Two gaps, one line, and a gopher in the second.', tee: [-.7, 7.5], cup: [1.55, -7], green: R(-2.5, -9, 2.5, 9), walls: [[-2.5, 3, -.65, 3], [.65, 3, 2.5, 3], [-2.5, -2, .15, -2], [1.45, -2, 2.5, -2]], posts: [[-.45, 3, .2], [.45, 3, .2], [.35, -2, .2], [1.25, -2, .2]], poppers: [{ x: .8, z: -2, r: .22, per: 420, up: .55, kind: 'gopher' }] },
     { name: 'Double Dip', look: 'club', tip: 'Two walls, then the cup.', need: { wall: 2 }, tee: [-1.5, 4.5], cup: [1.5, -4.5], green: R(-3, -6, 3, 6), walls: [[-3, 2, 0, 2], [3, -2, 0, -2]], terrain: [{ t: 'bump', x: 1.5, z: -4.5, r: 1.7, h: -.22 }] },
     { name: 'Down the Hatch', look: 'dino', tip: 'Find the tunnel. Trust the tunnel.', need: { tunnel: 1 }, tee: [-1.5, 6.5], cup: [-.6, -6], green: R(-3, -8, 3, 8), zones: [{ s: 'lava', poly: R(-3, -1.5, 3, .5) }], posts: [[1.1, 5, .25]], tunnels: [{ x: 1.8, z: 3.6, r: .34, tx: -1.5, tz: -3, dx: .3, dz: -1 }] },
     { name: 'Pinball Wizard', look: 'club', tip: 'Off two bumpers, then in.', need: { bonk: 2 }, tee: [0, 6.6], cup: [0, -6.3], green: [[-2.5, 8], [2.5, 8], [4, 6.5], [4, -6.5], [2.5, -8], [-2.5, -8], [-4, -6.5], [-4, 6.5]], posts: [[0, 2.4, .36, 1.35], [-1.9, .2, .36, 1.35], [1.9, .2, .36, 1.35], [0, -2, .36, 1.35], [-2.5, -4.2, .3, 1.35], [2.5, -4.2, .3, 1.35]], terrain: [{ t: 'bump', x: 0, z: -6.3, r: 1.7, h: -.22 }] },

@@ -122,6 +122,10 @@ function settle(v) {
   /* gap(id) = how far I beat that player by: strokes, or holes in match play. Positive means I am ahead. */
   return { done, net, tot, pts, mp, pot, win, upto, gap: id => mp ? pts[v.me] - pts[id] : tot[id] - tot[v.me] };
 }
+function lowPoint(name, sc, H) {                                // the loser's worst hole, for the feed
+  let k = -1; for (let i = 0; i < sc.length; i++) if (sc[i] >= H[i].par + 2 && (k < 0 || sc[i] - H[i].par > sc[k] - H[k].par)) k = i;
+  return k < 0 ? '' : ` ${name}'s low point: ${sc[k] >= 8 ? 'picked up' : 'a ' + sc[k]} on ${H[k].name}.`;
+}
 function closeOut(v) {                                         // a finished match pays into (or out of) my bankroll, once
   const r = settle(v); if (!r.done || !v.mine || v.mine.out || save.led[v.id]) return r;
   const net = r.net[v.me], sole = r.win.length === 1 && r.win[0] === v.me, human = v.P.some(p => p.bot == null && p.id !== v.me); save.led[v.id] = [net, sole && human ? 1 : 0, Date.now(), v.P.filter(p => p.id !== v.me).map(p => [p.id, p.name, r.gap(p.id), p.bot != null ? 1 : 0])];
@@ -129,7 +133,7 @@ function closeOut(v) {                                         // a finished mat
   if (sole && v.mine.rival && !save.rv[v.mine.rival]) { save.rv[v.mine.rival] = 1; if (window.ONLINE) ONLINE.event('matchwon', { text: `beat ${BOTS[RIVAL[v.mine.rival]].name}, the rival at ${worldOf(v.mine.rival).name}.` }); }
   chipsChanged(); writeSave();
   if (sole && window.ONLINE && v.P.some(p => p.bot == null && p.id !== v.me)) { const others = v.P.filter(p => p.id !== v.me), d = Math.min.apply(null, others.map(p => r.gap(p.id)));
-    ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} by ${d} ${r.mp ? 'hole' : 'stroke'}${d === 1 ? '' : 's'} at ${v.base.cup ? 'in ' + v.base.cup.name : worldOf(v.base.course).name}`.replace('at in ', 'in ') + (net > 0 ? ` and took ${net} chips.` : '.') }); }
+    ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} by ${d} ${r.mp ? 'hole' : 'stroke'}${d === 1 ? '' : 's'} at ${v.base.cup ? 'in ' + v.base.cup.name : worldOf(v.base.course).name}`.replace('at in ', 'in ') + (net > 0 ? ` and took ${net} chips.` : '.') + (p0 => p0 ? lowPoint(p0.name, v.sc[p0.id], v.H) : '')(others.find(p => p.bot == null)) }); }
   if (sole && v.base.cup && !save.cups.some(c => c.id === v.id)) {   // a cup won: a trophy for the cabinet
     save.cups.unshift({ id: v.id, name: v.base.cup.name, ts: Date.now(), tot: r.tot[v.me], field: v.P.filter(p => p.id !== v.me).map(p => p.name), courses: v.base.cup.courses.slice() }); writeSave();
     if (window.ONLINE) ONLINE.event('cup', { n: save.cups.length, human, text: `won ${v.base.cup.name} over ${v.N} holes, beating ${v.P.filter(p => p.id !== v.me).map(p => p.name).join(' and ')}.` }); }
@@ -178,6 +182,14 @@ function statusOf(v) {
 }
 function allMatches() { const ids = new Set(Object.keys(save.mm).concat(Object.keys(otherRows))); return [...ids].map(mview).filter(v => v && (v.mine || v.invited)); }
 function turnCount() { return allMatches().filter(v => statusOf(v).turn).length; }
+/* Where I stand in chips. Until the match ends, the match bet and my share of a pot still riding are not lost yet. */
+function standing(v, r) { const n = Math.round(r.net[v.me] + (r.done ? 0 : v.base.bet + r.pot / v.P.length)); return n === 0 ? 'you are level' : `you are ${n > 0 ? 'up' : 'down'} ${Math.abs(n)}${r.done ? '' : ' so far'}`; }
+/* The line under the hole name while putting in a match: everyone's score through the holes I have finished, and the pot. */
+function matchLine(v) {
+  const r = settle(v), seen = v.mine ? v.mine.sc.length : 0, n = v.P.length, pot = r.pot + v.base.ante * n;
+  const won = id => { let k = 0; for (let i = 0; i < Math.min(seen, r.upto); i++) { let lo = 99, who = null; for (const q of v.P) { const s = v.sc[q.id][i] || 8; if (s < lo) { lo = s; who = q.id; } else if (s === lo) who = null; } if (who === id) k++; } return k; };
+  return v.P.map(p => `${p.id === v.me ? 'You' : p.name.split(' ')[0]} ${r.mp ? won(p.id) : v.sc[p.id].slice(0, seen).reduce((a, b) => a + b, 0)}`).join(' · ') + (r.mp ? ' holes' : '') + (pot ? ` · ${pot} in the pot` : '');
+}
 function mtable(v, live) {
   const r = settle(v), seen = v.mine && !v.mine.out ? v.mine.sc.length : v.invited ? 0 : v.N;   // no peeking at holes I have not played
   const cur = v.mine ? Math.min(v.N - 1, v.mine.sc.length) : 0, parts = v.N / 9; let t = '';
@@ -192,7 +204,7 @@ function mtable(v, live) {
   }
   if (r.mp) t += `<p class="dim">Match play: the lowest score alone wins the hole. Most holes won takes it.</p>`;
   if (parts > 1) t += '<p>' + v.P.map(p => `${esc(p.id === v.me ? 'You' : p.name)} <b>${r.mp ? (() => { let n = 0; for (let c2 = 0; c2 < parts; c2++) n += (function (id, a, b) { let k = 0; for (let i = a; i < Math.min(b, r.upto, seen); i++) { let lo = 99, who = null; for (const q of v.P) { const s = v.sc[q.id][i] || 8; if (s < lo) { lo = s; who = q.id; } else if (s === lo) who = null; } if (who === id) k++; } return k; })(p.id, c2 * 9, c2 * 9 + 9); return n; })() : v.sc[p.id].slice(0, p.id === v.me ? v.N : seen).reduce((a, b) => a + b, 0) || 0}</b>`).join(' · ') + ` <span class="dim">after ${Math.min(seen, v.N)} of ${v.N}</span></p>`;
-  if (v.base.ante || v.base.bet) { const mine = r.net[v.me]; t += `<p class="dim">${v.base.ante ? v.base.ante + ' chips a hole' : ''}${v.base.ante && v.base.bet ? ' · ' : ''}${v.base.bet ? v.base.bet + ' on the match' : ''}` + (r.done ? '' : r.pot ? ` · ${r.pot} riding on the next hole` : '') + (v.mine && !v.mine.out && r.upto ? ` · you are ${mine >= 0 ? 'up' : 'down'} ${Math.abs(mine + (r.done ? 0 : v.base.bet))}${r.done ? '' : ' so far'}` : '') + '</p>'; }
+  if (v.base.ante || v.base.bet) { const mine = r.net[v.me]; t += `<p class="dim">${v.base.ante ? v.base.ante + ' chips a hole' : ''}${v.base.ante && v.base.bet ? ' · ' : ''}${v.base.bet ? v.base.bet + ' on the match' : ''}` + (r.done ? '' : r.pot ? ` · ${r.pot} riding on the next hole` : '') + (v.mine && !v.mine.out && r.upto ? ' · ' + standing(v, r) : '') + '</p>'; }
   return t;
 }
 let NEW = null;

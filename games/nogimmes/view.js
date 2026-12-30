@@ -10,6 +10,7 @@ const View = (() => {
     ,dino: { sky: ['#ffd08a', '#e9785a'], rough: '#5a4640', rough2: '#4a3833', fringe: '#63a852', green: '#5fd0a0', green2: '#54c394', sand: '#e8cf9a', water: '#4aa8d8', earth: '#4a3833', earth2: '#33262a', wall: '#f1e8d0', trim: '#9a8a66', flag: '#ff6a2a', sun: 0xffe2b8, tree: 'palm', pave: 'rock' },
     park: { sky: ['#b9d9ee', '#fde9c8'], rough: '#8f9a45', rough2: '#7f8a3c', fringe: '#8fbf55', green: '#9ad95e', green2: '#8dcc55', sand: '#ecd9a0', water: '#4f9fd0', earth: '#7a5a3c', earth2: '#5d432c', wall: '#e9e2d0', flag: '#e07b2c', sun: 0xffe9c4, tree: 'maple', leafy: true }
   };
+  const BS = 1.3, BY = (BS - 1) * Sim.R;   // the ball is drawn a little bigger than it plays, so its paint can be seen on a phone
   let movers = [], poppers = [], trees = [], ballCv, gol = null, arrowKind = 'classic', trailKind = 'none', trailT = 0, trailI = 0; const trail = [];
   let renderer, scene, camera, root, ball, ballTex, flagGrp, arrow, arrowMat, ghostRing, hole, theme, W = 1, H = 1;
   const cam = { yaw: 0, dist: 7, over: 0, tx: 0, ty: 0, tz: 0, px: 0, py: 0, pz: 0, init: false };
@@ -22,7 +23,7 @@ const View = (() => {
     scene = new T.Scene(); camera = new T.PerspectiveCamera(42, 1, .1, 200);
     ballCv = document.createElement('canvas'); ballCv.width = 256; ballCv.height = 128;
     ballTex = new T.CanvasTexture(ballCv); paintBall({ bc: 'white', ba: 'red', bp: 'stripe' }); if ('colorSpace' in ballTex) ballTex.colorSpace = T.SRGBColorSpace;
-    ball = new T.Mesh(new T.SphereGeometry(Sim.R, 24, 16), new T.MeshStandardMaterial({ map: ballTex, roughness: .35 })); ball.castShadow = true; scene.add(ball);
+    ball = new T.Mesh(new T.SphereGeometry(Sim.R, 24, 16), new T.MeshStandardMaterial({ map: ballTex, roughness: .35 })); ball.scale.setScalar(BS); ball.castShadow = true; scene.add(ball);
     arrowMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, depthTest: false, side: T.DoubleSide, vertexColors: true });
     const ag = new T.BufferGeometry(), N = 14; ag.setAttribute('position', new T.BufferAttribute(new Float32Array((N * 2 + 2 + 3) * 3), 3)); ag.setAttribute('color', new T.BufferAttribute(new Float32Array((N * 2 + 2 + 3) * 3), 3));
     const idx = []; for (let i = 0; i < N; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const hb = N * 2 + 2; idx.push(hb, hb + 1, hb + 2); ag.setIndex(idx);
@@ -121,7 +122,7 @@ const View = (() => {
     root.add(new T.HemisphereLight(0xffffff, 0xa8b890, 1.35));
     const sun = new T.DirectionalLight(theme.sun, 1.9), cx = (B[0] + B[2]) / 2, cz = (B[1] + B[3]) / 2, ext = Math.max(bw, bd) * .75; sun.position.set(cx - 9, 16, cz + 7); sun.target.position.set(cx, 0, cz); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 1, far: 60 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03; root.add(sun, sun.target);
-    cam.init = false; dropT = -1; flagLift = 0; ball.scale.setScalar(1); ball.quaternion.identity();
+    cam.init = false; dropT = -1; flagLift = 0; ball.scale.setScalar(BS); ball.quaternion.identity();
   }
   function rimSide(h, w) { const mx = (w.x1 + w.x2) / 2, mz = (w.z1 + w.z2) / 2, dx = w.x2 - w.x1, dz = w.z2 - w.z1, L = Math.hypot(dx, dz); return Sim.inPoly(h.green, mx + dz / L * .1, mz - dx / L * .1) ? -1 : 1; }
   function nearGreen(h, x, z, d) { for (let a = 0; a < 8; a++) if (Sim.inPoly(h.green, x + Math.cos(a * .785) * d, z + Math.sin(a * .785) * d)) return true; return false; }
@@ -164,12 +165,13 @@ const View = (() => {
     if (dropT >= 0) return;
     const dx = b.x - ball.position.x, dz = b.z - ball.position.z, d = Math.hypot(dx, dz);
     if (d > 1e-5 && d < 2 && !b.rest) { _ax.set(dz / d, 0, -dx / d); _q.setFromAxisAngle(_ax, d / Sim.R); ball.quaternion.premultiply(_q); }
-    ball.position.set(b.x, b.y, b.z); ball.visible = true; trailStep(b, dt || 0, !b.rest);
-    if (gol) { gol.visible = gol.children.length > 0; gol.position.set(b.x, b.y, b.z); gol.rotation.y = cam.yaw + Math.PI; }
+    ball.position.set(b.x, b.y + BY, b.z); ball.visible = true; trailStep(b, dt || 0, !b.rest);
+    if (cam.shop) ball.rotation.y += (dt || 0) * .9;
+    if (gol) { gol.visible = gol.children.length > 0; gol.position.set(b.x, b.y + BY * 2.1, b.z); gol.scale.setScalar(.92); gol.rotation.y = cam.yaw + Math.PI; }
   }
   function tint(hex) { ball.material.color.setHex(hex == null ? 0xffffff : hex); }
   function dropBall() { dropT = 0; if (gol) gol.visible = false; }
-  function resetBall() { dropT = -1; ball.scale.setScalar(1); ball.visible = true; }
+  function resetBall() { dropT = -1; ball.scale.setScalar(BS); ball.visible = true; }
 
   /* ---- drip: the ball's paint job, the trail behind it, the topper, the celebration ---- */
   const COL = { white: '#fdfdf8', red: '#e0463c', blue: '#3a7bd5', yellow: '#f4c430', green: '#3fae5a', pink: '#f48fb1', orange: '#f2812a', black: '#26262b', gold: '#d4a017', lime: '#b6e33a', purple: '#8e5bd0', navy: '#27364f', khaki: '#c9b27a', teal: '#2bb3a3' };
@@ -234,7 +236,7 @@ const View = (() => {
     for (let i = 0; i < Math.max(list.length, ghostPool.length); i++) {
       if (!ghostPool[i]) { ghostPool[i] = new T.Mesh(new T.SphereGeometry(Sim.R, 16, 12), new T.MeshStandardMaterial({ transparent: true, opacity: .55, roughness: .4 })); ghostPool[i].castShadow = true; scene.add(ghostPool[i]); const ring = new T.Mesh(new T.RingGeometry(Sim.R * 1.25, Sim.R * 1.75, 20), new T.MeshBasicMaterial({ transparent: true, opacity: .85, side: T.DoubleSide, depthWrite: false })); ring.rotation.x = -Math.PI / 2; scene.add(ring); ghostPool[i].userData.ring = ring; }
       const m = ghostPool[i], gh = list[i], ring = m.userData.ring; m.visible = !!gh && !gh.gone && !!gh.sim; ring.visible = m.visible && !!gh.look;
-      if (m.visible && gh.look) { const key = JSON.stringify(gh.look); if (m.userData.key !== key) { m.userData.key = key; const cv = m.userData.cv = m.userData.cv || document.createElement('canvas'); cv.width = 256; cv.height = 128; paintBall(gh.look, cv); if (!m.userData.tex) { m.userData.tex = new T.CanvasTexture(cv); if ('colorSpace' in m.userData.tex) m.userData.tex.colorSpace = T.SRGBColorSpace; } m.userData.tex.needsUpdate = true; } m.material.map = m.userData.tex; m.material.needsUpdate = true; ring.material.color.setHex(gh.color); ring.position.set(gh.sim.b.x, Sim.heightAt(hole, gh.sim.b.x, gh.sim.b.z) + .02, gh.sim.b.z); m.material.color.setHex(0xffffff); m.material.opacity = 1; m.material.transparent = false; m.position.set(gh.sim.b.x, gh.sim.b.y, gh.sim.b.z); continue; }
+      if (m.visible && gh.look) { const key = JSON.stringify(gh.look); if (m.userData.key !== key) { m.userData.key = key; const cv = m.userData.cv = m.userData.cv || document.createElement('canvas'); cv.width = 256; cv.height = 128; paintBall(gh.look, cv); if (!m.userData.tex) { m.userData.tex = new T.CanvasTexture(cv); if ('colorSpace' in m.userData.tex) m.userData.tex.colorSpace = T.SRGBColorSpace; } m.userData.tex.needsUpdate = true; } m.material.map = m.userData.tex; m.material.needsUpdate = true; ring.material.color.setHex(gh.color); ring.position.set(gh.sim.b.x, Sim.heightAt(hole, gh.sim.b.x, gh.sim.b.z) + .02, gh.sim.b.z); m.material.color.setHex(0xffffff); m.material.opacity = 1; m.material.transparent = false; m.scale.setScalar(BS); m.position.set(gh.sim.b.x, gh.sim.b.y + BY, gh.sim.b.z); continue; }
       if (m.visible) { if (m.material.map) { m.material.map = null; m.material.needsUpdate = true; } m.material.color.setHex(gh.color); m.material.opacity = gh.solid ? 1 : .55; m.material.transparent = !gh.solid; m.castShadow = !!gh.solid; m.position.set(gh.sim.b.x, gh.sim.b.y, gh.sim.b.z); }
     }
   }
@@ -243,9 +245,9 @@ const View = (() => {
   function setAim(b, dx, dz, power) {
     if (!(power > 0)) { arrow.visible = false; return; }
     const N = arrow.userData.N, P = arrow.geometry.attributes.position, C = arrow.geometry.attributes.color, len = .7 + power * 4.2, w = .075 + power * .05, px = -dz, pz = dx;
-    const col = new T.Color(); if (arrowKind === 'neon') col.setHSL(.5 + .35 * power, 1, .6); else if (arrowKind === 'gold') col.setHSL(.13, .9, .45 + .25 * power); else if (arrowKind === 'rainbow') col.setHSL((performance.now() / 900 + power) % 1, 1, .6); else col.setHSL(.33 - .33 * power, .9, .6);
+    const col = new T.Color(); if (arrowKind === 'neon') col.setHSL(.5 + .35 * power, 1, .5); else if (arrowKind === 'gold') col.setHSL(.13, .9, .45 + .25 * power); else if (arrowKind === 'rainbow') col.setHSL((performance.now() / 900 + power) % 1, 1, .6); else col.setHSL(.33 - .33 * power, .9, .6);
     for (let i = 0; i <= N; i++) { const t = i / N, d = .22 + t * len, x = b.x + dx * d, z = b.z + dz * d, y = Sim.heightAt(hole, x, z) + .04;
-      P.setXYZ(i * 2, x + px * w, y, z + pz * w); P.setXYZ(i * 2 + 1, x - px * w, y, z - pz * w); const f = .55 + .45 * t; C.setXYZ(i * 2, col.r * f + 1 - f, col.g * f + 1 - f, col.b * f + 1 - f); C.setXYZ(i * 2 + 1, col.r * f + 1 - f, col.g * f + 1 - f, col.b * f + 1 - f); }
+      P.setXYZ(i * 2, x + px * w, y, z + pz * w); P.setXYZ(i * 2 + 1, x - px * w, y, z - pz * w); const f = .55 + .45 * t; const w2 = arrowKind === 'classic' ? 1 - f : (1 - f) * .35; C.setXYZ(i * 2, col.r * (1 - w2) + w2, col.g * (1 - w2) + w2, col.b * (1 - w2) + w2); C.setXYZ(i * 2 + 1, col.r * (1 - w2) + w2, col.g * (1 - w2) + w2, col.b * (1 - w2) + w2); }
     const hb = N * 2 + 2, d0 = .22 + len, d1 = d0 + .42, x0 = b.x + dx * d0, z0 = b.z + dz * d0, x1 = b.x + dx * d1, z1 = b.z + dz * d1, y = Sim.heightAt(hole, x0, z0) + .04;
     P.setXYZ(hb, x0 + px * w * 2.6, y, z0 + pz * w * 2.6); P.setXYZ(hb + 1, x0 - px * w * 2.6, y, z0 - pz * w * 2.6); P.setXYZ(hb + 2, x1, Sim.heightAt(hole, x1, z1) + .04, z1); for (let i = 0; i < 3; i++) C.setXYZ(hb + i, col.r, col.g, col.b);
     P.needsUpdate = C.needsUpdate = true; arrow.visible = true;
@@ -262,6 +264,7 @@ const View = (() => {
     let px = b.x - d.x * D, pz = b.z - d.z * D, py = Sim.heightAt(hole, b.x, b.z) + hgt, tx = b.x + d.x * ahead, tz = b.z + d.z * ahead, ty = Sim.heightAt(hole, b.x, b.z) + .2;
     if (cam.over > 0) { const B = hole.bounds, cx = (B[0] + B[2]) / 2, cz = (B[1] + B[3]) / 2, bw = B[2] - B[0], bd = B[3] - B[1], f = camera.fov * Math.PI / 360, hh = Math.max(bd / 2 / Math.tan(f), bw / 2 / Math.tan(f) / camera.aspect) * 1.12 + 1;
       const o = cam.over; px += (cx - px) * o; pz += (cz + .01 * hh + 3 - pz) * o; py += (hh - py) * o; tx += (cx - tx) * o; tz += (cz - tz) * o; ty += (0 - ty) * o; }
+    if (cam.shop) { const a = performance.now() / 2600, port2 = H > W; px = b.x + Math.sin(a) * 1.7; pz = b.z + Math.cos(a) * 1.7; py = b.y + .55; tx = b.x; tz = b.z; ty = b.y - (port2 ? .3 : .12); }   // pro shop: a slow circle close to the ball, which sits high on the screen
     if (cam.cine) { const c = hole.cup, ex = b.x - c.x, ez = b.z - c.z, el = Math.hypot(ex, ez) || 1; px = c.x - ex / el * 1.7 + ez / el * 1.0; pz = c.z - ez / el * 1.7 - ex / el * 1.0; py = Sim.heightAt(hole, c.x, c.z) + .8; tx = (b.x + c.x) / 2; tz = (b.z + c.z) / 2; ty = b.y; }   // replays: low, by the cup, watching it come
     const k = cam.init ? Math.min(1, dt * (rolling ? 5 : 8)) : 1;
     cam.px += (px - cam.px) * k; cam.py += (py - cam.py) * k; cam.pz += (pz - cam.pz) * k; cam.tx += (tx - cam.tx) * k; cam.ty += (ty - cam.ty) * k; cam.tz += (tz - cam.tz) * k; cam.init = true;

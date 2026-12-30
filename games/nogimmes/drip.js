@@ -20,16 +20,24 @@ function cleanLook(o) { const L = {}; for (const s in DSLOT) L[s] = o && typeof 
 function owns(kind, v) { const c = DRIP[kind][v]; if (c === 0) return true; if (typeof c === 'string') return c === 'all' ? WORLDS.every(w => save.rv[w.id]) : !!save.rv[c]; return !!save.own[kind + ':' + v]; }
 function spent() { let n = 0; for (const k in save.own) { const i = k.indexOf(':'), c = DRIP[k.slice(0, i)] && DRIP[k.slice(0, i)][k.slice(i + 1)]; if (typeof c === 'number') n += c; } return n; }
 function fixLook() { const L = save.look = Object.assign({}, LOOK0, save.look); for (const s in DSLOT) if (!(L[s] in DRIP[DSLOT[s][0]]) || !owns(DSLOT[s][0], L[s])) L[s] = LOOK0[s]; return L; }
+/* Loan chips are for betting, not shopping: what you can spend here leaves them out. */
+const shopChips = () => chips() - LOAN * (save.loans || 0);
+let TRY = null;                                                // an item being tried on before buying: {s: slot, val}
+function dripLeave() { if (TRY) { TRY = null; View.setLook(myLook()); } }
+const nice = v => v[0].toUpperCase() + v.slice(1);
 function showLocker() {
-  screen = { k: 'locker' }; document.body.classList.add('peek'); const L = save.look, c = chips(); let h = '';
-  for (const s in DSLOT) { const kind = DSLOT[s][0]; h += `<p class="dim">${DSLOT[s][1]}</p><div class="row">` + Object.keys(DRIP[kind]).map(v => { const cost = DRIP[kind][v], have = owns(kind, v), on = L[s] === v, lock = typeof cost === 'string' && !have;
-      const sw = kind === 'col' ? `<i class="sw" style="background:${View.COL[v]}"></i>` : '', tag = on ? '' : have ? '' : lock ? `<small>${cost === 'all' ? 'Beat all four rivals' : 'Beat the ' + worldOf(cost).short + ' rival'}</small>` : `<small>${cost} chips</small>`;
-      return `<button data-a="dset" data-v="${s}:${v}" class="${on ? 'lit' : ''}"${lock || (!have && cost > c) ? ' disabled' : ''}>${sw}${v[0].toUpperCase() + v.slice(1)}${tag}</button>`; }).join('') + '</div>'; }
+  screen = { k: 'locker' }; document.body.classList.add('peek'); View.cam.shop = 1; const L = save.look, c = shopChips(); let h = '';
+  if (TRY) { const cost = DRIP[DSLOT[TRY.s][0]][TRY.val]; h += `<div class="buy"><b>Trying on: ${nice(TRY.val)} ${DSLOT[TRY.s][1].toLowerCase()}</b><div class="row"><button class="primary" data-a="dbuy">Buy for ${cost} chips</button><button data-a="dno">Put it back</button></div></div>`; }
+  for (const s in DSLOT) { const kind = DSLOT[s][0]; h += `<p class="dim">${DSLOT[s][1]}</p><div class="row">` + Object.keys(DRIP[kind]).map(v => { const cost = DRIP[kind][v], have = owns(kind, v), on = TRY && TRY.s === s ? TRY.val === v : L[s] === v, lock = typeof cost === 'string' && !have;
+      const sw = kind === 'col' ? `<i class="sw" style="background:${View.COL[v]}"></i>` : '', tag = have ? '' : lock ? `<small>${cost === 'all' ? 'Beat all four rivals' : 'Beat the ' + worldOf(cost).short + ' rival'}</small>` : `<small>${cost} chips</small>`;
+      return `<button data-a="dset" data-v="${s}:${v}" class="${on ? 'lit' : ''}"${lock || (!have && cost > c) ? ' disabled' : ''}>${sw}${nice(v)}${tag}</button>`; }).join('') + '</div>'; }
   h += '<div class="row"><button class="primary" data-a="main">Done</button></div>';
-  menu(h, `<b>Pro shop</b> · ${c.toLocaleString()} chips to spend`);
+  menu(h, `<b>Pro shop</b> · ${Math.max(0, c).toLocaleString()} chips to spend` + (save.loans ? ' · loan chips cannot be spent here' : ''));
 }
 function dripAct(v) {
+  if (v === 'buy') { if (!TRY) return; const kind = DSLOT[TRY.s][0], cost = DRIP[kind][TRY.val]; if (typeof cost !== 'number' || cost > shopChips()) return; save.own[kind + ':' + TRY.val] = 1; save.look[TRY.s] = TRY.val; TRY = null; Snd.good(0); View.setLook(myLook()); writeSave(); return showLocker(); }
+  if (v === 'no') { dripLeave(); return showLocker(); }
   const i = v.indexOf(':'), s = v.slice(0, i), val = v.slice(i + 1), kind = DSLOT[s] && DSLOT[s][0]; if (!kind || !(val in DRIP[kind])) return;
-  if (!owns(kind, val)) { const cost = DRIP[kind][val]; if (typeof cost !== 'number' || cost > chips()) return; save.own[kind + ':' + val] = 1; Snd.good(0); }
-  save.look[s] = val; View.setLook(myLook()); writeSave(); showLocker();
+  if (!owns(kind, val)) { const cost = DRIP[kind][val]; if (typeof cost !== 'number' || cost > shopChips()) return; TRY = { s, val }; const P = myLook(); P[s] = val; View.setLook(P); return showLocker(); }   // not owned: try it on first, buying is a second tap
+  TRY = null; save.look[s] = val; View.setLook(myLook()); writeSave(); showLocker();
 }

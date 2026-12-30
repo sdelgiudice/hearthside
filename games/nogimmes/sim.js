@@ -5,7 +5,7 @@
    RULE: nothing in this file may use Math.sin/cos/atan/pow/exp/random. Only + - * / and Math.sqrt
    (those give identical answers in every browser). Fixed time step, no frame-rate dependence. */
 const Sim = (() => {
-  const DT = 1 / 240, R = 0.11, CUP_R = 0.27, G = 30, WALL_H = 0.42, VMAX = 15, MAX_STEPS = 240 * 25;
+  const PV = 2, DT = 1 / 240, R = 0.11, CUP_R = 0.27, G = 30, WALL_H = 0.42, VMAX = 15, MAX_STEPS = 240 * 25;
   const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, slick: 1.2, tar: 24, boost: 4.2 };
   const SINK = { water: 1, lava: 1 };
 
@@ -83,7 +83,7 @@ const Sim = (() => {
   /* shot: {dx, dz, sp, t} whole numbers. dx,dz = aim direction x10000, sp = speed x1000, t = hazard clock when struck. */
   function shoot(s, shot) {
     const L = Math.sqrt(shot.dx * shot.dx + shot.dz * shot.dz) || 1, v = Math.min(VMAX, shot.sp / 1000), b = s.b;
-    b.vx = shot.dx / L * v; b.vz = shot.dz / L * v; b.vy = 0; b.vg = 0; b.air = false; b.rest = false; s.result = null; s.t = 0; s.clock = shot.t || 0;
+    b.vx = shot.dx / L * v; b.vz = shot.dz / L * v; b.vy = 0; b.vg = 0; b.air = false; b.rest = false; b.hop = false; s.result = null; s.t = 0; s.clock = shot.t || 0;
   }
   function end(s, r) { s.b.rest = true; s.b.vx = s.b.vy = s.b.vz = 0; s.result = r; s.ev.push({ k: r }); }
 
@@ -143,10 +143,12 @@ const Sim = (() => {
     const cx = h.cup.x - b.x, cz = h.cup.z - b.z, d2 = cx * cx + cz * cz;
     if (d2 < CUP_R * CUP_R) {
       const d = Math.sqrt(d2), u = d / CUP_R;
-      if (sp < 5.2 - 2.4 * u || (u < .45 && sp < 8.5)) { b.x = h.cup.x; b.z = h.cup.z; return end(s, 'holed'); }
+      /* It drops if it is slow enough for how off-centre it is. Too fast across the middle and it hops the cup. (Physics v2.) */
+      if (sp < 4.6 - 2.6 * u || (u < .35 && sp < 6.4)) { b.x = h.cup.x; b.z = h.cup.z; return end(s, 'holed'); }
+      if (u < .5 && sp >= 6.4 && !b.hop) { b.hop = true; b.lip = true; b.air = true; b.vy = 1.5; b.vx *= .86; b.vz *= .86; s.ev.push({ k: 'lip' }); s.ev.push({ k: 'hop' }); return; }
       if (d > 1e-6) { const pull = 95 * u * DT; b.vx += cx / d * pull; b.vz += cz / d * pull; }
       b.vx *= .995; b.vz *= .995; if (!b.lip) { b.lip = true; s.ev.push({ k: 'lip' }); }
-    } else b.lip = false;
+    } else b.lip = b.hop = false;
     b.y = heightAt(h, b.x, b.z) + R;
   }
   /* Several balls on one hole (live matches). L = their sims in seat order. Moving balls are stepped, then balls that
@@ -166,6 +168,6 @@ const Sim = (() => {
   }
   function settle(s) { let n = 0; while (!s.b.rest && n++ < MAX_STEPS + 5) step(s); return s; }
 
-  return { DT, R, CUP_R, WALL_H, VMAX, prep, heightAt, surfaceAt, zoneAt, inPoly, polyDist2, moverAt, popperUp, create, clone, shoot, step, stepAll, settle };
+  return { PV, DT, R, CUP_R, WALL_H, VMAX, prep, heightAt, surfaceAt, zoneAt, inPoly, polyDist2, moverAt, popperUp, create, clone, shoot, step, stepAll, settle };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
