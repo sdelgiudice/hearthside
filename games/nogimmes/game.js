@@ -82,7 +82,7 @@ function startHole(i, run) {
   for (const gh of S.ghosts) { gh.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); for (let n = 0; n < S.shots.length / 4; n++) { ghostShoot(gh); ghostRest(gh); } }
   if (!run) { save.plays++; if (S.hinted) say('tee'); } hud(); writeSave(); Snd.birds(true);
   if (window.ONLINE) ONLINE.setStatus('No Gimmes · ' + (S.trick ? 'trick shots' : worldOf(S.hole.world).short + ' ' + S.hole.n));
-  if (!S.hinted) { S.hinted = true; $('hint').textContent = TOUCH ? 'Pull back anywhere, then let go' : 'Pull back with the trackpad and let go · or arrow keys, then Space'; $('hint').classList.add('on'); }
+  if (!S.hinted) { S.hinted = true; $('hint').textContent = TOUCH ? 'Pull back anywhere, then let go · two fingers turn the view' : 'Pull back and let go · two-finger swipe turns the view · or arrow keys, then Space'; $('hint').classList.add('on'); }
 }
 function ghostShoot(gh) { if (gh.gone || gh.i * 4 >= gh.shots.length) return; gh.last = { x: gh.sim.b.x, z: gh.sim.b.z }; const j = gh.i++ * 4; Sim.shoot(gh.sim, { dx: gh.shots[j], dz: gh.shots[j + 1], sp: gh.shots[j + 2], t: gh.shots[j + 3] }); }
 function ghostRest(gh) { if (gh.gone) return; Sim.settle(gh.sim); const r = gh.sim.result; if (r === 'holed') gh.gone = true; else if (r && r !== 'rest') gh.sim = Sim.create(S.hole, gh.last.x, gh.last.z); }
@@ -266,17 +266,34 @@ const LINES = {
 function say(k) { const L = LINES[k]; if (!L) return; const c = $('cap'); c.textContent = L[Math.random() * L.length | 0]; c.classList.add('on'); S.capT = 4.2; }
 
 /* ---------- input: pull back and release ---------- */
+/* One finger pulls back to putt. Two fingers (or a two-finger swipe on a trackpad) turn the view, and a second finger
+   landing calls off any putt in progress. A putt is also called off by sliding back to where you started, or onto Cancel. */
+const CANCEL_R = 26, touches = new Map(); let look = null;
+const avgX = () => { let n = 0; for (const t of touches.values()) n += t.x; return n / (touches.size || 1); };
+function overCancel(d) { const r = $('bCancel').getBoundingClientRect(); return r.width > 0 && d.x >= r.left - 8 && d.x <= r.right + 8 && d.y >= r.top - 8 && d.y <= r.bottom + 8; }
 function aimFromDrag() {
   const d = S.drag, dx = d.x - d.x0, dy = d.y - d.y0, len = Math.hypot(dx, dy), max = Math.max(130, Math.min(260, Math.min(W, H) * .42));
-  if (len < 14) { S.power = 0; return; }
+  d.cancel = overCancel(d); if (len < CANCEL_R || d.cancel) { S.power = 0; return; }
   const f = View.dirOf(S.over ? 0 : View.cam.yaw), rx = -f.z, rz = f.x, ax = -dx * rx + dy * f.x, az = -dx * rz + dy * f.z, L = Math.hypot(ax, az) || 1;
-  const p = Math.min(1, (len - 14) / max); if (Math.abs(p - S.power) > .08) Snd.tick(p); S.ax = ax / L; S.az = az / L; S.power = p;
+  const p = Math.min(1, (len - CANCEL_R) / max); if (Math.abs(p - S.power) > .08) Snd.tick(p); S.ax = ax / L; S.az = az / L; S.power = p;
 }
-cv.addEventListener('pointerdown', e => { Snd.unlock(); if (S.mode !== 'aim' || S.paused || S.drag || e.button > 0) return; S.kb = false; S.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
-addEventListener('pointermove', e => { const d = S.drag; if (!d || e.pointerId !== d.id) return; if (e.pointerType === 'mouse' && e.buttons === 0) return release(); d.x = e.clientX; d.y = e.clientY; aimFromDrag(); });
-function release() { const d = S.drag; if (!d) return; S.drag = null; if (S.power > 0) putt(S.ax, S.az, S.power); S.power = 0; }
-addEventListener('pointerup', e => { if (S.drag && e.pointerId === S.drag.id) release(); });
-addEventListener('pointercancel', e => { if (S.drag && e.pointerId === S.drag.id) { S.drag = null; S.power = 0; } });
+cv.addEventListener('pointerdown', e => {
+  Snd.unlock();
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX }); try { cv.setPointerCapture(e.pointerId); } catch (_) {} if (touches.size >= 2) { S.drag = null; S.power = 0; look = { x: avgX() }; return; } }
+  if (look || S.mode !== 'aim' || S.paused || S.drag || e.button > 0) return;
+  S.kb = false; S.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, cancel: false }; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+});
+addEventListener('pointermove', e => {
+  const t = touches.get(e.pointerId); if (t) { t.x = e.clientX; if (look) { if (touches.size >= 2 && S.mode !== 'menu' && !S.paused) { const x = avgX(); View.cam.yaw -= (x - look.x) * .008; look.x = x; } return; } }
+  const d = S.drag; if (!d || e.pointerId !== d.id) return; if (e.pointerType === 'mouse' && e.buttons === 0) return release(); d.x = e.clientX; d.y = e.clientY; aimFromDrag();
+});
+function release() { const d = S.drag; if (!d) return; S.drag = null; if (S.power > 0 && !d.cancel) putt(S.ax, S.az, S.power); S.power = 0; }
+function lift(e, cancelled) {
+  touches.delete(e.pointerId); if (look) { if (!touches.size) look = null; return; }
+  if (S.drag && e.pointerId === S.drag.id) { if (cancelled) { S.drag = null; S.power = 0; } else release(); }
+}
+addEventListener('pointerup', e => lift(e, false)); addEventListener('pointercancel', e => lift(e, true));
+cv.addEventListener('wheel', e => { if (S.mode === 'menu' || S.paused || S.drag) return; e.preventDefault(); const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0; if (dx) View.cam.yaw += dx * .004; }, { passive: false });
 addEventListener('keydown', e => {
   if (e.repeat || fbOpen) return; keys[e.code] = true; Snd.unlock();
   if (e.code === 'Escape' || e.code === 'KeyP') { if (S.drag) { S.drag = null; S.power = 0; } else pause(!S.paused); return; }
@@ -323,8 +340,12 @@ function update(dt) {
 }
 function overlay() {
   fg.clearRect(0, 0, W, H); const d = S.drag, p = S.drag ? S.power : S.kb && S.mode === 'aim' ? S.kbPower : 0;
-  if (d) { fg.lineCap = 'round'; fg.strokeStyle = 'rgba(255,255,255,.35)'; fg.lineWidth = 3; fg.setLineDash([2, 9]); fg.beginPath(); fg.moveTo(d.x0, d.y0); fg.lineTo(d.x, d.y); fg.stroke(); fg.setLineDash([]);
-    fg.fillStyle = 'rgba(255,255,255,.25)'; fg.beginPath(); fg.arc(d.x0, d.y0, 7, 0, 7); fg.fill(); fg.strokeStyle = 'rgba(255,255,255,.8)'; fg.lineWidth = 2.5; fg.beginPath(); fg.arc(d.x, d.y, 20, 0, 7); fg.stroke(); }
+  document.body.classList.toggle('pulling', !!d); $('bCancel').classList.toggle('hot', !!d && d.cancel);
+  if (d) { const off = S.power <= 0;
+    fg.setLineDash([4, 6]); fg.strokeStyle = off ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.4)'; fg.lineWidth = 2; fg.beginPath(); fg.arc(d.x0, d.y0, CANCEL_R, 0, 7); fg.stroke(); fg.setLineDash([]);
+    if (off && Math.hypot(d.x - d.x0, d.y - d.y0) > 4) { fg.font = '600 14px Spectral, Georgia, serif'; fg.textAlign = 'center'; fg.fillStyle = '#fff'; fg.fillText('Let go to cancel', d.x0, d.y0 - CANCEL_R - 10); }
+    fg.lineCap = 'round'; fg.strokeStyle = 'rgba(255,255,255,.35)'; fg.lineWidth = 3; fg.setLineDash([2, 9]); fg.beginPath(); fg.moveTo(d.x0, d.y0); fg.lineTo(d.x, d.y); fg.stroke(); fg.setLineDash([]);
+    fg.fillStyle = 'rgba(255,255,255,.25)'; fg.beginPath(); fg.arc(d.x0, d.y0, 7, 0, 7); fg.fill(); fg.strokeStyle = off ? 'rgba(255,140,120,.9)' : 'rgba(255,255,255,.8)'; fg.lineWidth = 2.5; fg.beginPath(); fg.arc(d.x, d.y, 20, 0, 7); fg.stroke(); }
   const pb = $('pow'); pb.classList.toggle('on', p > 0 && S.mode === 'aim' && !S.paused); if (p > 0) { $('powFill').style.width = (p * 100).toFixed(0) + '%'; $('powFill').style.background = `hsl(${120 - 120 * p},75%,52%)`; }
 }
 function cheer() { const c = S.hole.cup; View.burst(c.x, Sim.heightAt(S.hole, c.x, c.z), c.z, save.look.fx); }   // the sink celebration from the pro shop

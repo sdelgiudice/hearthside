@@ -60,3 +60,6 @@ body:not(.live) #liveBar,body:not(.live) #liveCtl,body:not(.live) #liveClock,bod
 @media (max-height:430px){#liveBar{top:calc(6px + var(--st));left:150px;right:150px}#talk{top:calc(52px + var(--st))}#liveClock{top:auto;bottom:calc(8px + var(--sb))}}
 body.peek #ovStart{background:linear-gradient(rgba(12,9,7,.78),rgba(12,9,7,.25) 30%,rgba(12,9,7,.78) 62%)}
 .sw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;border:1px solid rgba(255,255,255,.6);vertical-align:-1px}
+#bCancel{position:fixed;top:calc(118px + var(--st));left:50%;transform:translateX(-50%);display:none;font:700 15px Cinzel,Georgia,serif;color:#fff;background:rgba(20,14,9,.78);border:2px dashed rgba(255,255,255,.7);border-radius:14px;padding:12px 26px;pointer-events:none;z-index:3}
+body.pulling #bCancel{display:block}#bCancel.hot{background:#b3261e;border-style:solid;border-color:#fff}
+@media (max-height:430px){#bCancel{top:calc(56px + var(--st));padding:8px 22px}}
