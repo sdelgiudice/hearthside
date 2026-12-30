@@ -83,9 +83,10 @@ const Sim = (() => {
   /* shot: {dx, dz, sp, t} whole numbers. dx,dz = aim direction x10000, sp = speed x1000, t = hazard clock when struck. */
   function shoot(s, shot) {
     const L = Math.sqrt(shot.dx * shot.dx + shot.dz * shot.dz) || 1, v = Math.min(VMAX, shot.sp / 1000), b = s.b;
-    b.vx = shot.dx / L * v; b.vz = shot.dz / L * v; b.vy = 0; b.vg = 0; b.air = false; b.rest = false; b.hop = false; s.result = null; s.t = 0; s.clock = shot.t || 0;
+    b.vx = shot.dx / L * v; b.vz = shot.dz / L * v; b.vy = 0; b.vg = 0; b.air = false; b.rest = false; b.hop = false; s.result = null; s.drop = null; s.t = 0; s.clock = shot.t || 0;
+    b.ox = b.nx = b.x; b.oz = b.nz = b.z;   // drop spot: (ox,oz) trails about half a pace behind the last dry ground the ball rolled on
   }
-  function end(s, r) { s.b.rest = true; s.b.vx = s.b.vy = s.b.vz = 0; s.result = r; s.ev.push({ k: r }); }
+  function end(s, r) { const b = s.b; b.rest = true; b.vx = b.vy = b.vz = 0; s.result = r; if (r !== 'rest' && r !== 'holed') s.drop = { x: b.ox, z: b.oz }; s.ev.push({ k: r }); }
 
   function collide(s, gy) {
     const b = s.b, h = s.hole, bot = b.y - R, low = bot - gy < WALL_H;
@@ -131,6 +132,7 @@ const Sim = (() => {
     const zn = zoneAt(h, b.x, b.z), surf = zn ? zn.s : h.edge === 'wall' || inPoly(h.green, b.x, b.z) ? 'green' : polyDist2(h.green, b.x, b.z) < h.fringe * h.fringe ? 'fringe' : 'rough';
     if (surf !== b.surf) { s.ev.push({ k: 'surf', s: surf }); b.surf = surf; }
     if (SINK[surf]) return end(s, surf);
+    { const ex = b.x - b.nx, ez = b.z - b.nz; if (ex * ex + ez * ez > .2) { b.ox = b.nx; b.oz = b.nz; b.nx = b.x; b.nz = b.z; } }
     b.vx -= G * gx * DT; b.vz -= G * gz * DT;
     if (surf === 'boost') { b.vx += zn.ax * DT; b.vz += zn.az * DT; }
     let sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz); const drop = DECEL[surf] * (surf === 'green' || surf === 'fringe' ? h.drag : 1) * DT;

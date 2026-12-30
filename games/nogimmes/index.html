@@ -10,8 +10,8 @@
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=202612301507">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Fredoka:wght@400;500;600;700&family=Cinzel:wght@700;900&family=Spectral:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612301524">
 </head>
 <body>
 <canvas id="cv"></canvas><canvas id="fx"></canvas>
@@ -21,18 +21,20 @@
 <div id="pow" class="ingame"><i id="powFill"></i></div>
 <div id="hint" class="ingame"></div>
 <div id="bCancel">Cancel</div>
+<div id="dropBar"><span>Penalty stroke. You are back where you hit from.</span><button id="bDropAt">Drop by the hazard instead</button></div>
 <button id="repTag">Replay · tap to skip</button>
 <div id="cap" class="ingame"></div>
 
 <div class="ov on" id="ovStart"><div class="card">
-  <h1>No Gimmes</h1><p id="startSub"><i>Every last one has to drop.</i></p>
+  <div id="mHead"><button id="mBack" data-a="main" aria-label="Back">&#8249;</button><span id="mTitle"></span></div>
+  <h1 id="logo">No Gimmes</h1><p id="startSub"><i>Every last one has to drop.</i></p>
   <div id="menuBody"></div>
 </div></div>
 <div id="liveBar" class="ingame"></div><div id="liveClock" class="ingame"></div><div id="talk" class="ingame"></div><div id="liveCtl" class="ingame"></div><div id="hkList"></div>
 <div class="ov" id="ovLive"><div class="card"><h1 id="liveT">Live match</h1><p id="liveS"></p><div id="liveBody"></div></div></div>
 <div class="ov" id="ovPause"><div class="card">
   <h1>Paused</h1><p class="dim" id="savedNote">Saved</p><div id="pauseCard"></div>
-  <div class="row"><button class="primary" id="bResume">Resume</button><button id="bRestart" class="solo">Restart hole</button><button id="bSound">Sound: on</button><button id="bMusic">Music: on</button><button id="bFb" class="fb">Send feedback</button><button id="bMenu">Main menu</button><button class="onl" id="bHub2">Back to hub</button></div>
+  <div class="row"><button class="primary" id="bResume">Resume</button><button id="bRestart" class="solo">Restart hole</button><button id="bDrop">Take a drop (+1 stroke)</button><button id="bSound">Sound: on</button><button id="bMusic">Music: on</button><button id="bFb" class="fb">Send feedback</button><button id="bMenu">Main menu</button><button class="onl" id="bHub2">Back to hub</button></div>
   <p class="dim rnd notlive">Your place is saved. Continue it any time from the main menu.</p><p class="dim onlylive">The match carries on while you are paused. Leaving for the main menu forfeits it.</p>
 </div></div>
 <div class="ov" id="ovDone"><div class="card">
@@ -41,19 +43,19 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612301507"></script>
+<script src="../../config.js?v=202612301524"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../../api.js?v=202612301507"></script>
-<script src="online.js?v=202612301507"></script>
+<script src="../../api.js?v=202612301524"></script>
+<script src="online.js?v=202612301524"></script>
 <!-- The game -->
-<script src="lib/three.min.js?v=202612301507"></script>
-<script src="sim.js?v=202612301507"></script>
-<script src="holes.js?v=202612301507"></script>
-<script src="view.js?v=202612301507"></script>
-<script src="audio.js?v=202612301507"></script>
-<script src="match.js?v=202612301507"></script>
-<script src="drip.js?v=202612301507"></script>
-<script src="live.js?v=202612301507"></script>
-<script src="game.js?v=202612301507"></script>
+<script src="lib/three.min.js?v=202612301524"></script>
+<script src="sim.js?v=202612301524"></script>
+<script src="holes.js?v=202612301524"></script>
+<script src="view.js?v=202612301524"></script>
+<script src="audio.js?v=202612301524"></script>
+<script src="match.js?v=202612301524"></script>
+<script src="drip.js?v=202612301524"></script>
+<script src="live.js?v=202612301524"></script>
+<script src="game.js?v=202612301524"></script>
 </body>
 </html>

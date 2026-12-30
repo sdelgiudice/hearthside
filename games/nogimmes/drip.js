@@ -26,7 +26,8 @@ let TRY = null;                                                // an item being 
 function dripLeave() { if (TRY) { TRY = null; View.setLook(myLook()); } }
 const nice = v => v[0].toUpperCase() + v.slice(1);
 function showLocker() {
-  screen = { k: 'locker' }; document.body.classList.add('peek'); View.cam.shop = 1; const L = save.look, c = shopChips(); let h = '';
+  screen = { k: 'locker' }; document.body.classList.add('peek'); View.cam.shop = 1;
+  if (S.mode === 'menu' && (S.sim.result === 'holed' || !S.sim.b.rest)) { S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.resetBall(); }   // the ball on show sits on the tee, not down the cup const L = save.look, c = shopChips(); let h = '';
   if (TRY) { const cost = DRIP[DSLOT[TRY.s][0]][TRY.val]; h += `<div class="buy"><b>Trying on: ${nice(TRY.val)} ${DSLOT[TRY.s][1].toLowerCase()}</b><div class="row"><button class="primary" data-a="dbuy">Buy for ${cost} chips</button><button data-a="dno">Put it back</button></div></div>`; }
   for (const s in DSLOT) { const kind = DSLOT[s][0]; h += `<p class="dim">${DSLOT[s][1]}</p><div class="row">` + Object.keys(DRIP[kind]).map(v => { const cost = DRIP[kind][v], have = owns(kind, v), on = TRY && TRY.s === s ? TRY.val === v : L[s] === v, lock = typeof cost === 'string' && !have;
       const sw = kind === 'col' ? `<i class="sw" style="background:${View.COL[v]}"></i>` : '', tag = have ? '' : lock ? `<small>${cost === 'all' ? 'Beat all four rivals' : 'Beat the ' + worldOf(cost).short + ' rival'}</small>` : `<small>${cost} chips</small>`;

@@ -12,14 +12,15 @@
    G = { ph: lobby|bet|play|end|done, course, ante, bet, k (hole), n (putt counter), P:[{id,name}], turn, d (putter's distance),
          balls:{id:[x,z,strokes,state]} state 0 not teed · 1 in play · 2 holed · 3 picked up,
          sc:{id:[..]}, net:{id}, side:{id}, pot, stake, dbl:[ids], rdy:{}, sb:{id:'s'|'m'}, out:{}, until (ms), last, id }
+   Sudden death: tied leaders after the last hole play on (G.po = {ids, n}), hole 1 onwards, until one wins a hole outright.
    Messages: putt {n,dx,dz,sp,t} · dbl · rdy · sb {n,p} · hk {i}.   Player state (cheap path): {a: aim angle x1000, p: power x100}. */
 const HECKLES = ['Miss it. Miss it. Miss it.', '*loud cough*', 'My nan hits it harder.', 'Bold. Wrong, but bold.', 'You have got this. You do not.', 'Is that your real grip?', 'Take your time. We are all aging.', 'Choke.', 'That is a gimme. Oh wait.', 'Double it. Coward.', 'Putt it like you owe me money. You do.', 'That read was a guess.', 'Lag it. You always do.', 'I have seen better strokes at the car wash.', 'Hole is the round thing.', 'Screenshotting this.', 'Three-putt incoming.', 'Tell your chips I said hello.', 'Cardigan looks better on me.', 'Rent free. In your head.', 'Read it like a book. A bad one.', 'Pay up.'];
 const LCSS = ['#ff5a4f', '#4aa8ff', '#ffc93a', '#6fe07a'], LHEX = [0xff5a4f, 0x4aa8ff, 0xffc93a, 0x6fe07a];
 const Live = (() => {
   let room = null, G = null, sims = {}, roll = null, lastRes = null, queued = null, waiting = false, holeKey = '', setup = { course: 'club', ante: 10, bet: 0, fmt: 'stroke' }, list = [], stopWatch = null, wrote = '', hkAt = 0, uiT = 0, sbN = -1, lastSeen = -1, panel = '';
   const now = () => Date.now(), me = () => room && room.id, seat = id => Math.max(0, G.P.findIndex(p => p.id === id)), nameOf = id => { const p = G.P.find(p => p.id === id); return p ? p.name : '?'; };
-  const act = () => G.P.filter(p => !G.out[p.id]), def = () => holesOf(G.course)[G.k], tot = id => (G.sc[id] || []).reduce((a, b) => a + b, 0);
-  const gap = id => G.fmt === 'match' ? (G.hwins[me()] || 0) - (G.hwins[id] || 0) : tot(id) - tot(me());   // how far I beat them by
+  const act = () => G.P.filter(p => !G.out[p.id] && (!G.po || G.po.ids.includes(p.id))), def = () => holesOf(G.course)[G.k], tot = id => (G.sc[id] || []).reduce((a, b) => a + b, 0);
+  const gap = id => { const d = G.fmt === 'match' ? (G.hwins[me()] || 0) - (G.hwins[id] || 0) : tot(id) - tot(me()), w = G.win || []; return d || !w.length ? d : w.includes(me()) && !w.includes(id) ? 1 : w.includes(id) && !w.includes(me()) ? -1 : 0; };   // how far I beat them by
   const odds = d => { const p = d < .8 ? .85 : d < 1.6 ? .6 : d < 3 ? .35 : d < 6 ? .15 : .06; return { s: Math.max(1, Math.round(10 * (1 - p) / p)), m: Math.max(1, Math.round(10 * p / (1 - p))) }; };
   const lookOf = id => { if (id === me()) return myLook(); const p = room.players().find(p => p.id === id); return cleanLook(p && p.info && p.info.look); };
   const available = () => !!(window.Hub && Hub.openMatch && window.ONLINE);
@@ -44,7 +45,7 @@ const Live = (() => {
     const net = Math.round(G.net[me()] - (quit ? G.bet : 0)), won = !quit && G.win && G.win.length === 1 && G.win[0] === me();
     const opp = G.P.filter(p => p.id !== me()).map(p => [p.id, p.name, gap(p.id), 0]);
     save.led['L' + G.id] = [net, won ? 1 : 0, now(), quit ? [] : opp]; chipsChanged(); writeSave(); if (won) cardiganCheck(opp.map(x => x[0]));
-    if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => gap(p.id))); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} by ${d} ${G.fmt === 'match' ? 'hole' : 'stroke'}${d === 1 ? '' : 's'} live at ${worldOf(G.course).name}` + (net > 0 ? ` and took ${net} chips.` : '.') + (others[0] ? lowPoint(others[0].name, G.sc[others[0].id] || [], holesOf(G.course)) : '') }); }
+    if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => gap(p.id))); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${G.po ? 'in sudden death' : `by ${d} ${G.fmt === 'match' ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} live at ${worldOf(G.course).name}` + (net > 0 ? ` and took ${net} chips.` : '.') + (others[0] ? lowPoint(others[0].name, G.sc[others[0].id] || [], holesOf(G.course)) : '') }); }
   }
 
   /* ---------- the shared state arrives ---------- */
@@ -57,6 +58,7 @@ const Live = (() => {
       g.P = g.P.map(p => ({ id: String(p.id), name: String(p.name || '?').slice(0, 16) }));
       for (const k of ['balls', 'sc', 'net', 'side', 'out', 'rdy', 'sb']) if (!g[k] || typeof g[k] !== 'object') g[k] = {};
       for (const p of g.P) { const b = g.balls[p.id]; if (!Array.isArray(b) || !b.every(Number.isFinite)) g.balls[p.id] = [0, 0, 0, 0]; if (!Array.isArray(g.sc[p.id])) g.sc[p.id] = []; g.sc[p.id] = g.sc[p.id].filter(n => isInt(n, 1, 8)).slice(0, 9); g.net[p.id] = +g.net[p.id] || 0; }
+      if (g.po) { if (!Array.isArray(g.po.ids) || !isInt(g.po.n, 0, 9)) g.po = null; else g.po.ids = g.po.ids.map(String); }
       g.pot = +g.pot || 0; g.stake = +g.stake || 0; g.until = +g.until || 0; g.d = +g.d || 0; if (!Array.isArray(g.dbl)) g.dbl = []; g.id = String(g.id || '').slice(0, 24); return g;
     } catch (e) { return null; }
   }
@@ -64,7 +66,7 @@ const Live = (() => {
   function commit() { if (room && room.isHost) { room.share(G); sync(); } }
   function sync() {
     waiting = false; if (!G || G.ph === 'lobby') return ui();
-    const key = G.id + ':' + G.k;
+    const key = G.id + ':' + G.k + ':' + (G.po ? G.po.n : '');
     if (key !== holeKey) { holeKey = key; S.hole = Sim.prep(def()); S.hi = holeIndex(S.hole.id); View.loadHole(S.hole); S.clock = 0; sims = {}; lastSeen = -1; Snd.music('live'); }
     const h = S.hole; sims = {};
     for (const p of G.P) { const b = G.balls[p.id]; if (G.out[p.id]) continue; if (b[3] === 1) sims[p.id] = Sim.create(h, b[0], b[1]); else if (b[3] === 0 && G.turn === p.id && G.ph === 'play') sims[p.id] = Sim.create(h, h.tee.x, h.tee.z); }
@@ -105,20 +107,29 @@ const Live = (() => {
     const o = odds(G.d), sb = {}; for (const sid in G.sb) if (sid in G.net && sid !== id) { const d = G.sb[sid] === 's' ? (sunk ? o.s : -10) : (sunk ? -10 : o.m); G.net[sid] += d; G.side[sid] = (G.side[sid] || 0) + d; sb[sid] = d; }
     G.last = { n: G.n, id, sunk, res: res[id] ? res[id][2] : 'rest', sb }; setTurn(); commit();
   }
+  function suddenHole() { G.k = G.po.n % 9; G.turn = null; G.stake = 0; G.dbl = []; G.rdy = {}; G.sb = {}; for (const p of G.P) G.balls[p.id] = [0, 0, 0, 0]; G.ph = 'play'; setTurn(); }
+  function payOut(win) { const n = G.P.length; if (!G.paid) { G.paid = 1; for (const p of G.P) G.net[p.id] -= G.bet; } const each = Math.floor((G.bet * n + G.pot) / (win.length || 1)); win.forEach(id => G.net[id] += each); G.pot = 0; G.win = win; G.turn = null; G.ph = 'done'; }
   function endHole() {
+    if (G.po) {                                                 // an extra hole: lowest alone wins it all, anyone beaten drops out
+      let lo = 99, who = []; const sc = {}; for (const p of act()) { const s = Math.max(1, Math.min(8, G.balls[p.id][2])); sc[p.id] = s; if (s < lo) { lo = s; who = [p.id]; } else if (s === lo) who.push(p.id); }
+      G.po.last = sc; G.po.n++; if (who.length === 1 || G.po.n >= 9) return payOut(who);
+      G.po.ids = who; G.hw = null; G.hp = 0; G.turn = null; G.ph = 'end'; G.until = now() + 6000; return;
+    }
     let lo = 99, who = []; for (const p of G.P) { const b = G.balls[p.id], s = G.out[p.id] ? 8 : Math.max(1, Math.min(8, b[2])); G.sc[p.id][G.k] = s; if (G.out[p.id]) continue; if (s < lo) { lo = s; who = [p.id]; } else if (s === lo) who.push(p.id); }
     G.hw = who.length === 1 ? who[0] : null; G.hp = G.pot; if (G.hw) { G.net[G.hw] += G.pot; G.pot = 0; G.hwins[G.hw] = (G.hwins[G.hw] || 0) + 1; }
     G.turn = null; G.ph = 'end'; G.until = now() + 7000;
   }
   function finish() {
-    const A = act(), n = G.P.length; for (const p of G.P) G.net[p.id] -= G.bet; let lo = 1e9, win = [];
+    const A = act(); let lo = 1e9, win = [];
+    if (G.po) return payOut(A.map(p => p.id));                  // someone left mid sudden death: whoever is still here takes it
     for (const p of A) { const t = G.fmt === 'match' ? -(G.hwins[p.id] || 0) : tot(p.id); /* match play: most holes won */ if (t < lo) { lo = t; win = [p.id]; } else if (t === lo) win.push(p.id); }
-    const each = Math.floor((G.bet * n + G.pot) / (win.length || 1)); win.forEach(id => G.net[id] += each); G.pot = 0; G.win = win; G.turn = null; G.ph = 'done';
+    if (win.length > 1 && G.k >= 8) { G.po = { ids: win, n: 0, last: null }; G.hw = null; G.hp = 0; G.turn = null; G.ph = 'end'; G.until = now() + 6000; return; }   // all square: sudden death
+    payOut(win);
   }
   function hostTick() {
     if (!room.isHost || !G || roll || waiting) return; const t = now();
     if (G.ph === 'bet' && t > G.until) { endBet(); commit(); }
-    else if (G.ph === 'end' && t > G.until) { if (G.k >= 8 || act().length < 2) finish(); else beginHole(G.k + 1); commit(); }
+    else if (G.ph === 'end' && t > G.until) { if (G.po) { if (act().length < 2) finish(); else suddenHole(); } else if (G.k >= 8 || act().length < 2) finish(); else beginHole(G.k + 1); commit(); }
     else if (G.ph === 'play' && t > G.until) { const s = sims[G.turn], h = S.hole; if (!s) { setTurn(); return commit(); }       // shot clock ran out: a gentle nudge at the cup
       const q = { n: G.n, dx: Math.round((h.cup.x - s.b.x) * 1000) || 1, dz: Math.round((h.cup.z - s.b.z) * 1000), sp: 4500, t: S.clock }; room.send('putt', q); startRoll(q); talk(`${nameOf(G.turn)} ran out of time.`); }
   }
@@ -196,6 +207,8 @@ const Live = (() => {
       const d = def(), n = act().length; title = `Hole ${d.n} · ${d.name}`; sub = `Par ${d.par} · ${G.stake} chips each` + (G.pot ? ` · ${G.pot} carried over` : '');
       h = `<p class="big2">${G.stake * n + G.pot} in the pot</p>` + (G.dbl.length ? `<p>${G.dbl.map(id => `<b style="color:${LCSS[seat(id)]}">${esc(nameOf(id))}</b>`).join(' and ')} doubled it.</p>` : '') + '<div class="row">' + (G.dbl.length < 2 && !G.dbl.includes(me()) ? `<button data-l="dbl">Double it</button>` : '') + `<button class="primary" data-l="rdy"${G.rdy[me()] ? ' disabled' : ''}>${G.rdy[me()] ? 'Ready' : 'I am ready'}</button></div><p class="dim">Starting in <span id="liveCount"></span>s</p>` + table();
       key = 'bet' + G.k + G.stake + JSON.stringify(G.rdy);
+    } else if (G.ph === 'end' && G.po) {
+      title = 'Sudden death'; const L = G.po.last; sub = (L ? Object.keys(L).map(id => `${nameOf(id)} ${L[id]}`).join(' · ') + '. Still tied. ' : 'All square after nine. ') + G.po.ids.map(nameOf).join(' and ') + ' play on: first to win a hole takes it.'; h = table() + '<p class="dim">Next hole in <span id="liveCount"></span>s</p>'; key = 'sd' + G.po.n;
     } else if (G.ph === 'end') {
       const d = def(); title = `Hole ${d.n} done`; sub = G.hw ? `${nameOf(G.hw)} takes it` + (G.hp ? ` and ${G.hp} chips` : '') : 'Tied' + (G.hp ? `: ${G.hp} chips carry over` : ''); h = table() + '<p class="dim">Next hole in <span id="liveCount"></span>s</p>'; key = 'end' + G.k;
     } else if (G.ph === 'done') {
@@ -206,7 +219,7 @@ const Live = (() => {
     /* the strip of players, and what a watcher can do */
     const bar = $('liveBar'), ctl = $('liveCtl'); if (!G || !G.P || G.ph === 'lobby') { bar.innerHTML = ''; ctl.innerHTML = ''; return; }
     bar.innerHTML = G.P.map(p => { const b = G.balls[p.id], s = b[3] === 2 ? 'in ' + b[2] : b[3] === 3 ? 'picked up' : b[2] ? b[2] + ' played' : ''; return `<span class="lp${G.turn === p.id && G.ph === 'play' ? ' on' : ''}${G.out[p.id] ? ' outp' : ''}"><i style="background:${LCSS[seat(p.id)]}"></i>${esc(p.id === me() ? 'You' : p.name)}<small>${s || '&nbsp;'}</small></span>`; }).join('');
-    const d = def(); $('hName').textContent = `${d.n}. ${d.name}`; $('hSub').textContent = `Par ${d.par}` + (G.pot ? ` · pot ${G.pot}` : '') + (st === 'down' ? ' · reconnecting…' : '');
+    const d = def(); $('hName').textContent = `${d.n}. ${d.name}`; $('hSub').textContent = (G.po ? 'Sudden death · ' : '') + `Par ${d.par}` + (G.pot ? ` · pot ${G.pot}` : '') + (st === 'down' ? ' · reconnecting…' : '');
     let c = ''; if (G.ph === 'play') { const mine = G.turn === me(), o = odds(G.d), bet = G.sb[me()];
       if (!mine && !roll && G.turn) c += bet ? `<span class="chip">You bet 10: ${bet === 's' ? 'sinks it' : 'misses'}</span>` : `<button data-l="sb" data-v="s">Sinks it<small>10 to win ${o.s}</small></button><button data-l="sb" data-v="m">Misses<small>10 to win ${o.m}</small></button>`;
       const others = Object.keys(G.sb).filter(id => id !== me()); if (mine && others.length) c += `<span class="chip">${others.map(id => `${esc(nameOf(id))}: ${G.sb[id] === 's' ? 'sinks' : 'misses'}`).join(' · ')}</span>`;
