@@ -14,6 +14,8 @@ const SOCIAL=['note','reply','heart','unnote'];const evt=r=>r&&SOCIAL.includes(r
 const err=m=>{const e=new Error(m);e.user=true;throw e};
 const cleanUser=u=>{u=String(u||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,16}$/.test(u))err('Usernames are 3–16 letters, numbers or underscores.');return u};
 
+const DEVICE=()=>{const u=navigator.userAgent,ipad=/iPad/.test(u)||/Macintosh/.test(u)&&navigator.maxTouchPoints>1;return(/iPhone/.test(u)?'iPhone':ipad?'iPad':/Android/.test(u)?'Android':/Macintosh/.test(u)?'Mac':/Windows/.test(u)?'Windows':'Computer')+(matchMedia('(display-mode: standalone)').matches||navigator.standalone?', app':', browser')};
+
 /* ---------------- Supabase backend ---------------- */
 let dialing=null;const redial=RT=>dialing||(dialing=(async()=>{try{await Promise.race([RT.disconnect(),new Promise(r=>setTimeout(r,1500))])}catch(e){}RT.connect();setTimeout(()=>{dialing=null},3000)})());
 function live(){
@@ -77,7 +79,18 @@ function live(){
     async removeFriend(id){await q(sb.from('friendships').delete().eq('id',id))},
     async createInvite(){return q(sb.rpc('create_invite'))},
     async myInvites(){return q(sb.from('invites').select('*').eq('created_by',me.id).order('created_at',{ascending:false}))},
-    /* live play (schema.sql, last section): the pipe Hub.room is built on. Private channels, so only members get in. */
+    /* Feedback and The Daily (schema.sql, last two sections). These throw until the owner has run that part. */
+    async feedback(){return q(sb.from('feedback').select('*').order('created_at',{ascending:false}).limit(300))},
+    async sendFeedback(f){await q(sb.rpc('send_feedback',{p_game:String(f.game||'hub'),p_kind:f.kind==='bug'?'bug':'idea',p_body:String(f.text||''),p_device:DEVICE()}))},
+    async answerFeedback(id,f){await q(sb.from('feedback').update({status:f.status,reply:f.reply,updated_at:new Date().toISOString()}).eq('id',id))},
+    async removeFeedback(id){await q(sb.from('feedback').delete().eq('id',id))},
+    async dailyGames(){return q(sb.from('daily_games').select('*').order('pos').order('id'))},
+    async saveDailyGame(id,g){await q(id?sb.from('daily_games').update(g).eq('id',id):sb.from('daily_games').insert(g))},
+    async removeDailyGame(id){await q(sb.from('daily_games').delete().eq('id',id))},
+    async dailyResults(since){return q(sb.from('daily_results').select('*').gte('day',since).order('created_at',{ascending:false}).limit(1000))},
+    async postDaily(r){const{error}=await sb.from('daily_results').insert(Object.assign({user_id:me.id},r));if(error)err(error.code==='23505'?'You already posted that one.':error.message)},
+    async removeDaily(id){await q(sb.from('daily_results').delete().eq('id',id))},
+    /* live play (schema.sql, "Live play"): the pipe Hub.room is built on. Private channels, so only members get in. */
     async _ready(){return q(sb.rpc('live_ready'))},
     async _count(n){await q(sb.rpc('live_count',{p_n:Math.round(n)}))},
     async liveReport(){return q(sb.rpc('live_report'))},
@@ -166,6 +179,16 @@ function mock(){
     async removeFriend(id){const d=db();d.friendships=d.friendships.filter(f=>f.id!==id);put(d);emit('friends',{})},
     async createInvite(){const d=db();if(d.invites.filter(i=>i.created_by===me.id&&!i.used_by).length>=10)err('You already have 10 unused invite codes.');const c=Math.random().toString(16).slice(2,6).toUpperCase()+'-'+Math.random().toString(16).slice(2,6).toUpperCase();d.invites.push({code:c,created_by:me.id,created_at:new Date().toISOString()});put(d);return c},
     async myInvites(){return delay(db().invites.filter(i=>i.created_by===me.id).reverse())},
+    async feedback(){const d=db(),own=(d.profiles[0]||{}).id===me.id;return delay((d.feedback||[]).filter(f=>own||f.user_id===me.id).reverse())},
+    async sendFeedback(f){const d=db(),body=String(f.text||'').trim();if(body.length<3)err('Say a little more about it.');const t=new Date().toISOString();(d.feedback=d.feedback||[]).push({id:d.seq++,user_id:me.id,game:String(f.game||'hub'),kind:f.kind==='bug'?'bug':'idea',body:body.slice(0,1000),device:DEVICE(),status:'new',reply:'',created_at:t,updated_at:t});put(d)},
+    async answerFeedback(id,f){const d=db();Object.assign(d.feedback.find(x=>x.id===id),{status:f.status,reply:f.reply,updated_at:new Date().toISOString()});put(d)},
+    async removeFeedback(id){const d=db();d.feedback=d.feedback.filter(x=>x.id!==id);put(d)},
+    async dailyGames(){const d=db();if(!d.dgames){d.dgames=[['Wordle','https://www.nytimes.com/games/wordle/index.html','number',0,1,true],['Connections','https://www.nytimes.com/games/connections','groups',0,0,true],['Krillion','https://krillion.io','number',1,0,false]].map((g,i)=>({id:d.seq++,name:g[0],url:g[1],match:g[0].toLowerCase(),rule:g[2],line:g[3],nth:g[4],low:g[5],pos:i+1,hidden:false}));put(d)}return delay(d.dgames.slice().sort((a,b)=>a.pos-b.pos))},
+    async saveDailyGame(id,g){const d=db();if(id)Object.assign(d.dgames.find(x=>x.id===id),g);else d.dgames.push(Object.assign({id:d.seq++,hidden:false},g));put(d)},
+    async removeDailyGame(id){const d=db();d.dgames=d.dgames.filter(x=>x.id!==id);d.daily=(d.daily||[]).filter(x=>x.game_id!==id);put(d)},
+    async dailyResults(since){return delay((db().daily||[]).filter(r=>r.day>=since))},
+    async postDaily(r){const d=db();d.daily=d.daily||[];if(d.daily.some(x=>x.user_id===me.id&&x.game_id===r.game_id&&x.puzzle===r.puzzle))err('You already posted that one.');d.daily.push(Object.assign({id:d.seq++,user_id:me.id,created_at:new Date().toISOString()},r));put(d)},
+    async removeDaily(id){const d=db();d.daily=d.daily.filter(x=>x.id!==id);put(d)},
     async _ready(){return Date.now()},
     async _count(n){const d=db();d.live=(d.live||0)+n;put(d)},
     async liveReport(){return delay({today:db().live||0,month:db().live||0})},
