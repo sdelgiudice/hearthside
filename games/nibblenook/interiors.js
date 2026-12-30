@@ -89,11 +89,17 @@
     const cab = new THREE.Group(); scene.add(cab); let cabLabel = null;
     function setFinds(ids, byId) {
       while (cab.children.length) cab.remove(cab.children[0]); const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
-      const per = Math.ceil(all.length / 2), step = Math.min(1.35, (Wd - 3) / per);
-      all.forEach((f, i) => { const have = ids.includes(f.id), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, color: have ? '#ffffff' : '#000000', opacity: have ? 1 : .16 }));
-        sp.scale.set(.95, .95, 1); sp.position.set((i % per - (per - 1) / 2) * step, i < per ? 6.3 : 5.3, -D / 2 + .25); cab.add(sp); });
-      cabLabel = NNActors.label(`Cabinet of Curiosities · ${ids.length}/${all.length}`, { h: .38 }); cabLabel.position.set(0, 6.85, -D / 2 + .3); cab.add(cabLabel);
+      const kinds = Object.keys(NN_FINDINFO.kinds), groups = kinds.map(k => all.filter(f => f.kind === k)), cols = groups.map(g => Math.ceil(g.length / 2)), step = Math.min(1.3, (Wd - 6) / (cols.reduce((a, b) => a + b, 0) + kinds.length * .8));
+      let x = -(cols.reduce((a, b) => a + b, 0) + (kinds.length - 1) * .8) * step / 2;
+      groups.forEach((g, gi) => { const w = cols[gi] * step, have = g.filter(f => ids.includes(f.id)).length;
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(w + .3, 2.5), lam({ color: have === g.length ? '#f6e6b4' : '#efe6d2' })); back.position.set(x + w / 2, 5.4, -D / 2 + .08); cab.add(back);
+        const fr = new THREE.Mesh(new THREE.PlaneGeometry(w + .6, 2.8), lam({ color: '#6a4a30' })); fr.position.set(x + w / 2, 5.4, -D / 2 + .05); cab.add(fr);
+        g.forEach((f, i) => { const on = ids.includes(f.id), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, color: on ? '#ffffff' : '#000000', opacity: on ? 1 : .14 }));
+          sp.scale.set(step * .86, step * .86, 1); sp.position.set(x + (i % cols[gi] + .5) * step, i < cols[gi] ? 5.98 : 4.82, -D / 2 + .3); cab.add(sp); });
+        const lb = NNActors.label(`${NN_FINDINFO.kinds[kinds[gi]]} · ${have}/${g.length}`, { h: .36, bg: have === g.length ? '#f0a83a' : undefined, fg: have === g.length ? '#4a3526' : undefined }); lb.position.set(x + w / 2, 6.86, -D / 2 + .35); cab.add(lb);
+        x += w + .8 * step; });
     }
+
     return {
       kind: 'museum', scene, tanks, colliders, curator, setFinds, camMax: 17,
       spawn: { x: 0, z: D / 2 - 2.2, ry: Math.PI }, exit: { x: 0, z: D / 2 - .4, r: 1.6 },

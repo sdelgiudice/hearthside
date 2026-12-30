@@ -248,7 +248,7 @@
     island.remove(me); room.scene.add(me);
     G.snapCam = true;
     G.interior = room; G.scene = room.scene; G.area = kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
-    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .7 : HIGH; document.body.classList.add('inside'); toggleMap(false);
+    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .33 : HIGH;   // the museum is looked at more level, so the cabinets on the back wall are in view document.body.classList.add('inside'); toggleMap(false);
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p);
     if (window.ONLINE) ONLINE.setStatus(kind === 'museum' ? 'Nibble Nook · in the Museum' : opts.visit ? `Nibble Nook · visiting ${opts.visit.name}'s nook` : 'Nibble Nook · at home');
   }
@@ -635,20 +635,27 @@
 
   /* ---------- Barnaby & the shop ---------- */
   function talkBarnaby() {
-    const greet = save.bag.length ? `Ahoy! Got a bag full of fish there, I see. Selling today?` : `Ahoy there! Barnaby's Shells & Lines. Bait, rods, and a little magic.`;
-    say('Barnaby', greet, [{ t: 'Sell fish', p: !!save.bag.length, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], barnaby);
+    const n = save.bag.length + Object.values(save.pack).reduce((a, b) => a + b, 0), hot = hotToday().map(thingName).join(', ');
+    const greet = (n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's Shells & Lines. `) + `Today I'm paying double for: ${hot}.`;
+    say('Barnaby', greet, [{ t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], barnaby);
   }
-  function price(it) { return BYID[it.f].price * (it.g ? 5 : 1); }
+  /* Barnaby's wanted list: one fish and two finds a day (same for everyone) fetch double */
+  let hotC = null;
+  function hotToday() { const d = (G.clock || clock()).day; if (hotC && hotC.d === d) return hotC.ids; const fs = FISH.filter(f => f.rarity <= 3 && !f.weather), fl = Object.values(FINDS).filter(f => f.rarity <= 3 && f.kind !== 'treasure' && !f.weather);
+    const ids = [fs[Math.floor(hash32(d * 211 + 1) * fs.length)], fl[Math.floor(hash32(d * 223 + 2) * fl.length)], fl[Math.floor(hash32(d * 227 + 3) * fl.length)]].filter(Boolean).map(f => f.id); hotC = { d, ids: [...new Set(ids)] }; return hotC.ids; }
+  const thingName = id => (BYID[id] || FINDS[id] || { name: '?' }).name;
+  function price(it) { return BYID[it.f].price * (it.g ? 5 : 1) * (hotToday().includes(it.f) ? 2 : 1); }
+  const findPrice = id => FINDS[id].price * (hotToday().includes(id) ? 2 : 1);
   const fishName = it => (it.g ? '✨ Golden ' : '') + BYID[it.f].name;
   function openShop(tab) {
     openPanel('Shells & Lines', [['sell', 'Sell'], ['buy', 'Gear'], ...X.shopTabs.map(t => [t.k, t.n])], tab, t => {
       const xt = X.shopTabs.find(x => x.k === t); if (xt) return xt.render();
       if (t === 'sell') {
-        const extra = window.NNFinds ? NNFinds.sellHTML() : '';
+        const extra = `<p class="small">🔥 <b>Wanted today, double price:</b> ${hotToday().map(thingName).join(', ')}</p>` + (window.NNFinds ? NNFinds.sellHTML() : '');
         if (!save.bag.length) return (extra ? '' : '<p>Your bag is empty. Go catch something!</p>') + extra;
         const total = save.bag.reduce((a, it) => a + price(it), 0);
         return extra + `<div class="btns" style="justify-content:space-between;margin:0 0 10px"><b>${save.bag.length}/${BAG_MAX} in bag</b><button class="btn p" data-sellall>Sell all · 🐚 ${total.toLocaleString()}</button></div>` +
-          save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · not in museum yet'}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
+          save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · not in museum yet'}${hotToday().includes(it.f) ? ' · 🔥 wanted' : ''}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
       }
       const next = RODS[save.rod + 1];
       const alone = NET ? NET.count() === 0 : true; const c = G.clock || clock();
@@ -674,33 +681,38 @@
   }
 
   /* ---------- Odalie & the museum ---------- */
-  function talkOdalieOutside() { say('Odalie', save.museum.length ? `Welcome back! ${save.museum.length} species in our collection, thanks to you. Do come in.` : 'Oh! A visitor. I am Odalie, keeper of the island museum. Bring me fish you haven\u2019t donated and I\u2019ll give them a lovely home.', [{ t: 'Go inside', p: true, go: () => enter('museum') }, { t: 'Later' }], odalie); }
+  function talkOdalieOutside() { say('Odalie', save.museum.length + save.museumF.length ? `Welcome back! ${save.museum.length} fish and ${save.museumF.length} curiosities in our collection, thanks to you. Do come in.` : 'Oh! A visitor. I am Odalie, keeper of the island museum. Bring me fish, shells, bugs, sea creatures and treasures we don\u2019t have yet and I\u2019ll give them a lovely home.', [{ t: 'Go inside', p: true, go: () => enter('museum') }, { t: 'Later' }], odalie); }
   function talkOdalie() {
     const can = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))];
     const canF = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
-    if (!can.length && canF.length) { say('Odalie', `Oh my, ${canF.length === 1 ? 'a curiosity' : canF.length + ' curiosities'} for the cabinet! May I?`, [{ t: 'Donate', p: true, go: () => openDonateF() }, { t: 'Not now' }], odalieIn); return; }
-    if (!can.length) { say('Odalie', save.museum.length >= FISH.length ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} species. Bring me any fish we don't have yet!`, [{ t: 'Browse collection', go: () => openJournal('museum') }, { t: 'Bye' }], odalieIn); return; }
-    say('Odalie', `Ooh, you have ${can.length === 1 ? 'something' : can.length + ' fish'} we don't have yet!`, [{ t: 'Donate', p: true, go: () => openDonate(can) }, { t: 'Not now' }], odalieIn);
+    const nF = Object.keys(FINDS).length, all = can.length + canF.length;
+    if (!all) { say('Odalie', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`, [{ t: 'Fish journal', go: () => openJournal() }, { t: 'Finds journal', go: () => openMenu('finds') }, { t: 'Bye' }], odalieIn); return; }
+    say('Odalie', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`, [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Not now' }], odalieIn);
   }
-  function openDonate(ids) {
-    openPanel('Donate to the museum', null, null, () => ids.filter(id => !save.museum.includes(id)).map(id => `<div class="row">${portraitTag(id, 72)}<div class="grow"><b>${BYID[id].name}</b><small>${INFO.waters[BYID[id].water]} · ${RAR[BYID[id].rarity - 1]}</small></div><button class="btn p" data-don="${id}">Donate</button></div>`).join('') || '<p>All donated. Thank you!</p>',
-      (e, rerender) => { const b = e.target.closest('[data-don]'); if (!b) return; donate(b.dataset.don); rerender(); });
+  function openDonate() {
+    openPanel('Donate to the museum', null, null, () => { const ids = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))], fids = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
+      return (ids.map(id => `<div class="row">${portraitTag(id, 72)}<div class="grow"><b>${BYID[id].name}</b><small>${INFO.waters[BYID[id].water]} · ${RAR[BYID[id].rarity - 1]}</small></div><button class="btn p" data-don="${id}">Donate</button></div>`).join('') +
+        fids.map(id => `<div class="row">${findTag(id, 56)}<div class="grow"><b>${FINDS[id].name}</b><small>${NN_FINDINFO.kinds[FINDS[id].kind]} · ${RAR[FINDS[id].rarity - 1]}</small></div><button class="btn p" data-donf="${id}">Donate</button></div>`).join('')) || '<p>All donated. Thank you!</p>'; },
+      (e, rerender) => { const b = e.target.closest('[data-don],[data-donf]'); if (!b) return; if (b.dataset.don) donate(b.dataset.don); else donateF(b.dataset.donf); });
   }
-  function openDonateF() {
-    openPanel('Donate to the cabinet', null, null, () => Object.keys(save.pack).filter(id => !save.museumF.includes(id)).map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FINDS[id].name}</b><small>${NN_FINDINFO.kinds[FINDS[id].kind]} · ${RAR[FINDS[id].rarity - 1]}</small></div><button class="btn p" data-don="${id}">Donate</button></div>`).join('') || '<p>All donated. Thank you!</p>',
-      (e, rerender) => { const b = e.target.closest('[data-don]'); if (!b) return; const id = b.dataset.don; if (!save.pack[id] || save.museumF.includes(id)) return;
-        if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS);
-        if (window.ONLINE) ONLINE.event('donateF', { count: save.museumF.length, total: Object.keys(FINDS).length, museum: save.museum.length });
-        if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; X.giveDecor('f_museum_bust'); }
-        closeAll(); say('Odalie', `The ${FINDS[id].name}! ${FINDS[id].fact}`, [{ t: 'Lovely', p: true }], odalieIn); });
+  function donateF(id) {
+    if (!save.pack[id] || save.museumF.includes(id)) return; const f = FINDS[id];
+    if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS);
+    const kindAll = Object.values(FINDS).filter(x => x.kind === f.kind), done = kindAll.every(x => save.museumF.includes(x.id));
+    if (window.ONLINE) ONLINE.event('donate', { count: save.museum.length + save.museumF.length, wing: done ? NN_FINDINFO.kinds[f.kind] : null, total: FISH.length + Object.keys(FINDS).length });
+    if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; setTimeout(() => X.giveDecor('f_museum_bust'), 2500); }
+    const more = save.bag.some(it => !save.museum.includes(it.f)) || Object.keys(save.pack).some(k => !save.museumF.includes(k));
+    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${done ? ` And that completes our ${NN_FINDINFO.kinds[f.kind]} cabinet!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], odalieIn);
   }
   function donate(id) {
     const i = save.bag.findIndex(it => it.f === id); if (i < 0 || save.museum.includes(id)) return;
     save.bag.splice(i, 1); save.museum.push(id); writeSave(); AU.sfx('donate');
     const f = BYID[id]; museumRoom && museumRoom.setFish(save.museum, BYID);
     const wingTotal = FISH.filter(x => x.water === f.water).length, wingHave = save.museum.filter(x => BYID[x].water === f.water).length;
-    if (window.ONLINE) ONLINE.event('donate', { fish: f, count: save.museum.length, wing: wingHave === wingTotal ? INFO.waters[f.water] : null, total: FISH.length });
-    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${wingHave === wingTotal ? ` And that completes the ${INFO.waters[f.water]} wing!` : ''}`, [{ t: 'Lovely', p: true }], odalieIn);
+    if (window.ONLINE) ONLINE.event('donate', { fish: f, count: save.museum.length + save.museumF.length, wing: wingHave === wingTotal ? INFO.waters[f.water] : null, total: FISH.length + Object.keys(FINDS).length });
+    if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; setTimeout(() => X.giveDecor('f_museum_bust'), 2500); }
+    const more = save.bag.some(it => !save.museum.includes(it.f)) || Object.keys(save.pack).some(k => !save.museumF.includes(k));
+    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${wingHave === wingTotal ? ` And that completes the ${INFO.waters[f.water]} wing!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], odalieIn);
   }
 
   /* ---------- your nook ---------- */
@@ -722,7 +734,8 @@
     const day = G.clock.day; let r = save.requests[v.id];
     if (!r || (r.done && r.day !== day) || (!r.done && day - r.day > 2)) {
       const pool = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather);
-      const f = pool[Math.floor(hash32(day * 97 + v.id.length * 13 + v.id.charCodeAt(0)) * pool.length)];
+      const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights'].includes(x.where));
+      const wantFind = fpool.length && hash32(seed + 5) < .4, f = wantFind ? fpool[Math.floor(hash32(seed) * fpool.length)] : pool[Math.floor(hash32(seed) * pool.length)];
       if (!f) return null; r = save.requests[v.id] = { f: f.id, day, done: false }; writeSave();
     }
     return r;
@@ -730,7 +743,11 @@
   function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); return `in the ${INFO.waters[f.water]}, ${parts}`; }
   function talkVillager(n) {
     const v = n.v, r = requestFor(v); if (!r) { say(v.name, v.hello, [], n); return; }
-    const f = BYID[r.f];
+    if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * 2 + 80);
+      if (r.done) { say(v.name, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [], n); return; }
+      if (save.pack[r.f]) { say(v.name, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward} and some bait.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); say(v.name, 'Yay! Thank you thank you!', [], n); } }, { t: 'Not yet' }], n); return; }
+      say(v.name, `${v.hello} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.`, [], n); return; }
+    const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(v.name, v.hello, [], n); return; }
     if (r.done) { say(v.name, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [], n); return; }
     const has = save.bag.findIndex(it => it.f === r.f);
     if (has >= 0) { const reward = Math.round(f.price * 1.6 + 60);
@@ -738,7 +755,7 @@
       return; }
     say(v.name, `${v.hello} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.`, [], n);
   }
-  function requestsCheck(id) { for (const v of VILLAGERS) { const r = save.requests[v.id]; if (r && !r.done && r.f === id) { toast(`${v.name} was hoping for a ${BYID[r.f].name}!`, 2600); return; } } }
+  function requestsCheck(id) { for (const v of VILLAGERS) { const r = save.requests[v.id]; if (r && !r.done && r.f === id) { toast(`${v.name} was hoping for a ${thingName(r.f)}!`, 2600); return; } } }
 
   /* ---------- weekly tourney ---------- */
   function weekIdx() { return Math.floor((Date.now() - 345600000) / 604800000); }
@@ -945,6 +962,7 @@
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { toast, say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
+      hotToday, findPrice, thingName, requestsCheck,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });

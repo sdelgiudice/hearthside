@@ -47,7 +47,8 @@
 
   /* ================= NNTown ================= */
   const MILE = [5, 12, 25, 40, 60, 80], MNAME = ['Flower rings in the plaza', 'Lantern strings', 'A plaza fountain', 'The Great Catch statue', 'Festival bunting everywhere', 'Fireworks on clear nights'], MGIFT = [[300, null], [600, 'f_lantern'], [1000, 'f_fountain'], [1500, 'f_statue_fish'], [2500, 'w_bunting'], [5000, 'o_goldfish']];
-  let fam = [], famIds = new Set(), famBy = {}, level = 0, tankFish = [], cabins = [], lastFest = null;
+  let fam = [], famIds = new Set(), famBy = {}, level = 0, tankFish = [], tankCrit = [], cabins = [], lastFest = null;
+  const crit = id => X.FINDS[id] && X.FINDS[id].kind === 'creature' ? X.FINDS[id] : null, thing = id => X.BYID[id] || crit(id), pic = (id, px) => X.BYID[id] ? X.portraitTag(id, px) : X.findTag(id, Math.round(px * .7));
   const hash = n => X.hash32(n);
   /* what's happening right now, from the shared clock (everyone sees the same) */
   function events(c) {
@@ -68,12 +69,13 @@
     const mine = window.ONLINE ? ONLINE.myId() : 'me'; fam = rows.filter(r => r.user_id !== mine); fam.push({ user_id: mine, name: 'You', ids: save.famGiven }); tally();
   }
   function tally() {
-    famIds = new Set(); famBy = {}; for (const r of fam) for (const id of r.ids || []) if (X.BYID[id]) { famIds.add(id); (famBy[id] = famBy[id] || []).push(r.name); }
+    famIds = new Set(); famBy = {}; for (const r of fam) for (const id of r.ids || []) if (thing(id)) { famIds.add(id); (famBy[id] = famBy[id] || []).push(r.name); }
     level = MILE.filter(m => famIds.size >= m).length; X.Wd.setTown(level, !!G.ev.festival); lastFest = !!G.ev.festival; stock();
   }
   function stock() {
-    const T = X.Wd.bigTank; for (const o of tankFish) T.g.remove(o.m); tankFish = []; if (!window.NNFishArt) return;
-    const ids = [...famIds].sort((a, b) => hash(a.length * 31 + a.charCodeAt(0) * 7 + a.charCodeAt(a.length - 1)) - hash(b.length * 31 + b.charCodeAt(0) * 7 + b.charCodeAt(b.length - 1))).slice(0, 26);
+    const T = X.Wd.bigTank; for (const o of tankFish) T.g.remove(o.m); for (const s of tankCrit) T.g.remove(s); tankFish = []; tankCrit = []; if (!window.NNFishArt) return;
+    [...famIds].filter(crit).slice(0, 12).forEach((id, i, a) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(crit(id)), transparent: true })); s.scale.set(.55, .55, 1); s.userData = { a: i / a.length * 6.283, r: 1.1 + (i % 3) * .45 }; T.g.add(s); tankCrit.push(s); });   // sea creatures on the sand
+    const ids = [...famIds].filter(id => X.BYID[id]).sort((a, b) => hash(a.length * 31 + a.charCodeAt(0) * 7 + a.charCodeAt(a.length - 1)) - hash(b.length * 31 + b.charCodeAt(0) * 7 + b.charCodeAt(b.length - 1))).slice(0, 26);
     ids.forEach((id, i) => { const f = X.BYID[id]; let m; try { m = NNFishArt.model(f); } catch (e) { return; } m.scale.setScalar(Math.max(.3, Math.min(1.25, (f.size[0] + f.size[1]) / 2 / 60))); T.g.add(m);
       tankFish.push({ m, r: .7 + (i % 4) * .42, y: 1.15 + (i * .37 % 1) * 2.2, ph: i * 2.4, sp: (.18 + (i % 5) * .05) * (i % 2 ? 1 : -1) }); });
   }
@@ -83,19 +85,25 @@
     if (level > before) { X.AU.sfx('rare'); X.toast(`🎉 The family reached ${MILE[level - 1]} species! New on the island: ${MNAME[level - 1]}.`, 5000); if (window.ONLINE) ONLINE.event('famLevel', { n: MILE[level - 1], what: MNAME[level - 1] }); }
     else X.toast(`The ${X.BYID[it.f].name} joins the family aquarium!`); rerender();
   }
+  function giveCrit(id, rerender) {
+    if (!save.pack[id] || famIds.has(id) || !crit(id)) return; if (--save.pack[id] <= 0) delete save.pack[id]; save.famGiven.push(id); const before = level; X.writeSave(); X.AU.sfx('donate');
+    if (window.ONLINE) ONLINE.event('fam', { ids: save.famGiven }); tally();
+    if (level > before) { X.AU.sfx('rare'); X.toast(`🎉 The family reached ${MILE[level - 1]} species! New on the island: ${MNAME[level - 1]}.`, 5000); if (window.ONLINE) ONLINE.event('famLevel', { n: MILE[level - 1], what: MNAME[level - 1] }); }
+    else X.toast(`The ${crit(id).name} settles into the family aquarium!`); rerender();
+  }
   function famHTML() {
-    const n = famIds.size, next = MILE[level], can = save.bag.map((it, i) => [it, i]).filter(([it]) => !famIds.has(it.f)), seen = new Set(), claim = save.famClaim < level;
-    return `<p>One great tank the whole family fills together. Each species only needs to be given once, by anyone.</p>
+    const n = famIds.size, next = MILE[level], can = save.bag.map((it, i) => [it, i]).filter(([it]) => !famIds.has(it.f)), seen = new Set(), claim = save.famClaim < level, canC = Object.keys(save.pack).filter(id => crit(id) && !famIds.has(id));
+    return `<p>One great tank the whole family fills together with fish and sea creatures. Each kind only needs to be given once, by anyone.</p>
       <div class="prog"><i style="width:${Math.min(100, n / (next || n) * 100)}%"></i><b>${n} species${next ? ` · ${next - n} more for: ${MNAME[level]}` : ' · every upgrade unlocked!'}</b></div>
       ${claim ? `<div class="row"><div class="grow"><b>🎁 A thank-you is waiting</b><small>For reaching ${MILE[save.famClaim]} species together.</small></div><button class="btn p" data-claim>Open</button></div>` : ''}
-      <div class="sec">Give from your bag</div>${can.length ? can.filter(([it]) => !seen.has(it.f) && seen.add(it.f)).map(([it, i]) => `<div class="row">${X.portraitTag(it.f, 72)}<div class="grow"><b>${X.BYID[it.f].name}</b><small>${it.cm} cm · not in the aquarium yet</small></div><button class="btn p" data-give="${i}">Give</button></div>`).join('') : '<p class="dim">Nothing new in your bag. Any species the aquarium doesn\u2019t have yet can go in.</p>'}
+      <div class="sec">Give from your bag and pockets</div>${can.length ? can.filter(([it]) => !seen.has(it.f) && seen.add(it.f)).map(([it, i]) => `<div class="row">${X.portraitTag(it.f, 72)}<div class="grow"><b>${X.BYID[it.f].name}</b><small>${it.cm} cm · not in the aquarium yet</small></div><button class="btn p" data-give="${i}">Give</button></div>`).join('') : ''}${canC.map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${crit(id).name}</b><small>sea creature · not in the aquarium yet</small></div><button class="btn p" data-givec="${id}">Give</button></div>`).join('')}${can.length + canC.length ? '' : '<p class="dim">Nothing new in your bag or pockets. Any fish or sea creature the aquarium doesn\u2019t have yet can go in.</p>'}
       <div class="sec">Who has helped</div>${fam.filter(r => (r.ids || []).length).map(r => `<div class="row"><div class="grow"><b>${X.esc(r.name)}</b></div><b>${r.ids.length} species</b></div>`).join('') || '<p class="dim">No one yet. Be the first!</p>'}
       <div class="sec">Upgrades you unlock together</div>${MILE.map((m, i) => `<div class="row"><div class="grow"><b>${i < level ? '✅' : '⬜'} ${MNAME[i]}</b></div><small>${m} species</small></div>`).join('')}
-      <div class="sec">In the tank</div><div class="grid">${[...famIds].map(id => `<div class="cell rar${X.BYID[id].rarity}">${X.portraitTag(id, 80)}${X.BYID[id].name}<small>${X.esc(famBy[id][0])}</small></div>`).join('') || '<p class="dim">Empty so far.</p>'}</div>`;
+      <div class="sec">In the tank</div><div class="grid">${[...famIds].map(id => `<div class="cell rar${thing(id).rarity}">${pic(id, 80)}${thing(id).name}<small>${X.esc(famBy[id][0])}</small></div>`).join('') || '<p class="dim">Empty so far.</p>'}</div>`;
   }
   function famClick(e, rerender) {
-    const b = e.target.closest('[data-give],[data-claim]'); if (!b) return;
-    if (b.dataset.give !== undefined) give(+b.dataset.give, rerender);
+    const b = e.target.closest('[data-give],[data-givec],[data-claim]'); if (!b) return;
+    if (b.dataset.give !== undefined) give(+b.dataset.give, rerender); else if (b.dataset.givec) giveCrit(b.dataset.givec, rerender);
     else if (save.famClaim < level) { const [sh, dec] = MGIFT[save.famClaim]; save.famClaim++; save.shells += sh; X.writeSave(); X.AU.sfx('coin'); X.toast(`🐚 ${sh} from a grateful island!`); if (dec) setTimeout(() => X.giveDecor(dec), 1500); rerender(); }
   }
   function openTank() { X.openPanel('Family Aquarium', null, null, famHTML, famClick); loadFamily().then(() => { if (X.cur.title === 'Family Aquarium' && $('panel').classList.contains('on')) X.rerender(); }); }
@@ -106,7 +114,10 @@
     for (let k = 1; k <= 4; k++) { const ms = c.ms + k * X.DAY_MS / 4, day = Math.floor(ms / X.DAY_MS), hr = (ms % X.DAY_MS) / X.DAY_MS * 24, part = X.partOf(hr), q = X.PARTS.indexOf(part), season = Math.floor(day / 7) % 4;
       const base = X.pick(X.WX_TABLE[season], hash(day * 7 + 3)), wx = hash(day * 13 + q * 101) < .35 ? X.pick(X.WX_TABLE[season], hash(day * 31 + q)) : base; rows.push(`<span class="tag2">${X.PART_NAME[part]} ${X.WX_ICON[wx]}</span>`); }
     const toDerby = ((4 - c.dayOfSeason) + 7) % 7, toFest = (8 - c.dayOfSeason) % 7;
+    const nw = window.NNFinds ? NNFinds.newNow() : {}, hot = X.hotToday().map(X.thingName).join(', ');
     return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>
+      <p>🔥 <b>Barnaby pays double today for:</b> ${hot}</p>
+      <p>✨ <b>New to you and around right now:</b> ${[['bug', 'bugs'], ['shell', 'beach finds'], ['creature', 'sea creatures']].map(([k, n]) => `${nw[k] || 0} ${n}`).join(' · ')}</p>
       <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p>
       <div class="sec">Island calendar</div>
       <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small>${G.ev.derby ? 'today!' : 'in ' + toDerby + ' day' + (toDerby > 1 ? 's' : '')}</small></div>
@@ -155,7 +166,8 @@
         return null;
       });
       X.hooks.update.push((dt, c) => { save = X.save; if (lastFest !== !!G.ev.festival) { lastFest = !!G.ev.festival; X.Wd.setTown(level, lastFest); }
-        const t = G.t; for (const o of tankFish) { const a = o.ph + t * o.sp; o.m.position.set(Math.cos(a) * o.r, o.y + Math.sin(a * 1.7) * .15, Math.sin(a) * o.r); o.m.rotation.y = Math.atan2(-Math.cos(a) * Math.sign(o.sp), -Math.sin(a) * Math.sign(o.sp)); NNFishArt.swim(o.m, t + o.ph, 1); } });
+        const t = G.t; for (const s of tankCrit) { const u = s.userData, a = u.a + t * .05; s.position.set(Math.cos(a) * u.r, 1.22 + Math.abs(Math.sin(t * 1.5 + u.a)) * .03, Math.sin(a) * u.r); }
+        for (const o of tankFish) { const a = o.ph + t * o.sp; o.m.position.set(Math.cos(a) * o.r, o.y + Math.sin(a * 1.7) * .15, Math.sin(a) * o.r); o.m.rotation.y = Math.atan2(-Math.cos(a) * Math.sign(o.sp), -Math.sin(a) * Math.sign(o.sp)); NNFishArt.swim(o.m, t + o.ph, 1); } });
       X.hooks.marks.push((m, big) => { const T = X.Wd.SPOTS.tank; m.push({ x: T.x, z: T.z, i: '🐠', n: 'Family aquarium' }); for (const c of cabins) m.push({ x: c.s.x, z: c.s.z, i: '🏡', n: c.r.name, s: .85 }); });
     }
   };

@@ -54,6 +54,7 @@
     const j = save.finds[f.id], first = !j; save.finds[f.id] = { n: (j ? j.n : 0) + 1, first: j ? j.first : Date.now() }; save.pack[f.id] = (save.pack[f.id] || 0) + 1;
     if (f.where === 'star' && !save.wear.includes('hat:star')) { save.wear.push('hat:star'); setTimeout(() => X.toast('⭐ A Star Clip is in your wardrobe!', 3500), 2600); }
     X.writeSave(); if (window.ONLINE) ONLINE.event('find', { find: f, first, count: count() });
+    if (f.rarity >= 3 && X.NET) X.NET.event('found', { id: f.id }); X.requestsCheck(f.id);
     if (!quiet) card(f, first); return first;
   }
   function card(f, first, opts = {}) {
@@ -62,8 +63,8 @@
     $('cBadges').innerHTML = first ? '<span>New find!</span>' : '';
     const c = $('cFish'), g = c.getContext('2d'); c.width = 300; c.height = 180; try { g.drawImage(NNFindArt.portrait(f, 256), 60, 0, 180, 180); } catch (err) {}
     $('cName').textContent = f.name; $('cSize').innerHTML = `<small>${INFO.kinds[f.kind]}</small>`;
-    $('cStats').innerHTML = `<div><b>${e.n}</b>found ever</div><div><b>🐚 ${f.price.toLocaleString()}</b>sells for</div><div class="${first ? 'up' : ''}"><b>${have}/${total}</b>${f.kind === 'bug' ? 'bugs' : f.kind === 'shell' ? 'beach finds' : f.kind === 'creature' ? 'creatures' : 'treasures'}</div>`;
-    $('cFact').textContent = (save.museumF.includes(f.id) ? '' : 'Odalie would love one for the museum. ') + f.fact;
+    $('cStats').innerHTML = `<div><b>${e.n}</b>found ever</div><div><b>🐚 ${X.findPrice(f.id).toLocaleString()}</b>${X.hotToday().includes(f.id) ? '🔥 wanted today' : 'sells for'}</div><div class="${first ? 'up' : ''}"><b>${have}/${total}</b>${f.kind === 'bug' ? 'bugs' : f.kind === 'shell' ? 'beach finds' : f.kind === 'creature' ? 'creatures' : 'treasures'}</div>`;
+    $('cFact').textContent = f.fact + (first ? ' ' + (save.museumF.includes(f.id) ? '' : 'Odalie would love one for the museum. ') + (f.kind === 'creature' ? 'It can live in a tank at home, or Barnaby will buy it.' : f.kind === 'bug' ? 'It can live in a terrarium at home, or Barnaby will buy it.' : 'You can show it off at home, even inside a tank, or sell it to Barnaby.') : save.museumF.includes(f.id) ? '' : ' Odalie would love one for the museum.');
     $('cBtns').innerHTML = opts.release ? '<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep">Keep</button>' : '<button class="btn p" id="cKeep">Lovely!</button><button id="cRel" hidden></button>';
     const done = () => $('catch').classList.remove('on');
     $('cKeep').onclick = () => { X.AU.sfx('pop'); done(); opts.after && opts.after(); };
@@ -150,7 +151,7 @@
   function cell(f) { const j = save.finds[f.id]; return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}" data-fj="${f.id}">${!j && f.kind !== 'treasure' && out(f, G.clock) ? '<span class="now">✨</span>' : ''}${save.museumF.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.findTag(f.id, 64)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }
   function journalHTML() {
     return `<p><b>${count()}/${LIST.length}</b> curiosities found · 🏛️ = donated · ✨ = new to you and around right now</p>` + Object.keys(INFO.kinds).map(k => `<div class="sec">${INFO.kinds[k]} · ${LIST.filter(f => f.kind === k && save.finds[f.id]).length}/${LIST.filter(f => f.kind === k).length}</div><div class="grid">${LIST.filter(f => f.kind === k).map(cell).join('')}</div>`).join('') +
-      `<p class="small dim">Beach finds wash up fresh every part of the day (more after rain). Tiptoe up to bugs${X.TOUCH ? ' by pushing the stick gently' : ' by holding Shift'}. Barnaby sells crab pots. A bottle washes ashore every day.</p>`;
+      `<p class="small dim">What to do with them: sell to Barnaby, donate one of each to Odalie, give islanders the ones they ask for, and show the rest off at home (shells and treasures on pedestals, shelves or inside tanks; bugs in terrariums; sea creatures in tanks or the family aquarium). Beach finds wash up fresh every part of the day (more after rain). Tiptoe up to bugs${X.TOUCH ? ' by pushing the stick gently' : ' by holding Shift'}. Barnaby sells crab pots. A bottle washes ashore every day.</p>`;
   }
   function detail(id, rerender) {
     const f = X.FINDS[id], j = save.finds[id], seasons = f.seasons.length === 4 ? 'All year' : f.seasons.map(s => X.INFO.seasons[s]).join(', '), parts = f.parts === 'any' ? 'Any time' : f.parts.map(p => X.PART_NAME[p]).join(', ');
@@ -162,9 +163,11 @@
   const NNFinds = {
     list: LIST, card, got, out, dbg: () => ({ items, bugs, bottle, beach, pools, lawn }),
     packHTML() { const ids = Object.keys(save.pack); return `<div class="sec">Pockets${save.potN ? ` · 🧺 ${save.potN - save.pots.length}/${save.potN} pots free` : ''}${save.maps.length ? ` · 🗺️ ${save.maps.length} map${save.maps.length > 1 ? 's' : ''}` : ''}</div>` + (ids.length ? `<div class="grid">${ids.map(id => `<div class="cell rar${X.FINDS[id].rarity}">${X.findTag(id, 64)}${X.FINDS[id].name}<small>× ${save.pack[id]}</small></div>`).join('')}</div>` : '<p class="dim">Shells, bugs and treasures you pick up go here.</p>'); },
-    sellHTML() { const ids = Object.keys(save.pack); if (!ids.length) return ''; const spare = ids.filter(id => save.museumF.includes(id)), tot = spare.reduce((a, id) => a + X.FINDS[id].price * save.pack[id], 0);
-      return `<div class="sec">Pockets</div>${spare.length ? `<div class="btns" style="justify-content:flex-end;margin:0 0 8px"><button class="btn" data-fsellall>Sell all already in the museum · 🐚 ${tot.toLocaleString()}</button></div>` : ''}` + ids.map(id => `<div class="row">${X.findTag(id, 48)}<div class="grow"><b>${X.FINDS[id].name}${save.pack[id] > 1 ? ' × ' + save.pack[id] : ''}</b><small>${INFO.kinds[X.FINDS[id].kind]}${save.museumF.includes(id) ? '' : ' · not in museum yet'}</small></div><button class="btn" data-fsell="${id}">🐚 ${X.FINDS[id].price.toLocaleString()}</button></div>`).join('') + '<div class="sec">Fish</div>'; },
-    sell(id) { const one = k => { save.shells += X.FINDS[k].price; if (--save.pack[k] <= 0) delete save.pack[k]; };
+    sellHTML() { const ids = Object.keys(save.pack); if (!ids.length) return ''; const spare = ids.filter(id => save.museumF.includes(id)), tot = spare.reduce((a, id) => a + X.findPrice(id) * save.pack[id], 0);
+      return `<div class="sec">Pockets</div>${spare.length ? `<div class="btns" style="justify-content:flex-end;margin:0 0 8px"><button class="btn" data-fsellall>Sell all already in the museum · 🐚 ${tot.toLocaleString()}</button></div>` : ''}` + ids.map(id => `<div class="row">${X.findTag(id, 48)}<div class="grow"><b>${X.FINDS[id].name}${save.pack[id] > 1 ? ' × ' + save.pack[id] : ''}</b><small>${INFO.kinds[X.FINDS[id].kind]}${save.museumF.includes(id) ? '' : ' · not in museum yet'}${X.hotToday().includes(id) ? ' · 🔥 wanted' : ''}</small></div><button class="btn" data-fsell="${id}">🐚 ${X.findPrice(id).toLocaleString()}</button></div>`).join('') + '<div class="sec">Fish</div>'; },
+    whereText: f => WHERE[f.where] || 'around the island',
+    newNow() { const o = {}; for (const f of LIST) if (!save.finds[f.id] && f.kind !== 'treasure' && out(f, G.clock)) o[f.kind] = (o[f.kind] || 0) + 1; return o; },
+    sell(id) { const one = k => { save.shells += X.findPrice(k); if (--save.pack[k] <= 0) delete save.pack[k]; };
       if (id) { if (save.pack[id]) one(id); } else for (const k of Object.keys(save.pack)) if (save.museumF.includes(k)) while (save.pack[k]) one(k);
       X.AU.sfx('coin'); X.writeSave(); },
     init(x) {
@@ -189,6 +192,7 @@
         return null;
       });
       X.hooks.marks.push((m, big) => { for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
+      X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && X.FINDS[d.id] && p.area === G.area) X.toast(`${name} found a ${X.FINDS[d.id].name}!`); });
       const bp = $('bPot'); if (bp) bp.onclick = dropPot;
       addEventListener('keydown', e => { if (e.code === 'KeyP' && G.started && !X.uiOpen()) dropPot(); });
     }
