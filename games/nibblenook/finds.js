@@ -108,6 +108,18 @@
      getting nervous), a ❗ pops up before it flees so you have time to slow down, the camera leans in when one is
      close, and near a bug you tiptoe by yourself. Jumpy bugs notice you from further off than the tiptoe zone. */
   const REACH_B = 2.6, TIP_R = 3.2;
+  /* How hard a bug is, by rarity 1..5 (owner: "slightly harder... especially rarer bugs. I shouldn't have a 100% success rate").
+     Rarer bugs get nervous sooner and from further off, don't let you tiptoe automatically, won't sit still under the net
+     for long, and may dodge a swing. Your first three bugs ever are as easy as before. */
+  const NERVE = [.75, .68, .58, .48, .4], DODGE = [0, .08, .16, .25, .33], SIT = [9, 5, 3.2, 2.4, 1.8];
+  const bugsFound = () => Object.keys(save.finds || {}).filter(id => X.FINDS[id] && X.FINDS[id].kind === 'bug').reduce((a, id) => a + (save.finds[id].n || 1), 0);
+  /* hop to a new perch a few steps away (true), or give up and fly off (false) */
+  function flit(b) {
+    if (!b.r) return false;   // a bug on a tree trunk has nowhere to hop to
+    const a = Math.atan2(b.bx - G.px, b.bz - G.pz) + (Math.random() - .5) * 1.6, d = 2.8 + Math.random() * 1.4, x = b.bx + Math.sin(a) * d, z = b.bz + Math.cos(a) * d, w = Wd.waterAt(x, z), wet = b.f.where === 'water';
+    if (wet ? !w : (w || Wd.blocked(x, z))) return false;
+    const g0 = b.gy, g1 = (wet ? w.y : Wd.H(x, z)) + .09; b.by += g1 - g0; b.gy = g1; b.bx = x; b.bz = z; b.sat = 0; b.alert = Math.max(0, b.alert - .2); X.AU.sfx('pop'); return true;
+  }
   let ringGeo = null, dotGeo = null, bangTex = null, ptrTex = null, focusK = 0;
   function dress(b, gy) {
     ringGeo = ringGeo || new THREE.RingGeometry(.62, .92, 28); dotGeo = dotGeo || new THREE.CircleGeometry(.3, 16);
@@ -122,16 +134,19 @@
   function updateBugs(dt, c) {
     if (G.area !== 'island') { G.netOut = false; G.tiptoe = false; G.bugHint = ''; G.bugK = focusK = 0; return; }
     if ((bugT -= dt) < 0) { bugT = 2.2; if (bugs.length < 5) spawnBug(c); }
+    const easyNow = bugsFound() < 3;
     let close = false, near = null, nd = 8, tip = false; const big = Math.max(1, Math.min(1.9, (G.camD + (Math.min(G.camD, 13) - G.camD) * focusK) / 13));   // bigger from further away
     for (let i = bugs.length - 1; i >= 0; i--) { const b = bugs[i], t = G.t + b.t0; b.life -= dt;
       const d = Math.hypot(b.x - G.px, b.z - G.pz), j = b.f.jumpy || 0;
       if (b.state === 'idle') {
         b.x = b.bx + Math.sin(t * .7) * b.r; b.z = b.bz + Math.cos(t * .53) * b.r; b.s.position.set(b.x, b.by + (b.r ? Math.sin(t * 2.1) * .12 : 0), b.z);
         if (d < 7) close = true; if (d < nd) { nd = d; near = b; }
-        const reach = d < REACH_B, fast = d < 2 + j * 3 && G.speed > Math.max(.45, .8 - j * .4);
-        b.alert = fast ? b.alert + dt * (1 + j * .5) : Math.max(0, b.alert - dt * 1.3);
-        if (d < TIP_R && Math.abs(X.angTo(G.ry, Math.atan2(b.x - G.px, b.z - G.pz))) < 1.3) tip = true;
-        if (b.alert > .75 || d < .45 || b.life < 0 || !out(b.f, c)) { b.state = 'flee'; b.tm = 0; b.dir = Math.atan2(b.x - G.px, b.z - G.pz); if (d < 6 && b.life > 0) { X.AU.sfx('escape'); if (!tipped) { tipped = true; X.toast('It flew off! When you see the ❗, slow right down.', 3600); } } }
+        const rr = Math.min(5, Math.max(1, b.f.rarity || 1)) - 1, easy = easyNow;
+        const reach = d < REACH_B, fast = d < 2 + j * 3 + (easy ? 0 : rr * .4) && G.speed > Math.max(.45, .8 - j * .4);
+        b.alert = fast ? b.alert + dt * (1 + j * .5) * (easy ? 1 : 1 + rr * .15) : Math.max(0, b.alert - dt * 1.3);
+        b.sat = reach ? (b.sat || 0) + dt : 0; if (!easy && b.sat > SIT[rr] * (b.sitK || (b.sitK = .8 + Math.random() * .5)) && !flit(b)) b.alert = 9;   // it won't wait under the net for ever
+        if ((easy || rr < 2) && d < TIP_R && Math.abs(X.angTo(G.ry, Math.atan2(b.x - G.px, b.z - G.pz))) < 1.3) tip = true;   // rare bugs: tiptoe yourself (gentle stick, or Shift)
+        if (b.alert > (easy ? .75 : NERVE[rr]) || d < .45 || b.life < 0 || !out(b.f, c)) { b.state = 'flee'; b.tm = 0; b.dir = Math.atan2(b.x - G.px, b.z - G.pz); if (d < 6 && b.life > 0) { X.AU.sfx('escape'); if (!tipped) { tipped = true; X.toast('It flew off! When you see the ❗, slow right down.', 3600); } } }
         b.a = Math.min(1, b.a + dt * 1.5);
         b.ring.material.color.set(b.alert > .05 ? '#ff9a3a' : reach ? '#7be36a' : '#ffffff'); const sc = (reach ? 1.25 : 1) * (1 + Math.sin(t * 3.4) * .07); b.ring.scale.set(sc, sc, 1);
         b.ring.material.opacity = b.a * (d < 16 ? 1 : .6); b.dot.material.opacity = b.a * .22; b.mark.position.set(b.x, b.gy, b.z);
@@ -148,6 +163,8 @@
   function swing(b) {
     X.me.userData.swing = 1; X.AU.sfx('cast'); G.ry = Math.atan2(b.x - G.px, b.z - G.pz);
     setTimeout(() => { if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
+      const rr = Math.min(5, Math.max(1, b.f.rarity || 1)) - 1;
+      if (bugsFound() >= 3 && Math.random() < DODGE[rr] + Math.min(.3, b.alert * .4)) { if (flit(b)) X.toast('Swish! It dodged. Creep up and try again.', 2400); else { b.alert = 9; X.toast('Swish! It dodged and flew off.', 2400); } return; }
       drop(b); bugs = bugs.filter(o => o !== b); X.buzz([20, 40]); const first = got(b.f, true); card(b.f, first, { release: true }); }, 260);
   }
   /* tapping a bug on the screen swings at it (or says to come closer) */

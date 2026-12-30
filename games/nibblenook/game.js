@@ -559,7 +559,8 @@
       F.next -= dt;
       if (F.next <= 0) {
         if (F.nibbles > 0) { F.nibbles--; F.dip = .18; F.ring = 0; AU.sfx('nibble'); buzz(8); F.next = .7 + Math.random() * 1.1; }
-        else { F.state = 'bite'; F.biteT = clamp(1.0 - F.target.f.rarity * .07, .6, .95) * (save.stats.caught < 3 ? 2.4 : 1); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
+        // seconds to hook: about .8 for a common fish down to .5 for a legendary (longer for your first three fish)
+        else { F.state = 'bite'; F.biteT = (save.stats.caught < 3 ? 2.2 : F.target.f.id === BIG_ID ? .95 : clamp(.88 - F.target.f.rarity * .075, .5, .82)); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
       }
     } else if (F.state === 'bite') {
       F.biteT -= dt; if (F.biteT <= 0) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('escape'); toast('It got away…'); }
@@ -572,11 +573,13 @@
   }
   function reelUpdate(dt) {
     const F = G.fish, rod = RODS[save.rod], fight = F.fight;
-    F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : 1 + Math.random() * 1.6; if (F.pull) buzz(15); }
+    const rar = F.target ? F.target.f.rarity : 1, newbie = save.stats.caught < 3, hard = newbie ? 1 : 1.12 + (rar - 1) * .07;   // 1.12 for a common fish up to 1.4 for a legendary
+    F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : (1 + Math.random() * 1.6) / (newbie ? 1 : 1 + (rar - 1) * .08); F.surge = F.pull && !newbie && rar >= 3 && Math.random() < .2 + (rar - 3) * .1 ? 1.7 : 1; if (F.pull) buzz(F.surge > 1 ? [30, 20, 30] : 15); }   // rare fish rest less, and now and then surge
     const hold = G.holding, big = !!(F.target && F.target.f.id === BIG_ID), team = big ? (X.bigHelp ? X.bigHelp() : 0) : 0;   // the Big One only comes in while family reel with you
     if (big) { F.alone = team ? 0 : (F.alone || 0) + dt; G.bigMsg = team ? `Heave! ${team + 1} of you are reeling!` : 'It\u2019s too strong alone! Family nearby can hold Help reel!'; if (F.alone > 80) { lost('The Big One slipped away. It takes two of you!'); return; } }
-    if (hold) { F.tension += (.32 + F.pull * fight * .075) * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
-    else { F.tension -= .5 * dt; F.tension += F.pull * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05); }
+    const tough = big ? 1 : hard, pullK = F.pull * (F.surge || 1);
+    if (hold) { F.tension += (.32 + pullK * fight * .075) * tough * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
+    else { F.tension -= .5 * dt; F.tension += pullK * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05) * (big || newbie ? 1 : 1.5 * hard); }   // let go too long and it takes line back
     F.tension = clamp(F.tension, 0, 1.05);
     const hot = F.tension > F.hi; $('rMark').classList.toggle('hot', hot); $('reel').classList.toggle('hot', hot);
     $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist, 0, 1) * 100 + '%';
