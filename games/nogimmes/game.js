@@ -15,7 +15,15 @@ const LOCAL_KEY = 'nogimmes-save';
 let save = { v: 2, best: {}, cb: {}, run: null, runAt: 0, plays: 0, mute: false, mm: {}, led: {}, loans: 0, earned: 0, chipsHi: 500, turns: 0,
   look: null, own: {}, rv: {}, tr: {}, music: true,
   card: null, st: { aces: 0, water: 0, close: 0, over: 0, under: 0 }, fav: [], cups: [] };   // card = who wears the Champion's Cardigan (as last seen) · st = what the announcer remembers · fav = saved highlights   // look/own = the pro shop (drip.js) · rv = rivals beaten · tr = fewest tries per trick shot
-function writeSave() {
+/* Problems are remembered (and shown small on the pause screen) instead of being allowed to stop the game. */
+const HICCUPS = []; let hicT = 0;
+function hiccup(where, e) {
+  const m = where + ': ' + (e && e.message || e); if (HICCUPS[0] !== m) { HICCUPS.unshift(m); HICCUPS.length = Math.min(HICCUPS.length, 4); } try { console.error('[No Gimmes]', where, e); } catch (_) {}
+  if (Date.now() - hicT > 15000) { hicT = Date.now(); try { sayText('Something hiccuped. The game carried on.'); } catch (_) {} }
+}
+addEventListener('error', e => hiccup('error', e.error || e.message)); addEventListener('unhandledrejection', e => hiccup('promise', e.reason));
+function writeSave() { try { writeSaveNow(); } catch (e) { hiccup('save', e); } if (window.ONLINE && ONLINE.localFailed && !writeSave.told) { writeSave.told = true; try { sayText('This device is out of room for saves. Your progress is still saved to your account.'); } catch (_) {} } }
+function writeSaveNow() {
   if (S.mode !== 'menu' && !S.live && !S.trick) save.run = snapshot(); save.runAt = Date.now();   // a live match is not resumable from here: the hub holds your seat
   if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {}
 }
@@ -193,7 +201,7 @@ function showDone(o) {
   if (over) { const par = H.reduce((a, x) => a + x.par, 0); sub = `${worldOf(h.world).name} · ${o.total} strokes (${vsPar(o.total - par)})` + (o.newBest ? ' · your best round!' : ` · your best ${save.cb[h.world]}`); }
   if (o.earned) sub += ` · +${o.earned} chips`;
   $('bCourse').textContent = S.match ? 'Match' : 'Course'; $('bAgain').textContent = 'Play again';
-  if (S.match) {                                               // a match hole: show everyone's card, and whether the next hole is open
+  if (S.match && mview(S.match.id)) {                          // a match hole: show everyone's card, and whether the next hole is open
     botsSuddenDeath(save.mm[S.match.id]); const v = mview(S.match.id), r = closeOut(v), st = statusOf(v);
     if (r.done) { $('doneT').textContent = r.win.includes(v.me) ? r.win.length > 1 ? 'Match tied' : 'You win the match!' : `${v.P.find(p => p.id === r.win[0]).name} wins`; sub = st.t; }
     $('doneS').textContent = sub; $('doneCard').innerHTML = mtable(v);
@@ -269,7 +277,7 @@ function showTricks() {
   h += '</div><p class="dim">Stars: ★★★ first try · ★★ within three · ★ got there in the end.</p><div class="row"><button data-a="main">Back</button></div>';
   menu(h, `<b>Trick Shots</b> · ★ ${L.reduce((a, x) => a + trickStars(x), 0)} of ${L.length * 3}`);
 }
-function pause(v) { if (S.mode === 'menu' || S.mode === 'done' && v) return; S.paused = v; S.drag = null; S.power = 0; if (v) { writeSave(); $('bDrop').hidden = !(S.mode === 'aim' && !S.live && !S.trick && S.lastFrom && S.strokes > 0); $('bSound').textContent = save.mute ? 'Sound: off' : 'Sound: on'; $('bMusic').textContent = save.music === false ? 'Music: off' : 'Music: on'; $('pauseCard').innerHTML = pauseCard(); } $('ovPause').classList.toggle('on', v); }
+function pause(v) { if (S.mode === 'menu' || S.mode === 'done' && v) return; S.paused = v; S.drag = null; S.power = 0; if (v) { writeSave(); $('bDrop').hidden = !(S.mode === 'aim' && !S.live && !S.trick && S.lastFrom && S.strokes > 0); $('errNote').textContent = HICCUPS.length ? 'Last hiccup: ' + HICCUPS[0].slice(0, 140) : ''; $('bSound').textContent = save.mute ? 'Sound: off' : 'Sound: on'; $('bMusic').textContent = save.music === false ? 'Music: off' : 'Music: on'; $('pauseCard').innerHTML = pauseCard(); } $('ovPause').classList.toggle('on', v); }
 function pauseCard() {                                        // the scorecard on the pause screen
   if (S.live) return Live.table();
   if (S.trick) return `<p>${esc(S.hole.tip)}</p><p class="dim">One putt, in the cup. Miss and it goes back to the tee.</p>`;
@@ -409,9 +417,12 @@ function overlay() {
 function cheer() { const c = S.hole.cup; View.burst(c.x, Sim.heightAt(S.hole, c.x, c.z), c.z, save.look.fx); }   // the sink celebration from the pro shop
 let last = performance.now();
 function frame(t) {
+  requestAnimationFrame(frame);                                 // first, so nothing that goes wrong below can stop the game drawing
   const dt = Math.min(.05, (t - last) / 1000); last = t;
+  try { frameNow(dt); } catch (e) { hiccup('frame', e); if (S.mode === 'roll' && !S.live && S.sim && S.sim.b.rest) { S.mode = 'aim'; try { hud(); } catch (_) {} } }   // never leave a finished putt hanging
+}
+function frameNow(dt) {
   if (S.hole) { if ((S.mode !== 'menu' || S.rep) && (!S.paused || S.live)) update(dt); View.setBall(S.sim.b, dt); View.ghosts(S.mode === 'menu' ? [] : S.live ? Live.balls() : S.ghosts); View.frame(S.paused ? 0 : dt, S.sim.b, S.mode === 'roll', S.mode === 'roll' || S.mode === 'replay' ? S.sim.clock : S.clock); overlay(); }
-  requestAnimationFrame(frame);
 }
 
 /* ---------- boot ---------- */
@@ -425,7 +436,7 @@ function frame(t) {
   if (!Array.isArray(save.fav)) save.fav = []; save.fav = save.fav.filter(f => f && f.pv === Sim.PV);   // a highlight only replays true under the physics it was hit with if (!Array.isArray(save.cups)) save.cups = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
   for (const k of ['cb', 'mm', 'led', 'own', 'rv', 'tr']) if (!save[k] || typeof save[k] !== 'object') save[k] = {};
   const r = save.run;                                                       // drop a half-finished hole this version can't resume
-  if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && (v0 => v0 && holeAt(v0, save.mm[r.match].sc.length))(mview(r.match)) === HOLES[holeIndex(r.hole)]) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
+  if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && (v0 => !v0 || holeAt(v0, save.mm[r.match].sc.length) === HOLES[holeIndex(r.hole)])(mview(r.match))) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
   Snd.mute(!!save.mute); Snd.musicOn(save.music !== false); Snd.music('menu'); fixLook(); View.setLook(myLook());
   if (window.ONLINE) ONLINE.event('sync', { rounds: WORLDS.filter(w => save.cb[w.id] != null).map(w => ({ board: w.board, total: save.cb[w.id] })) });
   /* a hole on screen behind the menu */

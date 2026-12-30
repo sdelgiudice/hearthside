@@ -49,7 +49,7 @@
     },
     /* Call whenever the game saves. Writes locally now and to the cloud a few seconds later. */
     save(data) {
-      localStorage.setItem(KEY, JSON.stringify(data));
+      try { localStorage.setItem(KEY, JSON.stringify(data)); this.localFailed = false; } catch (e) { this.localFailed = true; }   // storage full or blocked: carry on, the cloud copy below still saves
       if (!ready) return; pending = data; if (!timer) timer = setTimeout(push, 3000);
     },
     /* Call on notable moments. Game-specific: decide what goes on boards and in the feed. */
