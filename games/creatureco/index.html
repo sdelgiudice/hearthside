@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1b3a2a">
+<title>Creature Co</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612300937">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<!-- In-game HUD -->
+<div id="hud" class="hide">
+  <div class="panel" id="hudPark"><b id="parkName">Park</b><small id="parkDate">Day 1</small></div>
+  <div id="hudRight">
+    <div class="panel pill" id="hudMoney">$0</div>
+    <button class="btn sm" id="bOpen">Open zoo</button>
+    <button class="btn sm hide" id="bAlerts" aria-label="Problems to fix">🔔<b id="alertN">0</b></button>
+    <button class="btn sm star" id="bManage" aria-label="Manage your park"><span id="hudRating">★ 0.0</span><small id="hudGuests">☺ 0</small></button>
+    <button class="btn sm" id="bSpeed" aria-label="Game speed">1×</button>
+    <button class="btn sm" id="bMenu" aria-label="Menu">☰</button>
+  </div>
+</div>
+
+<!-- Build button, tool chip and tray -->
+<div id="dock" class="hide">
+  <div id="chip" class="panel hide">
+    <button class="chipLabel" id="chipLabel">Tool</button>
+    <button class="btn sm hide" id="chipFill">Fill</button>
+    <div class="sizes" id="chipSizes"><button data-s="1">1</button><button data-s="2">2</button><button data-s="3">3</button></div>
+    <button class="btn sm hide" id="chipRot" aria-label="Rotate">⟳</button>
+    <button class="btn sm x" id="chipX" aria-label="Stop using tool">✕</button>
+  </div>
+  <button class="btn sm hide" id="bUndo" aria-label="Undo">↶ Undo</button>
+  <button class="btn big" id="bBuild">Build</button>
+</div>
+<div id="tray" class="panel hide">
+  <div class="trayBar" id="trayBar"><b>Build</b><span>drag to move</span></div>
+  <div class="trayTop">
+    <div class="cats" id="cats"></div>
+    <button class="btn sm x" id="trayX" aria-label="Close">✕</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="tools" id="toolGrid"></div>
+  <div class="trayFoot"><span>Brush</span><div class="sizes" id="traySizes"><button data-s="1">1×1</button><button data-s="2">2×2</button><button data-s="3">3×3</button></div><span class="cost" id="toolCost"></span></div>
+  <button class="btn sm" id="bDoze">🚜 Bulldozer: remove things</button>
+  <i id="trayGrip" title="Drag to resize"></i>
+</div>
+<div id="hint" class="panel hide"></div>
+<div id="panel" class="panel hide">
+  <div class="pTop"><div><h3 id="panelTitle"></h3><small id="panelSub"></small></div><button class="btn sm x" id="panelX" aria-label="Close">✕</button></div>
+  <div id="panelBody"></div>
+  <div id="panelActs"></div>
+</div>
+<div id="toasts"></div>
+
+<!-- Title screen -->
+<div class="ov on" id="ovTitle"><div class="win">
+  <div class="logo"><span>Creature</span><span>Co.</span></div>
+  <p class="tag">Animals · Creatures · Dinosaurs</p>
+  <div class="col" id="titleBtns">
+    <button class="btn primary" id="bContinue">Continue</button>
+    <button class="btn" id="bNew">New park</button>
+    <button class="btn" id="bParks">Your parks</button>
+    <button class="btn onl" id="bHub1">Back to hub</button>
+  </div>
+  <p class="dim small" id="titleNote">Loading…</p>
+</div></div>
+
+<!-- New park -->
+<div class="ov" id="ovNew"><div class="win">
+  <h2>New park</h2>
+  <label class="field">Park name<input id="newName" maxlength="24" value="Savanna Springs" data-share-edit="parkname"></label>
+  <div class="field">Mode
+    <div class="seg three" id="newMode">
+      <button data-m="campaign" class="on">Campaign<small>Goals and medals</small></button>
+      <button data-m="freeform">Freeform<small>$50,000</small></button>
+      <button data-m="sandbox">Sandbox<small>Unlimited money</small></button>
+    </div>
+  </div>
+  <div class="field" id="newMapsWrap">Map<div class="maps" id="newMaps"></div></div>
+  <p class="dim small" id="newModeNote"></p>
+  <div class="row"><button class="btn" id="bNewBack">Back</button><button class="btn primary" id="bNewGo">Start building</button></div>
+</div></div>
+
+<!-- Park list -->
+<div class="ov" id="ovParks"><div class="win">
+  <h2>Your parks</h2>
+  <div id="parkList"></div>
+  <div class="row"><button class="btn" id="bParksBack">Back</button></div>
+</div></div>
+
+<!-- Pause menu -->
+<div class="ov" id="ovMenu"><div class="win">
+  <h2>Paused</h2>
+  <div class="col">
+    <button class="btn primary" id="bResume">Resume</button>
+    <button class="btn" id="bHelp">Controls</button>
+    <div class="col" id="pauseExtras"></div>
+    <button class="btn" id="bQuit">Save and exit to title</button>
+    <button class="btn onl" id="bHub2">Back to hub</button>
+  </div>
+  <p class="dim small" id="saveNote"></p>
+</div></div>
+
+<!-- Controls help -->
+<div class="ov" id="ovHelp"><div class="win">
+  <h2>Controls</h2>
+  <div class="help" id="helpBody"></div>
+  <div class="row"><button class="btn primary" id="bHelpOk">Got it</button></div>
+</div></div>
+
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612300937"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="../../api.js?v=202612300937"></script>
+<script src="online.js?v=202612300937"></script>
+<!-- The game -->
+<script src="lib/three.min.js?v=202612300937"></script>
+<script src="js/core.js?v=202612300937"></script>
+<script src="js/base.js?v=202612300937"></script>
+<script src="js/terrain.js?v=202612300937"></script>
+<script src="js/scenery.js?v=202612300937"></script>
+<script src="js/camera.js?v=202612300937"></script>
+<script src="js/fx.js?v=202612300937"></script>
+<script src="js/tools.js?v=202612300937"></script>
+<script src="js/save.js?v=202612300937"></script>
+<script src="js/ui.js?v=202612300937"></script>
+<script src="js/world.js?v=202612300937"></script>
+<script src="js/input.js?v=202612300937"></script>
+<script src="js/species.js?v=202612300937"></script>
+<script src="js/models.js?v=202612300937"></script>
+<script src="js/animals.js?v=202612300937"></script>
+<script src="js/guests.js?v=202612300937"></script>
+<script src="js/staff.js?v=202612300937"></script>
+<script src="js/park.js?v=202612300937"></script>
+<script src="js/audio.js?v=202612300937"></script>
+<script src="js/guide.js?v=202612300937"></script>
+<script src="js/main.js?v=202612300937"></script>
+</body>
+</html>
