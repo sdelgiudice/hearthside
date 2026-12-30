@@ -135,7 +135,9 @@ function cover(g){
     '<g><rect x="24" y="142" width="3" height="7" fill="#f3ead6"/><path d="M19 143 a6.5 5 0 0 1 13 0z" fill="#d94a3a"/><circle cx="23" cy="140" r="1" fill="#fff"/><circle cx="28" cy="141" r=".9" fill="#fff"/></g>'+
     '<g transform="translate(96 146)"><path d="M0 4 a6 6 0 0 0 12 0z" fill="#b07a45"/><path d="M-1 4 a7 4 0 0 1 14 0z" fill="#6b4226"/><path d="M6 0 v-3" stroke="#6b4226" stroke-width="1.5"/></g>'+
     '<g font-family="Fredoka,sans-serif" font-weight="700" text-anchor="middle" fill="#fff3d6" stroke="#20402e" stroke-width="3" paint-order="stroke" stroke-linejoin="round"><text x="60" y="30" font-size="22">Nibble</text><text x="60" y="54" font-size="22">Nook</text></g>'+mark;
-  else art = '<rect width="120" height="168" fill="'+esc((g.colors||['#555'])[0])+'"/><text x="60" y="84" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="16" fill="#fff">'+esc(g.name)+'</text>'+mark;
+  else {const L=[];for(const w of String(g.name).split(' ')){const k=L.length-1;if(k>=0&&(L[k]+' '+w).length<=10)L[k]+=' '+w;else L.push(w)}// a plain cover for games without their own art
+    const C=g.colors||['#555','#222'],z=Math.min(20,190/Math.max(...L.map(w=>w.length)));
+    art='<defs><linearGradient id="'+u+'a" x2="0" y2="1"><stop stop-color="'+esc(C[0])+'"/><stop offset="1" stop-color="'+esc(C[1]||'#222')+'"/></linearGradient></defs><rect width="120" height="168" fill="url(#'+u+'a)"/><circle cx="60" cy="178" r="70" fill="#fff" opacity=".12"/><circle cx="60" cy="178" r="46" fill="#fff" opacity=".12"/><g text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="'+f(z)+'" fill="#fff">'+L.slice(0,5).map((w,k)=>'<text x="60" y="'+f(34+k*z*1.15)+'">'+esc(w)+'</text>').join('')+'</g>'+mark}
   return '<svg class="cover" viewBox="0 0 120 168" aria-hidden="true">'+art+'</svg>';
 }
 const px=(rows,x,y,s,map)=>rows.map((r,j)=>[...r].map((c,i)=>map[c]?`<rect x="${x+i*s}" y="${y+j*s}" width="${s+.3}" height="${s+.3}" fill="${map[c]}"/>`:'').join('')).join('');

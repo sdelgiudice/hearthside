@@ -94,10 +94,22 @@ form.row{flex-wrap:nowrap}.paper form.row{padding:0}
 .scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(rgba(0,0,0,.13) 0 1px,transparent 1px 3px),radial-gradient(ellipse 70% 50% at 28% 8%,rgba(255,255,255,.18),transparent 60%);box-shadow:0 0 40px rgba(0,0,0,.7) inset}
 .fuzz .scan{background:repeating-linear-gradient(rgba(255,255,255,.8) 0 1px,rgba(20,20,30,.85) 1px 2px,rgba(160,170,190,.8) 2px 4px)}
 
-#shelf{margin:20px 10px 0}#shelf .row{flex-wrap:nowrap;align-items:flex-end;gap:14px;overflow-x:auto;padding:8px 8px 0;scrollbar-width:none}
-#room .box{flex:0 0 calc((100% - (var(--n) - 1)*14px)/var(--n));display:flex;flex-direction:column-reverse;transition:transform .25s}#room .box:hover{transform:translateY(-5px)}
+#shelf{margin:20px 10px 0;position:relative;z-index:5}#shelf .row{flex-wrap:nowrap;align-items:flex-end;gap:12px;padding:8px 8px 0;height:182px;touch-action:pan-y;perspective:900px}#shelf:not(.open) .many{gap:7px;height:158px}
+#room .box{--w:104px;position:relative;flex:0 0 var(--w);display:flex;flex-direction:column-reverse;transition:transform .25s}#room .many .box{--w:82px}#room .box:hover{transform:translateY(-5px)}
 .shell{display:block;border-radius:5px 7px 7px 5px;padding:5px 5px 5px 9px;background:linear-gradient(90deg,#15161c,#3b3e48 5%,#1c1d24 9%,#2a2c35);box-shadow:4px 2px 8px rgba(10,3,0,.5)}
 #stage .cover{width:100%;border-radius:2px;overflow:hidden}.soon .cover{filter:saturate(.35) brightness(.72)}.playing .shell{box-shadow:0 0 0 3px #ffd766,0 0 20px rgba(255,200,90,.7)}
+.spine{display:none}
+#shelf:not(.open) .side{flex-basis:24px;margin-right:-4px}#shelf:not(.open) .many .side{flex-basis:20px}#shelf:not(.open) .side>.shell,#shelf:not(.open) .side>.lbl,#shelf:not(.open) .hid,.open .morebox{display:none}
+#shelf:not(.open) .spine{border-radius:3px 3px 2px 2px;height:138px;background:linear-gradient(90deg,rgba(255,255,255,.28),transparent 25% 75%,rgba(0,0,0,.35)),color-mix(in srgb,var(--c) 58%,#120c10);box-shadow:3px 2px 5px rgba(10,3,0,.45);border:solid #17181f;border-width:5px 2px}
+#shelf:not(.open) .many .spine{height:112px}#shelf:not(.open) .side .spine{display:grid;place-items:center}#shelf .box:not(.side) .spine{display:none}
+.spine b{writing-mode:vertical-rl;font:600 14px/1 var(--round);color:#fff;max-height:122px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.many .spine b{font-size:12.5px;max-height:98px}
+#room .morebox{position:absolute;right:12px;bottom:138px;width:88px;padding:0 4px;background:#f6e3b0;font:700 18px/1.25 var(--hand);text-align:center;color:#2b1608;border-radius:2px;white-space:nowrap}.wide #room .morebox{bottom:148px}
+/* open: a whole bookcase of covers, each standing on its own bit of shelf */
+#shelf.open .case{padding:12px 14px 4px;border-radius:6px;background:linear-gradient(rgba(30,8,0,.25),transparent 30px),#7b4524;box-shadow:inset 0 0 0 5px #a9683a,0 14px 30px rgba(20,4,0,.6)}
+#shelf.open .plank{display:none}#shelf.open .row{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:12px 0;height:auto;padding:4px 0 10px;align-items:end}
+#room #shelf.open .box{padding:0 7px 13px;border-bottom:12px solid #b9743b;box-shadow:inset 0 -1px 0 #6d3a18}#room #shelf.open .box{padding-bottom:0}
+#room #shelf.open .box:hover{transform:none}#shelf.open .shell{transition:transform .2s}#shelf.open .box:hover .shell{transform:translateY(-4px)}
+#shelf.open .side{animation:turn .42s cubic-bezier(.2,.9,.3,1.1) backwards;animation-delay:calc(var(--i)*28ms);transform-origin:0 50%}@keyframes turn{from{transform:rotateY(84deg);opacity:.2}}
 .lbl{font:700 18px/1.25 var(--hand);text-align:center;color:#2b1608;background:#f6e3b0;margin:0 4px 5px;border-radius:2px;white-space:nowrap}
 
 #pegs{position:relative;margin:34px 10px 0;height:112px}
@@ -139,8 +151,16 @@ form.row{flex-wrap:nowrap}.paper form.row{padding:0}
 .wide #win{left:52px;top:52px;width:320px;height:128px}
 .wide #notes{left:44px;top:206px;width:338px;height:234px}.wide .slate{height:100%;padding:10px 14px 0}.wide .chalks{flex:1}.wide .bar{margin-top:4px}.wide #room .bar button{min-height:40px}
 .wide #pegs{left:44px;top:456px;width:338px}
-.wide #shelf{left:898px;top:44px;width:340px}
+.wide #shelf{left:876px;top:30px;width:386px}.wide #room .many .box{--w:86px}.wide #shelf:not(.open) .many{margin-top:13px;height:169px}.wide #shelf:not(.open) .many .spine{height:122px}
+.wide #shelf.open{left:auto;right:18px;width:auto;top:22px}.wide #shelf.open .case{width:calc(var(--cols)*124px + 28px);max-height:690px;overflow-y:auto}
 .wide #cups{left:898px;top:248px;width:340px}.wide #cups .plank{margin:0}
 .wide #flags{left:902px;top:462px;width:336px;gap:0;display:block}.wide #room .pen{width:100%;height:46px;margin-bottom:21px}.wide .pen .t{top:10px}.wide .pen .face{height:38px;top:4px}
 .wide #bean{left:20px;top:610px;width:240px}.wide #bean svg{width:240px;height:174px}.wide #boom{left:1064px;top:632px;width:158px;height:100px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* ---- photos ---- */
+.print{display:block;box-sizing:content-box;width:calc(100% - 18px);max-height:min(62vh,560px);object-fit:contain;background:#fffdf6;border:9px solid #fffdf6;border-bottom-width:26px;box-shadow:0 3px 9px rgba(30,8,0,.35);margin:12px 0}
+.snap .print{max-height:240px}.lost{visibility:hidden}
+#stage .thumb{float:right;width:62px;height:62px;object-fit:cover;border:4px solid #fffdf6;border-bottom-width:9px;margin:0 0 0 10px;transform:rotate(3deg);background:#fffdf6}
+.compose .row,.paper form .row{justify-content:space-between}
+.addpic{position:relative;margin:0;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;color:var(--ink);font-weight:600;font-size:16px;box-shadow:inset 0 0 0 2px var(--line);cursor:pointer;overflow:hidden}.addpic input{position:absolute;inset:0;opacity:0;padding:0;cursor:pointer}.addpic:focus-within{outline:3px solid #2a5ea0;outline-offset:2px}

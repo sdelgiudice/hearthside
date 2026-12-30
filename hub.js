@@ -49,7 +49,7 @@ function shell(){
   $('#app').innerHTML=`${tab==='home'?`<div id="room"><div id="stage">${ROOM}</div></div>`:'<main id="main"></main>'}
    <nav id="remote" aria-label="Remote control">${TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"${tab===k?' aria-current="page"':''}>${n}${k==='friends'&&incoming().length?'<i class="dot" aria-label="new request"></i>':''}</button>`).join('')}</nav>`;
   $('#remote').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)});
-  if(tab==='home'){wire($('#room'));fit()}
+  if(tab==='home'){wire($('#room'));wireShelf();fit()}
 }
 function go(t){tab=t;history.replaceState(null,'','#'+t);scrollTo(0,0);shell();render();if(t==='feed'||t==='home')refresh('wall').then(()=>tab===t&&render())}
 const prof=id=>S.members.find(p=>p.id===id);
@@ -59,7 +59,7 @@ const outgoing=()=>S.friends.filter(f=>f.status==='pending'&&f.requester===Hub.m
 
 async function refresh(what){try{
   const jobs=[];if(!what||what==='members')jobs.push(Hub.members().then(r=>S.members=r));if(!what||what==='friends')jobs.push(Hub.friendships().then(r=>S.friends=r));
-  if(!what||what==='feed')jobs.push(Hub.feed(200).then(r=>S.feed=r));if(!what||what==='wall')jobs.push(Hub.wall().then(r=>S.wall=r));if(!what)jobs.push(Hub.recent().then(r=>S.recent=r).catch(()=>{}),champs());if(!what)for(const g of GAMES)jobs.push(Hub.loadSave(g.id).then(r=>S.saves[g.id]=r).catch(()=>{}));await Promise.all(jobs)}catch(e){fail(e)}}
+  if(!what||what==='feed')jobs.push(Hub.feed(200).then(r=>S.feed=r));if(!what||what==='wall')jobs.push(Hub.wall().then(r=>S.wall=r));if(!what)jobs.push(Hub.hasPhotos().then(r=>photosOK=r).catch(()=>{}),Hub.recent().then(r=>S.recent=r).catch(()=>{}),champs());if(!what)for(const g of GAMES)jobs.push(Hub.loadSave(g.id).then(r=>S.saves[g.id]=r).catch(()=>{}));await Promise.all(jobs)}catch(e){fail(e)}}
 
 function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main');if(m)({boards:rBoards,friends:rFriends,feed:rFeed,me:rMe})[tab](m)}
 
@@ -101,15 +101,16 @@ function rHome(){const me=Hub.me(),env=ART.outside();document.documentElement.da
   /* the TV: whatever you played last, or the box you just picked */
   const L=lastPlayed(),G=GAMES.slice().sort((a,b)=>(L[b.id]||0)-(L[a.id]||0)),g=GAMES.find(x=>x.id===onTV)||G[0],s=sum(g);
   put('#tv',`<div class="set">${ART.tvset(show.map(color),wide)}</div><div class="deco">${ART.deco(env.season)}</div><div id="screen">${ART.scene(g)}<div class="osd"><div class="pz">${L[g.id]?'II LAST PLAYED '+ago(L[g.id]).toUpperCase():'NEW GAME'}</div><div class="n">${esc(g.name)}</div><div class="low"><div class="de">${esc(s||g.tagline)}</div><button id="playbtn" data-act="play" data-id="${g.id}">&#9654; ${s?'Continue':'Play'}</button></div></div><div class="scan"></div></div>`);
-  /* the shelf: every game, with the ones still being made marked */
-  const soon=(window.COMING||[]).filter(c=>!GAMES.some(x=>x.id===c.id)),boxes=[...G.map(x=>({g:x})),...soon.map(x=>({g:x,soon:1}))];
-  put('#shelf',`<div class="row" style="--n:${Math.max(3,Math.min(4,boxes.length))}">${boxes.map(({g:x,soon:q})=>`<button class="box${q?' soon':''}${x.id===g.id?' playing':''}" data-act="${q?'soon':'pick'}" data-id="${x.id}" aria-label="${esc(x.name)}${q?', coming soon':x.id===g.id?', on the TV':''}"><span class="shell">${ART.cover(x)}</span><span class="lbl">${q?'Coming soon':x.id===g.id?'On the TV':L[x.id]?ago(L[x.id]):'New'}</span></button>`).join('')}</div><div class="plank"></div>`);
+  /* the shelf: what you played last faces out, the rest are spines. Panning over them opens the whole shelf. */
+  const soon=(window.COMING||[]).filter(c=>!GAMES.some(x=>x.id===c.id)),boxes=[...G.map(x=>({g:x})),...soon.map(x=>({g:x,soon:1}))],T=boxes.length,face=T>3?3:Math.min(2,T),room=T>3?4:6,hid=Math.max(0,T-face-room);
+  put('#shelf',`<div class="case" style="--cols:${wide?Math.min(5,Math.max(3,T)):3}"><div class="row${T>3?' many':''}">${boxes.map(({g:x,soon:q},i)=>`<button class="box${q?' soon':''}${x.id===g.id?' playing':''}${i>=face?' side':''}${i>=face+room?' hid':''}" data-act="${q?'soon':'pick'}" data-id="${esc(x.id)}" style="--i:${Math.min(i,14)}" aria-label="${esc(x.name)}${q?', coming soon':x.id===g.id?', on the TV':''}"><span class="shell">${ART.cover(x)}</span><span class="spine" style="--c:${esc((x.colors||['#555'])[0])}"><b>${esc(x.name)}</b></span><span class="lbl">${q?'Coming soon':x.id===g.id?'On the TV':L[x.id]?ago(L[x.id]):'New'}</span></button>`).join('')}${hid?`<button class="morebox" data-act="shelf" aria-label="Show all ${T} games">+${hid} more</button>`:''}</div><div class="plank"></div></div>`);
   /* pegs: people who are away, and always one empty peg for someone new */
   const pm=off.length>4?3:off.length,peg=off.slice(0,pm);
   put('#pegs',`<div class="rail"></div><div class="row">${peg.map(p=>`<button class="peg" data-act="who" data-id="${esc(p.id)}" aria-label="${esc(p.display)} is away"><span class="nm" style="font-size:${Math.max(14,nameSize(p.display,18,66))}px">${esc(p.display)}</span>${ART.hung(color(p))}</button>`).join('')}${off.length>pm?`<button class="peg" data-tab2="friends"><span class="nm" style="font-size:18px">+${off.length-pm} more</span>${ART.hung('#8a7a6a')}</button>`:''}<button class="peg" data-act="invite" aria-label="Invite someone new"><span class="nm" style="font-size:18px">invite</span>${ART.spare()}</button></div>`);
   /* chalkboard */
   const N=notes().slice(0,wide?2:3);
-  put('#notes',`<div class="slate"><div class="chalks">${N.map(x=>`<button class="chalk" data-act="note" data-id="${x.id}"><b style="color:color-mix(in srgb,${color(prof(x.user_id))} 45%,#fff)">${esc(who(x.user_id))}</b> <small>${ago(x.created_at)}${x.replies.length?` · ${x.replies.length} back`:''}${x.hearts.length?` · ${x.hearts.length} ♥`:''}</small><span>${esc(x.meta.note)}</span></button>`).join('')||'<p class="chalk">The board is all clean. Be the first to write on it!</p>'}</div><div class="bar"><button data-act="write">✎ Leave a note</button><button data-tab2="feed">See all</button></div></div><div class="tray"></div>`);
+  put('#notes',`<div class="slate"><div class="chalks">${N.map(x=>`<button class="chalk${x.photo?' pic':''}" data-act="note" data-id="${x.id}">${img(x,'thumb')}<b style="color:color-mix(in srgb,${color(prof(x.user_id))} 45%,#fff)">${esc(who(x.user_id))}</b> <small>${ago(x.created_at)}${x.replies.length?` · ${x.replies.length} back`:''}${x.hearts.length?` · ${x.hearts.length} ♥`:''}</small><span>${esc(x.meta.note||'')}</span></button>`).join('')||'<p class="chalk">The board is all clean. Be the first to write on it!</p>'}</div><div class="bar"><button data-act="write">✎ Leave a note</button><button data-tab2="feed">See all</button></div></div><div class="tray"></div>`);
+  develop();
   /* trophies for whoever holds each record, and pennants worked out from what really happened */
   put('#cups',`<div class="row">${S.champs.slice(0,3).map((c,i)=>`<button class="cup" data-act="cup" data-i="${i}" aria-label="${esc(c.b.n)}: ${c.r?esc(who(c.r.user_id)):'up for grabs'}">${ART.trophy(i?i===1?'act':'star':'crown',c.r?color(prof(c.r.user_id)):null,i)}<span class="plate"><b>${esc(c.b.n)}</b>${c.r?esc(who(c.r.user_id)):'Up for grabs'}</span></button>`).join('')}</div><div class="plank"></div>`);
   put('#flags',funny().slice(0,wide?2:3).map((x,i)=>`<button class="pen" data-act="flag" data-i="${i}" style="--r:${[-1.2,1,-.8][i%3]}deg">${ART.pennant(`color-mix(in srgb,${color(x.p)} 78%,#3a1a2a)`,['#ffcf4a','#7fe0d4','#ffb0a0'][i%3],x.art)}<span class="t">${esc(x.t)}</span><span class="by">${esc(x.p.display)}</span></button>`).join(''));
@@ -131,9 +132,37 @@ function funny(){const M=S.members,F=S.feed,out=[],top=(t,art,why,f,src)=>{const
   if(nu)out.push({t:'Newest Player',art:'fries',p:nu,why:`Joined ${ago(nu.created_at)}. Save them a spot on the couch.`});
   return out}
 
+/* ---- the shelf opens when a mouse rests on the spines, a finger slides across them, or a spine is tapped ---- */
+let shelfT=0;
+function shelfOpen(on){const e=$('#shelf');clearTimeout(shelfT);if(e&&e.classList.contains('open')!==on){e.classList.toggle('open',on);e.querySelectorAll('.side').forEach(b=>b.setAttribute('aria-expanded',on))}}
+function wireShelf(){const e=$('#shelf');let x=0,y=0;
+  e.addEventListener('pointerover',v=>{if(v.pointerType!=='mouse')return;clearTimeout(shelfT);const f=e.querySelector('.side');if(f&&!e.classList.contains('open')&&v.clientX>=f.getBoundingClientRect().left-4)shelfT=setTimeout(()=>shelfOpen(true),120)});
+  e.addEventListener('pointerleave',v=>{if(v.pointerType!=='mouse')return;clearTimeout(shelfT);shelfT=setTimeout(()=>shelfOpen(false),350)});
+  e.addEventListener('touchstart',v=>{x=v.touches[0].clientX;y=v.touches[0].clientY},{passive:true});
+  e.addEventListener('touchmove',v=>{const dx=Math.abs(v.touches[0].clientX-x),dy=Math.abs(v.touches[0].clientY-y);if(dx>18&&dx>dy*1.5&&e.querySelector('.side'))shelfOpen(true)},{passive:true})}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open)shelfOpen(false)});
+document.addEventListener('click',e=>{const s=$('#shelf');if(s&&s.classList.contains('open')&&!s.contains(e.target))shelfOpen(false)});
+
+/* ---- photos: shrunk on this device before they're sent, which also strips the location and other hidden details ---- */
+let photosOK=false;const film=new Map(),PIC=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+const img=(x,size)=>x.photo?`<img class="${size==='thumb'?'thumb':'print'}" data-photo="${x.photo}" data-size="${size}" alt="Photo from ${esc(who(x.user_id))}"${size==='thumb'?'':` style="aspect-ratio:${x.ratio}"`}>`:'';
+const eye=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){eye.unobserve(v.target);load(v.target)}}),{rootMargin:'300px'});
+function develop(){document.querySelectorAll('img[data-photo]:not([src])').forEach(i=>film.has(i.dataset.size+i.dataset.photo)?load(i):eye.observe(i))}
+async function load(i){const k=i.dataset.size+i.dataset.photo;if(!film.has(k)){film.set(k,Hub.photo(+i.dataset.photo,i.dataset.size).catch(()=>null));if(film.size>60)film.delete(film.keys().next().value)}
+  const p=film.get(k),d=await p;if(d&&PIC.test(d))i.src=d;else{if(film.get(k)===p)film.delete(k);i.classList.add('lost')}}
+async function shrink(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();
+    const at=(max,q)=>{const s=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)};
+    let size=1280,q=.8,out=at(size,q);while(out.length>420000&&size>500){size*=.85;q=Math.max(.6,q-.05);out=at(size,q)}
+    return{img:out,thumb:at(220,.7),w:im.naturalWidth,h:im.naturalHeight}}
+  catch(e){const x=new Error("That photo couldn't be opened. Try a JPG or a screenshot of it.");x.user=true;throw x}finally{URL.revokeObjectURL(url)}}
+const compose=rows=>`<textarea maxlength="280" rows="${rows}" placeholder="What's new?" aria-label="Your note"></textarea><div class="snap"></div><div class="row">${photosOK?'<label class="addpic"><input type="file" accept="image/*">Add a photo</label>':''}<button class="primary">Put it up</button></div>`;
+document.addEventListener('change',async e=>{const i=e.target.closest('.addpic input');if(!i||!i.files[0])return;const f=i.closest('form'),file=i.files[0],b=f.querySelector('.primary');i.value='';b.disabled=true;
+  try{f._photo=await shrink(file);f.querySelector('.snap').innerHTML=`<img class="print" alt="Your photo"><button type="button" class="link" data-unpic>Remove photo</button>`;f.querySelector('.snap img').src=f._photo.img}catch(x){fail(x)}b.disabled=false});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-unpic]');if(b){const f=b.closest('form');f._photo=null;f.querySelector('.snap').innerHTML=''}});
+
 /* ---- close-ups ---- */
 const sheet=$('#sheet');
-function open(html){sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal()}
+function open(html){sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal();develop()}
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});sheet.addEventListener('close',()=>{sheet.dataset.note=''});
 const card=(p,o)=>`<div class="prof"><span class="mini">${ART.pad(color(p),o)}</span><div><h2>${esc(p.display)}</h2><p class="dim">@${esc(p.username)}</p></div></div>`;
 const ACT={
@@ -142,22 +171,26 @@ const ACT={
   me(){sheet.close();go('me')},
   invite(){open(`<h2>Room for one more</h2><p>${esc(Hub.name)} is invite-only. Make a code, send it to them, and their controller goes up on the wall.</p><button class="primary" data-act="me">Make an invite code</button>`)},
   soon(d){const c=COMING.find(x=>x.id===d.id);open(`<h2>${esc(c.name)}</h2><p>${esc(c.tagline)}</p><p class="dim">Still being made. It will be playable from this shelf when it's ready.</p>`)},
-  pick(d){if(!wide)scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
+  shelf(){shelfOpen(true)},
+  pick(d){shelfOpen(false);if(!wide)scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
   cup(d){const c=S.champs[d.i];open(`<h2>${esc(c.b.n)}</h2><p class="dim">${esc(c.g.name)}</p><p>${c.r?`<b>${esc(who(c.r.user_id))}</b> holds it with ${esc(c.r.hero)}: <b>${esc(c.b.fmt(+c.r.value))}</b>.`:'Nobody has claimed this one yet. It could be you.'}</p><button data-act="scores" data-g="${c.g.id}" data-b="${c.b.id}">See all scores</button>`)},
   scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
   flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
-  write(){open(`<h2>Leave a note</h2><form data-form="note"><textarea maxlength="280" rows="4" placeholder="What's new?" aria-label="Your note" required></textarea><button class="primary">Put it up</button></form>`);sheet.querySelector('textarea').focus()},
+  write(){open(`<h2>Leave a note</h2><form data-form="note">${compose(4)}</form>`);sheet.querySelector('textarea').focus()},
   note(d){noteSheet(+d.id)},
   async heart(d){const x=notes().find(n=>n.id===+d.id);if(!x)return;await social('heart','hearted a note',{to:x.id,on:!x.hearts.includes(Hub.me().id)})},
   async unnote(d){if(d.sure!=='1'){open(`<h2>Take this note down?</h2><p>It comes off the board for everyone.</p><button class="primary" data-act="unnote" data-id="${d.id}" data-sure="1">Take it down</button> <button class="ghost" data-act="close">Keep it</button>`);return}
-    sheet.close();await social('unnote','took down a note',{to:+d.id})},
+    const x=notes().find(n=>n.id===+d.id);sheet.close();if(x&&x.photo)await Hub.removePhoto(x.photo);
+    if(await social('unnote','took down a note',{to:+d.id})){await Hub.removeActivity(+d.id).catch(()=>{});film.clear()}},
 };
 sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)Promise.resolve(ACT[b.dataset.act](b.dataset,b)).catch(fail)});
-addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button');if(!t)return;b.disabled=true;
-  const ok=f.dataset.form==='note'?await social('note',`left a note: “${t.slice(0,150)}”`,{note:t}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
-  b.disabled=false;if(ok){i.value='';i.blur();if(f.dataset.form==='note'&&sheet.open)sheet.close();render()}});
+addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button.primary,button.sm'),pic=f._photo,isNote=f.dataset.form==='note';if(!t&&!pic||b.disabled)return;b.disabled=true;let ok=false,pid=null;
+  try{if(pic)pid=await Hub.addPhoto(pic);
+    ok=isNote?await social('note',t?`left a note: “${t.slice(0,150)}”`:'shared a photo',pic?{note:t,photo:pid,w:pic.w,h:pic.h}:{note:t}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
+    if(!ok&&pid)Hub.removePhoto(pid).catch(()=>{})}catch(x){fail(x)}
+  b.disabled=false;if(ok){i.value='';i.blur();f._photo=null;const n=f.querySelector('.snap');if(n)n.innerHTML='';if(isNote&&sheet.open)sheet.close();render()}});
 const hearth=x=>{const mine=x.hearts.includes(Hub.me().id);return`<button class="heart${mine?' on':''}" data-act="heart" data-id="${x.id}" aria-pressed="${mine}" aria-label="Heart this note">♥ ${x.hearts.length||''}</button>`};
-const thread=x=>`<div class="nhead">${av(prof(x.user_id),'sm')}<b>${esc(who(x.user_id))}</b><small class="dim">${ago(x.created_at)}</small></div><p class="ntext">${esc(x.meta.note)}</p>${x.replies.map(r=>`<p class="reply"><b>${esc(who(r.user_id))}</b> ${esc(r.meta.note)}</p>`).join('')}
+const thread=x=>`<div class="nhead">${av(prof(x.user_id),'sm')}<b>${esc(who(x.user_id))}</b><small class="dim">${ago(x.created_at)}</small></div>${img(x,'img')}${x.meta.note?`<p class="ntext">${esc(x.meta.note)}</p>`:''}${x.replies.map(r=>`<p class="reply"><b>${esc(who(r.user_id))}</b> ${esc(r.meta.note)}</p>`).join('')}
   <div class="nacts">${hearth(x)}${x.user_id===Hub.me().id?`<button class="link" data-act="unnote" data-id="${x.id}">Take down</button>`:''}</div>
   <form class="row" data-form="reply" data-id="${x.id}"><input maxlength="200" placeholder="Write back" aria-label="Write back"><button class="sm">Send</button></form>`;
 function noteSheet(id){const x=notes().find(n=>n.id===id);if(!x)return sheet.close();open(thread(x));sheet.dataset.note=id}
@@ -165,9 +198,9 @@ function noteSheet(id){const x=notes().find(n=>n.id===id);if(!x)return sheet.clo
 /* Notes, replies, hearts and take-downs are all rows in the activity table; this folds them together.
    A take-down only counts when it comes from the person who wrote the note. */
 function notes(){const W=S.wall,str=v=>typeof v==='string'&&v,gone=new Set(W.filter(r=>r.kind==='unnote'&&r.meta).map(r=>r.user_id+'|'+r.meta.to));
-  return W.filter(r=>r.kind==='note'&&r.meta&&str(r.meta.note)&&!gone.has(r.user_id+'|'+r.id)).map(r=>{const h={};
+  return W.filter(r=>r.kind==='note'&&r.meta&&(str(r.meta.note)||r.meta.photo>0)&&!gone.has(r.user_id+'|'+r.id)).map(r=>{const h={};
     for(const x of W)if(x.kind==='heart'&&x.meta&&x.meta.to===r.id&&!(x.user_id in h))h[x.user_id]=!!x.meta.on;// newest first, so the first one seen is current
-    return Object.assign({},r,{hearts:Object.keys(h).filter(k=>h[k]),replies:W.filter(x=>x.kind==='reply'&&x.meta&&x.meta.to===r.id&&str(x.meta.note)).reverse()})})}
+    const n=v=>Number.isFinite(+v)&&+v>0?+v:0;return Object.assign({},r,{photo:n(r.meta.photo),ratio:n(r.meta.w)&&n(r.meta.h)?n(r.meta.w)+'/'+n(r.meta.h):'4/3',hearts:Object.keys(h).filter(k=>h[k]),replies:W.filter(x=>x.kind==='reply'&&x.meta&&x.meta.to===r.id&&str(x.meta.note)).reverse()})})}
 async function social(kind,text,meta){try{await Hub.postActivity({game:'hub',kind,text,meta});await refresh('wall');render();if(sheet.open&&sheet.dataset.note)noteSheet(+sheet.dataset.note);return true}catch(e){fail(e);return false}}
 
 /* ---------------- boards ---------------- */
@@ -196,10 +229,11 @@ function rFriends(m){const me=Hub.me(),fr=myF(),inc=incoming(),out=outgoing(),fi
 /* ---------------- feed ---------------- */
 function feedList(L){return L.length?`<div class="list feed">${L.map(a=>{const p=a.profiles||prof(a.user_id)||{};const g=GAMES.find(x=>x.id===a.game);
   return`<div class="item k-${esc(a.kind)}">${av(p,'sm')}<div class="body"><b>${esc(p.display||'?')}</b> ${esc(a.text)}${g?` <span class="dim small">· ${esc(g.name)}</span>`:''}</div><span class="time">${ago(a.created_at)}</span></div>`}).join('')}</div>`:`<div class="empty">Nothing yet. Boss kills, legendary finds and Hardcore deaths will show up here.</div>`}
-function rFeed(m){const N=notes();
-  m.innerHTML=`<h1>Notes</h1><form class="card" data-form="note"><textarea maxlength="280" rows="2" placeholder="What's new?" aria-label="Your note" required></textarea><button class="primary">Put it up</button></form>
+function rFeed(m){const N=notes(),draft=m.querySelector('.compose');
+  m.innerHTML=`<h1>Notes</h1><form class="card compose" data-form="note">${compose(2)}</form>
   <div class="notes">${N.length?N.map(x=>`<article class="card note">${thread(x)}</article>`).join(''):'<div class="empty">Nothing on the board yet.</div>'}</div>
-  <h2>What everyone's been up to</h2>${feedList(S.feed.slice(0,60))}`;wire(m)}
+  <h2>What everyone's been up to</h2>${feedList(S.feed.slice(0,60))}`;if(draft)m.querySelector('.compose').replaceWith(draft);// keep a half-written note when the board updates
+  wire(m);develop()}
 
 /* ---------------- profile ---------------- */
 async function rMe(m){const me=Hub.me();
@@ -227,6 +261,7 @@ function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)re
   if(d.play){const g=GAMES.find(x=>x.id===d.play);location.href=g.url;return}
   if(d.goboard){bsel.game=d.goboard;return go('boards')}
   if(d.tab2)return go(d.tab2);
+  if(b.matches('.side')&&!$('#shelf').classList.contains('open'))return shelfOpen(true);
   if(d.act)return ACT[d.act](d,b);
   if(d.bg!=null){bsel.game=d.bg;bsel.board=(GAMES.find(x=>x.id===d.bg)||game0).boards[0].id;render();return}
   if(d.bb!=null){bsel.board=d.bb;render();return}if(d.bc!=null){bsel.cls=d.bc;render();return}
@@ -237,7 +272,7 @@ function stopLive(){if(unsub)unsub();unsub=null;clearInterval(hb)}
 function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
   unsub=Hub.subscribe(async(kind,row)=>{const me=Hub.me();if(!me)return;
     if(kind==='activity'){await refresh('feed');if(row&&row.user_id!==me.id){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${esc(row.text)}</span>`)}}
-    else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='note'?'left a note':'wrote back'}</span>`)}}
+    else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='reply'?'wrote back':row.meta&&row.meta.photo?'shared a photo':'left a note'}</span>`)}}
     else if(kind==='friends'){await refresh('friends');if(row&&row.addressee===me.id&&row.status==='pending'){const p=prof(row.requester);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> sent you a friend request</span>`)}if(!typing())shell()}
     else if(kind==='profile'){const i=S.members.findIndex(p=>p.id===row.id);if(i>=0)S.members[i]=Object.assign(S.members[i],row);else await refresh('members')}
     else await refresh();if(tab!=='me'&&tab!=='boards'&&!typing())render()})}
