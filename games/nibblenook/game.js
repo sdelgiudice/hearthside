@@ -182,7 +182,7 @@
 
   /* ================= controls ================= */
   const joy = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, camDrag = { id: null, x: 0, y: 0 }, pinch = { id: null }, taps = {};
-  function uiOpen() { return G.showing || G.deco || !!G.view || !!G.photo || !!document.querySelector('.ov.on') || $('dialog').classList.contains('on'); }
+  function uiOpen() { return G.showing || G.deco || !!G.view || !!G.photo || !!G.fb || !!document.querySelector('.ov.on') || $('dialog').classList.contains('on'); }
   cv.addEventListener('pointerdown', e => {
     AU.unlock(); if (!G.started) return;
     if (G.deco) { NNNook.pointer('down', e); try { cv.setPointerCapture(e.pointerId); } catch (_) {} return; }
@@ -645,6 +645,13 @@
     $('dialog').classList.add('on'); const sd = G.ui && G.ui.npc === npc ? G.ui.side : null; G.ui = { npc, side: sd }; if (npc && npc.scene === G.scene) G.ry = Math.atan2(npc.g.position.x - G.px, npc.g.position.z - G.pz);
   }
   function closeDialog() { $('dialog').classList.remove('on'); G.ui = null; }
+  /* "Send feedback": the hub draws the whole form (Hub.openFeedback). The island's clock is shared and never stops,
+     so "pausing" here means your own game holds still (G.fb counts as a panel being open) until the form closes. */
+  const canFeedback = () => !!(window.Hub && typeof Hub.openFeedback === 'function');
+  async function feedback() {
+    if (!canFeedback() || G.fb) return; if (G.started) { closeAll(); if (G.fish) stopFishing(true); } G.fb = true; G.holding = false; let sent = false;
+    try { sent = await Hub.openFeedback('nibblenook'); } catch (e) {} G.fb = false; if (sent && G.started) toast('💌 Thank you! Your note is on its way.', 3000);
+  }
   function closeAll() { if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) ($('cKeep').disabled ? $('cRel') : $('cKeep')).click(); }
 
   /* ---------- Barnaby & the shop ---------- */
@@ -847,7 +854,7 @@
         <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
         <div class="toggle">Graphics <button class="btn" data-set="q">${quality === 'high' ? 'Pretty' : 'Fast'}</button></div>
         <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
-        <div class="btns" style="justify-content:flex-start"><button class="btn onl" data-hub>Back to Hearthside</button></div>`;
+        <div class="btns" style="justify-content:flex-start">${canFeedback() ? '<button class="btn" data-feedback>💌 Send feedback</button>' : ''}<button class="btn onl" data-hub>Back to Hearthside</button></div>`;
     }, (e, rerender) => {
       const xt = X.menuTabs.find(x => x.k === X.cur.tab); if (xt) { xt.click(e, rerender); return; }
       const b = e.target.closest('button,.cell'); if (!b) return; const d = b.dataset;
@@ -857,6 +864,7 @@
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
       if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
       if (d.set === 'q') { quality = quality === 'high' ? 'low' : 'high'; localStorage.setItem('nibblenook-quality', quality); applyQuality(); rerender(); }
+      if (d.feedback !== undefined) { feedback(); return; }
       if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
       if (d.j) showFishDetail(d.j);
       if (d.say) { sayIt(d.say); $('panel').classList.remove('on'); }
@@ -1021,6 +1029,7 @@
       say('Barnaby', 'Welcome to the island, friend! Look for fish shadows in the water and tap the water to cast there (or tap the big button to cast at the nearest fish). When the bobber dips hard, hook it, then hold to reel. Ease off when the line gets tight!', [{ t: 'Let\u2019s fish!', p: true }], barnaby); }
   };
   $('bHub0').onclick = () => window.ONLINE && ONLINE.exit();
+  { const b = $('bFeed0'); if (b) { b.style.display = canFeedback() ? '' : 'none'; b.onclick = feedback; } }
   requestAnimationFrame(loop);
   boot();
   window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, catchFish, available };
