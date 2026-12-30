@@ -54,13 +54,13 @@
 
   /* ================= save ================= */
   const LOCAL_KEY = 'nibblenook-save';
-  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0 }; }
+  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], setGot: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0 }; }
   let save = fresh();
   function normalize(s) {
     const d = fresh(); if (!s || typeof s !== 'object') return d;
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     s.bag = (s.bag || []).filter(b => b && BYID[b.f]); s.museum = (s.museum || []).filter(id => BYID[id]);
-    if (window.NNNook) NNNook.migrate(s); for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven']) if (!Array.isArray(s[k])) s[k] = [];
+    if (window.NNNook) NNNook.migrate(s); for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven', 'setGot']) if (!Array.isArray(s[k])) s[k] = [];
     s.museumF = s.museumF.filter(id => FINDS[id]); for (const k of Object.keys(s.pack)) if (!FINDS[k] || s.pack[k] <= 0) delete s.pack[k];
     s.stats = Object.assign({ caught: 0, playSec: 0 }, s.stats); if (!s.rods.includes(0)) s.rods.unshift(0);
     return s;
@@ -72,10 +72,13 @@
     out.museum = [...new Set([...a.museum, ...b.museum])];
     for (const [id, j] of Object.entries(other.journal)) { const m = out.journal[id]; out.journal[id] = m ? { n: Math.max(m.n, j.n), best: Math.max(m.best, j.best), small: Math.min(m.small || m.best, j.small || j.best), last: Math.max(m.last || 0, j.last || 0), first: Math.min(m.first || Infinity, j.first || Infinity) } : j; }
     out.stats.caught = Math.max(a.stats.caught, b.stats.caught); out.rods = [...new Set([...a.rods, ...b.rods])].sort();
-    for (const k of ['museumF', 'famGiven', 'wear']) out[k] = [...new Set([...a[k], ...b[k]])];
+    for (const k of ['museumF', 'famGiven', 'wear', 'setGot']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
     for (const [id, j] of Object.entries(other.finds)) { const m = out.finds[id]; out.finds[id] = m ? { n: Math.max(m.n, j.n), first: Math.min(m.first, j.first) } : j; }
     for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(out.decor[id] || 0, n);
     for (const [id, j] of Object.entries(out.journal)) { const o = other.journal[id]; if (o && o.gold) j.gold = Math.max(j.gold || 0, o.gold); }
+    out.stars = Math.max(a.stars || 0, b.stars || 0); out.friend = Object.assign({}, a.friend || {}); for (const [k, v] of Object.entries(b.friend || {})) out.friend[k] = Math.max(out.friend[k] || 0, v);
+    out.story = Object.assign({}, a.story || {}); for (const [k, v] of Object.entries(b.story || {})) out.story[k] = Math.max(out.story[k] || 0, v);
+    { const qa = a.quest, qb = b.quest; out.quest = !qa ? qb : !qb ? qa : qa.w !== qb.w ? (qa.w > qb.w ? qa : qb) : { w: qa.w, n: Math.max(qa.n || 0, qb.n || 0), claimed: !!(qa.claimed || qb.claimed) }; if (!out.quest) delete out.quest; }
     out.famClaim = Math.max(a.famClaim || 0, b.famClaim || 0); out.potN = Math.max(a.potN || 0, b.potN || 0);
     return out;
   };
@@ -126,7 +129,7 @@
   };
   const keys = {};
   /* the door the add-on modules (finds, nook, style, town) come in through */
-  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, shopTabs: [], menuTabs: [], cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; } };
+  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, tapHooks: [], boardTabs: [], shopTabs: [], menuTabs: [], cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; } };
   let me = null; // my avatar
   const netInfo = {};
   let museumRoom = null, nookRoom = null;
@@ -178,7 +181,7 @@
 
   /* ================= controls ================= */
   const joy = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, camDrag = { id: null, x: 0, y: 0 }, pinch = { id: null }, taps = {};
-  function uiOpen() { return G.showing || G.deco || !!document.querySelector('.ov.on') || $('dialog').classList.contains('on'); }
+  function uiOpen() { return G.showing || G.deco || !!G.view || !!G.photo || !!document.querySelector('.ov.on') || $('dialog').classList.contains('on'); }
   cv.addEventListener('pointerdown', e => {
     AU.unlock(); if (!G.started) return;
     if (G.deco) { NNNook.pointer('down', e); try { cv.setPointerCapture(e.pointerId); } catch (_) {} return; }
@@ -201,7 +204,7 @@
       const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .45, 1.2); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
   });
   function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) { camDrag.id = null; pinch.id = null; } if (e.pointerId === pinch.id) pinch.id = null;
-    const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) tapCast(e.clientX, e.clientY); }
+    const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) { if (G.view) X.emit('viewtap', e.clientX, e.clientY); else if (G.interior && !uiOpen()) X.emit('roomtap', e.clientX, e.clientY); else if (uiOpen() || !X.tapHooks.some(h => h(e.clientX, e.clientY))) tapCast(e.clientX, e.clientY); } }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
   const setZoom = d => { G.camD = clamp(d, 11, 38); localStorage.setItem('nibblenook-zoom2', G.camD.toFixed(1)); };
   cv.addEventListener('wheel', e => setZoom(G.camD + e.deltaY * .01), { passive: true });
@@ -266,7 +269,7 @@
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
     if (joy.id !== null) { ix = joy.dx; iz = joy.dy; }
     if (keys.KeyQ) G.yaw += dt * 2; if (keys.KeyR) G.yaw -= dt * 2;
-    const mag = Math.min(1, Math.hypot(ix, iz)) * (keys.ShiftLeft || keys.ShiftRight ? .38 : 1);
+    const mag = Math.min(G.tiptoe ? .42 : 1, Math.hypot(ix, iz)) * (keys.ShiftLeft || keys.ShiftRight ? .38 : 1);   // near a bug you tiptoe by yourself (finds.js)
     const busy = uiOpen() || (G.aim && (G.aim.t > .22 || G.aim.drag)) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
     if (mag > .12 && !busy) {
       if (G.fish) stopFishing();
@@ -287,13 +290,17 @@
      turns it in those shots; it returns to your own angle afterwards. */
   const C = { yaw: 0, pitch: .4, d: 9, tx: 0, ty: 1, tz: 0, ox: 0, oy: 0 };
   const angTo = (a, b) => { let d = (b - a) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return d; };
-  function cineMode() { return G.deco ? 'deco' : G.looking ? 'look' : G.showing || $('catch').classList.contains('on') ? 'catch' : $('dialog').classList.contains('on') && G.ui && G.ui.npc && G.ui.npc.scene === G.scene ? 'talk' : G.fish || (G.aim && !G.aim.touch && G.aim.t > .22) ? 'fish' : null; }
-  let lastCine = null;
+  function cineMode() { return G.deco ? 'deco' : G.view ? 'view' : G.photo ? 'photo' : G.looking ? 'look' : G.showing || $('catch').classList.contains('on') ? 'catch' : $('dialog').classList.contains('on') && G.ui && G.ui.npc && G.ui.npc.scene === G.scene ? 'talk' : G.fish || (G.aim && !G.aim.touch && G.aim.t > .22) ? 'fish' : null; }
+  let lastCine = null; const _vw = new THREE.Vector3();
   function updateCamera(dt) {
     const port = innerHeight > innerWidth, mode = G.started ? cineMode() : null;
+    if (me) me.visible = mode !== 'view';   // step out of the picture while looking closely at an exhibit
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; }
     let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
+    else if (mode === 'view') { const v = G.view; yaw = v.yaw; pitch = v.pitch; d = port ? v.dp || v.d * 1.3 : v.d; tx = v.tx; ty = v.ty; tz = v.tz; if (port) oy = .2; else oy = .15;   // looking closely at an exhibit (tour.js)
+      if (v.follow) { v.follow.getWorldPosition(_vw); tx = _vw.x; ty = _vw.y; tz = _vw.z; } }
+    else if (mode === 'photo') { const p = G.photo; yaw = p.yaw; pitch = p.pitch; d = p.d * (G.camD / 24) * (port ? 1.25 : 1); ty = G.py + 1.25; }   // photo mode: a free camera round you (social.js)
     else if (mode === 'look') { G.ry = G.yaw - .25; yaw = G.yaw; pitch = .08;   // you turn to face the camera, so nobody you were talking to stands in the way
       d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
     else if (mode === 'catch') { yaw = G.ry + .22; pitch = .06; d = port ? 7.6 : 6.4; ty = G.py + 1.75; if (port) oy = .25; else ox = .19; }
@@ -302,6 +309,7 @@
       yaw = a + 1.8 * G.ui.side; pitch = .14; d = port ? 7.5 : 6; tx += dx / 2; tz += dz / 2; ty = G.py + 1.5; oy = port ? .12 : .16; if (G.ui.npc.g.userData.kind === 'heron') { d += 1.6; ty += .45; } }
     else if (mode === 'fish') { const t = G.fish ? G.fish.tg : { x: G.px + Math.sin(G.ry) * 7, z: G.pz + Math.cos(G.ry) * 7 }, reach = Math.hypot(t.x - G.px, t.z - G.pz);   // stay overhead, framing you and the bobber together
       tx = lerp(G.px, t.x, .45); tz = lerp(G.pz, t.z, .45); ty = G.py + .6; d = Math.max(d * .9, (port ? 15 : 12) + reach * .5); }
+    if (!mode && G.bugK > .01 && G.bugAt && !G.interior) { const k = G.bugK; tx = lerp(tx, lerp(G.px, G.bugAt.x, .45), k); tz = lerp(tz, lerp(G.pz, G.bugAt.z, .45), k); d = lerp(d, Math.min(d, port ? 17 : 13), k); pitch = lerp(pitch, Math.min(pitch, .62), k); }   // lean in when a bug is close
     if (mode && mode !== 'deco') { yaw += G.adjY; pitch = clamp(pitch + G.adjP, .05, 1.2); }
     const k = G.snapCam ? 1 : 1 - Math.exp(-dt * (mode ? 3.6 : 7));
     C.yaw += angTo(C.yaw, yaw) * (mode || lastCine !== mode ? k : Math.max(k, G.snapCam ? 1 : 1 - Math.exp(-dt * 9)));
@@ -373,7 +381,9 @@
       spawnT = .45; const calm = G.shadows.filter(s => s.state === 'swim');
       // the little pond keeps its own small stock, so a busy river next door can't leave it empty
       const PD = Wd.POND, atPond = Math.hypot(G.px - PD.x, G.pz - PD.z) < 14 && calm.filter(s => s.water === 'pond').length < 2;
-      if (calm.length < 7 || atPond) { const a = Math.random() * 6.28, d = atPond ? Math.random() * 5.5 : 6 + Math.random() * 18, x = (atPond ? PD.x : G.px) + Math.cos(a) * d, z = (atPond ? PD.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
+      const CP = Wd.CAVE && Wd.CAVE.pool, atCave = !atPond && CP && Math.hypot(G.px - CP.x, G.pz - CP.z) < 12 && calm.filter(s => Math.hypot(s.x - CP.x, s.z - CP.z) < CP.r).length < 2;   // the grotto pool keeps a couple of its own, like the pond
+      const own = atPond ? { x: PD.x, z: PD.z, r: 5.5 } : atCave ? { x: CP.x, z: CP.z, r: CP.r * .8 } : null;
+      if (calm.length < 7 || own) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
         const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > 3.2) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
         const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= 3;
         if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) G.shadows.push(makeShadow(x, z, w, f)); } }
@@ -558,7 +568,7 @@
     const old = j ? j.best : 0, now = Date.now();
     const e = save.journal[f.id] = { n: (j ? j.n : 0) + 1, best: Math.max(old, cm), small: j ? Math.min(j.small || j.best, cm) : cm, first: j ? j.first : now, last: now };
     const firstGold = gold && !(j && j.gold); if (gold || (j && j.gold)) e.gold = (j && j.gold || 0) + (gold ? 1 : 0);
-    if (G.ev.derby) X.emit('derby', f, cm);
+    if (G.ev.derby) X.emit('derby', f, cm); X.emit('caught', f, cm, gold);
     save.stats.caught++; writeSave();
     if (NET) NET.event('show', { f: f.id, cm, g: gold ? 1 : 0 });
     showOff(me, f, gold); me.userData.heldT = 1e9; G.showing = true;
@@ -631,7 +641,7 @@
     $('dialog').classList.add('on'); const sd = G.ui && G.ui.npc === npc ? G.ui.side : null; G.ui = { npc, side: sd }; if (npc && npc.scene === G.scene) G.ry = Math.atan2(npc.g.position.x - G.px, npc.g.position.z - G.pz);
   }
   function closeDialog() { $('dialog').classList.remove('on'); G.ui = null; }
-  function closeAll() { closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) ($('cKeep').disabled ? $('cRel') : $('cKeep')).click(); }
+  function closeAll() { if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) ($('cKeep').disabled ? $('cRel') : $('cKeep')).click(); }
 
   /* ---------- Barnaby & the shop ---------- */
   function talkBarnaby() {
@@ -682,12 +692,13 @@
 
   /* ---------- Odalie & the museum ---------- */
   function talkOdalieOutside() { say('Odalie', save.museum.length + save.museumF.length ? `Welcome back! ${save.museum.length} fish and ${save.museumF.length} curiosities in our collection, thanks to you. Do come in.` : 'Oh! A visitor. I am Odalie, keeper of the island museum. Bring me fish, shells, bugs, sea creatures and treasures we don\u2019t have yet and I\u2019ll give them a lovely home.', [{ t: 'Go inside', p: true, go: () => enter('museum') }, { t: 'Later' }], odalie); }
+  function tour() { if (window.NNTour) NNTour.museum(0, 'Welcome to the tour! Use the arrows to walk on.'); }
   function talkOdalie() {
     const can = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))];
     const canF = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
     const nF = Object.keys(FINDS).length, all = can.length + canF.length;
-    if (!all) { say('Odalie', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`, [{ t: 'Fish journal', go: () => openJournal() }, { t: 'Finds journal', go: () => openMenu('finds') }, { t: 'Bye' }], odalieIn); return; }
-    say('Odalie', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`, [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Not now' }], odalieIn);
+    if (!all) { say('Odalie', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`, [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], odalieIn); return; }
+    say('Odalie', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`, [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], odalieIn);
   }
   function openDonate() {
     openPanel('Donate to the museum', null, null, () => { const ids = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))], fids = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
@@ -697,7 +708,7 @@
   }
   function donateF(id) {
     if (!save.pack[id] || save.museumF.includes(id)) return; const f = FINDS[id];
-    if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS);
+    if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); X.emit('donated'); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS);
     const kindAll = Object.values(FINDS).filter(x => x.kind === f.kind), done = kindAll.every(x => save.museumF.includes(x.id));
     if (window.ONLINE) ONLINE.event('donate', { count: save.museum.length + save.museumF.length, wing: done ? NN_FINDINFO.kinds[f.kind] : null, total: FISH.length + Object.keys(FINDS).length });
     if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; setTimeout(() => X.giveDecor('f_museum_bust'), 2500); }
@@ -706,7 +717,7 @@
   }
   function donate(id) {
     const i = save.bag.findIndex(it => it.f === id); if (i < 0 || save.museum.includes(id)) return;
-    save.bag.splice(i, 1); save.museum.push(id); writeSave(); AU.sfx('donate');
+    save.bag.splice(i, 1); save.museum.push(id); writeSave(); X.emit('donated'); AU.sfx('donate');
     const f = BYID[id]; museumRoom && museumRoom.setFish(save.museum, BYID);
     const wingTotal = FISH.filter(x => x.water === f.water).length, wingHave = save.museum.filter(x => BYID[x].water === f.water).length;
     if (window.ONLINE) ONLINE.event('donate', { fish: f, count: save.museum.length + save.museumF.length, wing: wingHave === wingTotal ? INFO.waters[f.water] : null, total: FISH.length + Object.keys(FINDS).length });
@@ -742,19 +753,43 @@
   }
   function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); return `in the ${INFO.waters[f.water]}, ${parts}`; }
   function talkVillager(n) {
-    const v = n.v, r = requestFor(v); if (!r) { say(v.name, v.hello, [], n); return; }
+    const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return;
+    const vn = window.NNSocial ? `${v.name} ${NNSocial.heartStr(v.id)}` : v.name, tipTx = window.NNSocial ? NNSocial.tip(v) : '';
+    const r = requestFor(v); if (!r) { say(vn, v.hello + tipTx, [], n); return; }
     if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * 2 + 80);
-      if (r.done) { say(v.name, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [], n); return; }
-      if (save.pack[r.f]) { say(v.name, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward} and some bait.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); say(v.name, 'Yay! Thank you thank you!', [], n); } }, { t: 'Not yet' }], n); return; }
-      say(v.name, `${v.hello} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.`, [], n); return; }
-    const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(v.name, v.hello, [], n); return; }
-    if (r.done) { say(v.name, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [], n); return; }
+      if (r.done) { say(vn, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
+      if (save.pack[r.f]) { say(vn, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n); return; }
+      say(vn, `${v.hello} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
+    const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(vn, v.hello, [], n); return; }
+    if (r.done) { say(vn, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
     const has = save.bag.findIndex(it => it.f === r.f);
     if (has >= 0) { const reward = Math.round(f.price * 1.6 + 60);
-      say(v.name, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward} and some bait.`, [{ t: 'Give it', p: true, go: () => { save.bag.splice(has, 1); save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); say(v.name, 'Yay! Thank you thank you!', [], n); } }, { t: 'Not yet' }], n);
+      say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { save.bag.splice(has, 1); save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
       return; }
-    say(v.name, `${v.hello} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.`, [], n);
+    say(vn, `${v.hello} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
   }
+  /* Each islander has a gift set of their own. Every request you fulfil earns one piece you don't have yet, picked at random;
+     since an islander asks for one thing a day, that is one piece per islander per day. save.setGot lists the pieces. */
+  const SETS = {
+    pip: { name: 'Lily Pond', hat: 'lily', decor: ['f_pip_lilyrug', 'f_pip_toadstool', 'f_pip_reedlamp', 'f_pip_fountain', 'f_pip_fireflies', 'w_pip_cattails'] },
+    marigold: { name: 'Sunny Garden', hat: 'sunflower', decor: ['f_mar_cart', 'f_mar_sunflower', 'f_mar_bench', 'f_mar_blanket', 'f_mar_cans', 'w_mar_pressed'] },
+    tuck: { name: 'Old Mariner', hat: 'souwester', decor: ['f_tuck_chest', 'f_tuck_scope', 'f_tuck_bottle', 'f_tuck_barrel', 'f_tuck_anchor', 'w_tuck_wheel'] } };
+  const setOf = v => SETS[v.id] || SETS[v.name.toLowerCase()];
+  function setPieces(v) { const s = setOf(v); if (!s) return []; const D = (window.NN_DECORINFO || {}).byId || {};
+    return [{ k: 'hat:' + s.hat, name: (A.WEAR.hat.find(h => h.id === s.hat) || {}).name || 'Hat', hat: s.hat }, ...s.decor.filter(id => D[id]).map(id => ({ k: id, name: D[id].name, decor: id }))]; }
+  function setGift(v, n) {
+    X.emit('helped', v);
+    const s = setOf(v), all = setPieces(v), left = all.filter(p => !save.setGot.includes(p.k));
+    if (!s || !left.length) { save.shells += 150; writeSave(); say(v.name, 'Yay! Thank you thank you! You already have everything I make, so here are some extra shells. 🐚 150', [], n); return; }
+    const p = left[Math.floor(Math.random() * left.length)]; save.setGot.push(p.k);
+    if (p.hat) { if (!save.wear.includes(p.k)) save.wear.push(p.k); } else save.decor[p.decor] = (save.decor[p.decor] || 0) + 1;
+    const done = left.length === 1; if (done) save.shells += 500; writeSave(); AU.sfx('rare');
+    if (done && window.ONLINE) ONLINE.event('set', { who: v.name, set: s.name });
+    say(v.name, `Yay! Thank you thank you! I ${p.hat ? 'made' : 'saved'} this for you: ${/^[AEIOU]/.test(p.name) ? 'an' : 'a'} ${p.name}! ${p.hat ? 'Find it under Menu, Me.' : 'It\u2019s waiting in your nook.'}\n${done ? `🎉 That\u2019s my whole ${s.name} set! Here are 🐚 500 too.` : `That\u2019s ${all.length - left.length + 1} of ${all.length} from my ${s.name} set. Bring what I ask for tomorrow and there\u2019ll be another.`}`, [{ t: 'Thank you!', p: true }, { t: 'See the set', go: () => openSet(v) }], n);
+  }
+  function openSet(v) { const s = setOf(v), all = setPieces(v), got = all.filter(p => save.setGot.includes(p.k)).length;
+    openPanel(`${v.name}\u2019s ${s.name} set`, null, null, () => `<p>${v.name} gives you one piece, picked at random, each time you bring what ${v.name} asks for. That is one a day. ${got >= all.length ? '<b>You have the whole set!</b>' : `<b>${got} of ${all.length}</b> so far.`}</p>` +
+      all.map(p => { const has = save.setGot.includes(p.k); return `<div class="row${has ? '' : ' locked'}">${p.decor && window.NNNook ? `<img class="th${has ? '' : ' unk'}" data-thumb="${p.decor}" width="56" height="56" alt="">` : `<span class="seticon">${has ? '👒' : '❔'}</span>`}<div class="grow"><b>${has ? p.name : '???'}</b><small>${has ? (p.hat ? 'Hat · wear it under Menu, Me' : 'For your nook · place it with the 🛠 button at home') : p.hat ? 'A hat' : p.decor[0] === 'w' ? 'Something for the wall' : 'Something for the floor'}</small></div><b>${has ? '✅' : ''}</b></div>`; }).join(''), () => {}); }
   function requestsCheck(id) { for (const v of VILLAGERS) { const r = save.requests[v.id]; if (r && !r.done && r.f === id) { toast(`${v.name} was hoping for a ${thingName(r.f)}!`, 2600); return; } } }
 
   /* ---------- weekly tourney ---------- */
@@ -902,6 +937,7 @@
     const F = G.fish; let lab = 'Cast', dim = false, hint = '';
     if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : 'Reel in'; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) lab = it.label; else if (G.interior) { lab = '·'; dim = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1) hint = ''; } }
+    if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
     else if (!F && !hint && TOUCH && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = 'Tap the water to cast there';
     if (bAct.firstChild.textContent !== lab) bAct.firstChild.textContent = lab; bAct.classList.toggle('dim', dim);
@@ -945,7 +981,7 @@
     const envr = Wd.update(dt, cam, { x: G.px, z: G.pz });
     if (G.interior) G.interior.update(dt, G.t);
     // sound scene
-    let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (w.type === 'sea' || w.type === 'pier') sea += .2; else if (w.type !== 'pond') river += .2; } }
+    let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (['sea', 'pier', 'deep', 'reef', 'cave'].includes(w.type)) sea += .2; else if (w.type !== 'pond' && w.type !== 'lake') river += .2; } }
       sea = Math.max(sea, clamp(1 - Wd.islandInland(G.px, G.pz) / 14, 0, 1) * .8); const fd = Math.hypot(G.px - Wd.fall.x, G.pz - Wd.fall.z); river = Math.max(river, clamp(1 - fd / 18, 0, 1)); }
     AU.setScene({ part: c.part, weather: c.weather, season: c.season, sea: clamp(sea, 0, 1), river: clamp(river, 0, 1), indoors: G.area !== 'island' });
     R.render(G.scene, cam);
@@ -962,12 +998,12 @@
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { toast, say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
-      hotToday, findPrice, thingName, requestsCheck,
+      hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown]) if (m && m.init) m.init(X);
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial]) if (m && m.init) m.init(X);
     if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
     X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';

@@ -62,6 +62,10 @@
       if (kind === 'find') { if (d.first) score('finds', id, this.myName(), d.count); if (d.first && d.find.rarity >= 4) post('loot', `found a ${RARE[d.find.rarity]} ${d.find.name}!`); }
       if (kind === 'donateF' && d.count === d.total) post('boss', 'filled the museum\u2019s whole cabinet of curiosities!');
       if (kind === 'fam') score('famtank', id, this.myName(), d.ids.length, { meta: { ids: d.ids } });
+      if (kind === 'questN') score(d.board, id, this.myName(), d.n);
+      if (kind === 'quest') post('act', `helped finish the family quest: ${d.text}!`);
+      if (kind === 'bestie') post('level', `became best friends with ${d.who}. 💛`);
+      if (kind === 'set') post('loot', `collected ${d.who}\u2019s whole ${d.set} gift set!`);
       if (kind === 'famLevel') post('act', `helped the family aquarium reach ${d.n} species. New on the island: ${d.what}!`);
       if (kind === 'derby') score(d.board, id, this.myName(), d.pts, { meta: { f: d.fish.id } });
       if (kind === 'derbyWin') post('boss', `won the fishing derby with ${d.pts} points!`);

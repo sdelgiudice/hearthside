@@ -6,8 +6,8 @@
 (function(){
   const W = () => window.NNWorld;
   const lam = o => new THREE.MeshLambertMaterial(o);
-  const WATERS = ['sea', 'pier', 'mouth', 'river', 'pond', 'cliff', 'lake', 'reef', 'deep'];
-  const TINT = { sea: '#4fa8d0', pier: '#3a80b8', mouth: '#5ab8b0', river: '#6ac8e0', pond: '#5aa890', cliff: '#7ad0e8', lake: '#8ad0f0', reef: '#5ad8c8', deep: '#2a5a98' };
+  const WATERS = ['sea', 'pier', 'mouth', 'river', 'pond', 'cliff', 'lake', 'reef', 'deep', 'cave'];
+  const TINT = { sea: '#4fa8d0', pier: '#3a80b8', mouth: '#5ab8b0', river: '#6ac8e0', pond: '#5aa890', cliff: '#7ad0e8', lake: '#8ad0f0', reef: '#5ad8c8', deep: '#2a5a98', cave: '#7a6ad0' };
 
   function room(scene, w, d, h, floorTex, wallTex, floorRep, wallColor) {
     const ft = floorTex.clone(); ft.needsUpdate = true; ft.repeat.set(w / floorRep, d / floorRep);
@@ -71,7 +71,7 @@
     // rug runner and plinth
     const rug = new THREE.Mesh(new THREE.PlaneGeometry(3, 8), lam({ color: '#8a3a3a' })); rug.rotation.x = -Math.PI / 2; rug.position.set(0, .02, 8); scene.add(rug);
     door(scene, 0, D / 2 - .1, Math.PI);
-    const pos = [[-13, -9.5], [-4.5, -9.5], [4.5, -9.5], [13, -9.5], [-17.5, 1], [17.5, 1], [-8, -1], [0, -1], [8, -1]];
+    const pos = [[-13, -9.5], [-4.5, -9.5], [4.5, -9.5], [13, -9.5], [-17.5, 1], [17.5, 1], [-8, -1], [0, -1], [8, -1], [-9.5, 6]];   // the tenth (Sea Cave) stands front left, clear of the door, the rug and Odalie
     const tanks = [], colliders = [];
     WATERS.forEach((wt, i) => {
       const [x, z] = pos[i]; const side = Math.abs(x) > 15;
@@ -87,21 +87,22 @@
     const curator = { x: 4, z: 6 };
     // the cabinet of curiosities: everything that isn't a fish, along the back wall above the tanks
     const cab = new THREE.Group(); scene.add(cab); let cabLabel = null;
+    const cabs = [];
     function setFinds(ids, byId) {
-      while (cab.children.length) cab.remove(cab.children[0]); const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
+      while (cab.children.length) cab.remove(cab.children[0]); cabs.length = 0; const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
       const kinds = Object.keys(NN_FINDINFO.kinds), groups = kinds.map(k => all.filter(f => f.kind === k)), cols = groups.map(g => Math.ceil(g.length / 2)), step = Math.min(1.3, (Wd - 6) / (cols.reduce((a, b) => a + b, 0) + kinds.length * .8));
       let x = -(cols.reduce((a, b) => a + b, 0) + (kinds.length - 1) * .8) * step / 2;
       groups.forEach((g, gi) => { const w = cols[gi] * step, have = g.filter(f => ids.includes(f.id)).length;
-        const back = new THREE.Mesh(new THREE.PlaneGeometry(w + .3, 2.5), lam({ color: have === g.length ? '#f6e6b4' : '#efe6d2' })); back.position.set(x + w / 2, 5.4, -D / 2 + .08); cab.add(back);
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(w + .3, 2.5), lam({ color: have === g.length ? '#f6e6b4' : '#efe6d2' })); back.position.set(x + w / 2, 5.4, -D / 2 + .08); cab.add(back); const cb = { kind: kinds[gi], x: x + w / 2, z: -D / 2 + .1, w: w + .6, back, sprites: [] }; cabs.push(cb);
         const fr = new THREE.Mesh(new THREE.PlaneGeometry(w + .6, 2.8), lam({ color: '#6a4a30' })); fr.position.set(x + w / 2, 5.4, -D / 2 + .05); cab.add(fr);
         g.forEach((f, i) => { const on = ids.includes(f.id), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, color: on ? '#ffffff' : '#000000', opacity: on ? 1 : .14 }));
-          sp.scale.set(step * .86, step * .86, 1); sp.position.set(x + (i % cols[gi] + .5) * step, i < cols[gi] ? 5.98 : 4.82, -D / 2 + .3); cab.add(sp); });
+          sp.scale.set(step * .86, step * .86, 1); sp.position.set(x + (i % cols[gi] + .5) * step, i < cols[gi] ? 5.98 : 4.82, -D / 2 + .3); cab.add(sp); cb.sprites.push({ id: f.id, o: sp }); });
         const lb = NNActors.label(`${NN_FINDINFO.kinds[kinds[gi]]} · ${have}/${g.length}`, { h: .36, bg: have === g.length ? '#f0a83a' : undefined, fg: have === g.length ? '#4a3526' : undefined }); lb.position.set(x + w / 2, 6.86, -D / 2 + .35); cab.add(lb);
         x += w + .8 * step; });
     }
 
     return {
-      kind: 'museum', scene, tanks, colliders, curator, setFinds, camMax: 17,
+      kind: 'museum', scene, tanks, colliders, curator, setFinds, cabs, camMax: 17,
       spawn: { x: 0, z: D / 2 - 2.2, ry: Math.PI }, exit: { x: 0, z: D / 2 - .4, r: 1.6 },
       bounds: { x0: -Wd / 2 + .7, x1: Wd / 2 - .7, z0: -D / 2 + .7, z1: D / 2 - .6 },
       setFish(museumIds, byId) {

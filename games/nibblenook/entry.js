@@ -5,7 +5,7 @@ GAMES.push({
   tagline: 'A cozy island where every nibble could be something rare. Fish, collect and show off with family.',
   url: 'games/nibblenook/index.html',
   colors: ['#5fb8cc', '#14324a'],           // card gradient: light, dark
-  classes: { sea: 'Sea', pier: 'Pier', mouth: 'River Mouth', river: 'River', pond: 'Pond', cliff: 'Clifftop', lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse' },
+  classes: { sea: 'Sea', pier: 'Pier', mouth: 'River Mouth', river: 'River', pond: 'Pond', cliff: 'Clifftop', lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse', cave: 'Sea Cave' },
   diffs: [],
   boards: [
     { id: 'biggest', n: 'Biggest catch', fmt: v => Number(v) + ' cm' },

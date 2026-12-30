@@ -5,6 +5,7 @@
      kind  tank | orn | sub | back | light | floor | wall | paper | flr
      src   'shop' (Barnaby sells it), 'start' (everyone owns it), or an exclusive source
            'treasure' | 'event' | 'family' | 'gold' | 'derby' | 'museum' (price is then its flavour value)
+           'pip' | 'marigold' | 'tuck' are the islanders' gift sets (five floor pieces and one wall piece each)
      w, d  footprint in units (multiples of 0.5); wall things have only w (width along the wall) and y (hang height) */
 (function () {
   'use strict';
@@ -118,6 +119,22 @@
   F('f_statue_fish', 'Great Catch Statue', 1.5, 1.5, 4000, 'family', {}, 'A leaping fish in bronze, earned together as a family.');
   F('f_chest_big', 'Captain\'s Chest', 1.5, 1, 2500, 'treasure', {}, 'A real treasure chest, still glittering inside.');
   F('f_museum_bust', 'Curator\'s Thanks', 1, 1, 2000, 'museum', {}, 'A little heron statuette, with thanks from the museum.');
+  /* gift sets from the islanders (not sold: each fulfilled request brings a piece) */
+  F('f_pip_lilyrug', 'Lily Pad Rug', 2.5, 2.5, 700, 'pip', { solid: false }, 'A giant lily pad for your floor. Pip says it\'s the best seat in any pond.');
+  F('f_pip_toadstool', 'Toadstool Seat', 1, 1, 600, 'pip', {}, 'A plump pink toadstool, just the right height for a good long think.');
+  F('f_pip_reedlamp', 'Reed Lamp', 1, 1, 900, 'pip', { light: true }, 'Woven from pond reeds, it glows like the last light over the water.');
+  F('f_pip_fountain', 'Pond Stone Fountain', 1.5, 1.5, 1200, 'pip', {}, 'Smooth pond stones stacked by a patient frog, with a trickle that never tires.');
+  F('f_pip_fireflies', 'Firefly Jar', 1, 1, 1000, 'pip', { light: true }, 'Friendly fireflies on an old stump. They stay because they like it here.');
+  F('f_mar_cart', 'Flower Cart', 2, 1, 1200, 'marigold', {}, 'Marigold\'s little cart, brimming with blooms in every sunny colour.');
+  F('f_mar_sunflower', 'Potted Sunflower', 1, 1, 700, 'marigold', {}, 'A great big sunflower that always seems to be smiling at you.');
+  F('f_mar_bench', 'Garden Bench', 2, 1, 1000, 'marigold', {}, 'A painted bench with a sunny cushion, for watching the flowers grow.');
+  F('f_mar_blanket', 'Picnic Blanket', 2.5, 2, 800, 'marigold', { solid: false }, 'Yellow checks, a plate of sandwiches and nowhere at all to be.');
+  F('f_mar_cans', 'Watering Can Stand', 1, 1, 600, 'marigold', {}, 'Three cheerful cans, lined up and ready for a thirsty garden.');
+  F('f_tuck_chest', 'Sea Chest', 1.5, 1, 1200, 'tuck', {}, 'Tuck\'s old sea chest. It smells of salt, tar and a hundred voyages.');
+  F('f_tuck_scope', 'Brass Telescope', 1, 1, 1100, 'tuck', {}, 'Polished brass on sturdy legs, for spotting sails on the horizon.');
+  F('f_tuck_bottle', 'Ship in a Bottle', 1, 1, 1000, 'tuck', {}, 'A tiny ship under full sail. Tuck won\'t say how it got in there.');
+  F('f_tuck_barrel', 'Barrel Table', 1, 1, 700, 'tuck', {}, 'An old cask with a round top, a chart and a mug. Pull up a stool.');
+  F('f_tuck_anchor', 'Rope and Anchor', 1.5, 1, 900, 'tuck', {}, 'An anchor resting against its post, with the rope coiled just so.');
 
   /* ---------------- wall things (y = hang height of the centre) ---------------- */
   Wl('w_plaque', 'Trophy Plaque', 1.5, 2.3, 200, 'shop', { show: 'fish' }, 'Mount your proudest catch for everyone to admire.');
@@ -131,6 +148,9 @@
   Wl('w_lifering', 'Life Ring', 1, 2.3, 130, 'shop', {}, 'Red and white and ready, just in case.');
   Wl('w_map', 'Treasure Map', 1.5, 2.3, 900, 'treasure', {}, 'X marks the spot. Somebody already dug it up: you!');
   Wl('w_lights', 'Fairy Lights', 4, 3.6, 280, 'shop', { light: true }, 'A string of twinkly lights in sweet-shop colours.');
+  Wl('w_pip_cattails', 'Cattail Wreath', 1.5, 2.4, 800, 'pip', {}, 'Reeds and cattails woven into a ring, with a pond lily tucked in.');
+  Wl('w_mar_pressed', 'Pressed Flower Frame', 1, 2.4, 600, 'marigold', {}, 'Three of Marigold\'s favourite flowers, pressed flat and kept forever.');
+  Wl('w_tuck_wheel', 'Old Mariner\'s Wheel', 1.5, 2.4, 1100, 'tuck', {}, 'A ship\'s wheel that steered through many a storm, home at last on your wall.');
 
   /* ---------------- wallpaper ---------------- */
   P('p_wood', 'Cabin Planks', 0, 'start', 'Honest wooden planks, warm and simple.');
@@ -149,7 +169,7 @@
 
   var INFO = {
     kinds: { tank: 'Tanks', orn: 'Tank ornaments', sub: 'Tank floors', back: 'Tank backdrops', light: 'Tank lights', floor: 'Furniture', wall: 'Wall things', paper: 'Wallpaper', flr: 'Flooring' },
-    sources: { shop: 'Barnaby\'s shop', start: 'Yours from the start', treasure: 'Found treasure', event: 'Island events', family: 'Family aquarium', gold: 'Golden catches', derby: 'Fishing derby', museum: 'Museum gift' },
+    sources: { shop: 'Barnaby\'s shop', start: 'Yours from the start', treasure: 'Found treasure', event: 'Island events', family: 'Family aquarium', gold: 'Golden catches', derby: 'Fishing derby', museum: 'Museum gift', pip: 'A gift from Pip', marigold: 'A gift from Marigold', tuck: 'A gift from Tuck' },
     byId: {}
   };
   DECOR.forEach(function (r) { if (!INFO.byId[r.id]) INFO.byId[r.id] = r; });

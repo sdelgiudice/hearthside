@@ -7,7 +7,7 @@
   const PLACES = () => { const S = NNWorld.SPOTS, P = NNWorld.PIER();
     return [ { x: S.shop.x, z: S.shop.z, i: '🐚', n: 'Shop' }, { x: S.museum.x, z: S.museum.z, i: '🏛️', n: 'Museum' }, { x: S.nook.x, z: S.nook.z, i: '🏠', n: 'Your nook' }, { x: S.board.x, z: S.board.z, i: '📌', n: 'Notices' }, { x: S.point.x, z: S.point.z, i: '🗼', n: 'Lighthouse' } ]; };
   const WATERS = () => { const P = NNWorld.PIER(), Q = NNWorld.POND;
-    return { sea: [-2, 41], pier: [P.end.x + 7, P.end.z + 1], mouth: [-20, 27], river: [-14, 7], pond: [Q.x, Q.z], cliff: [-11, -19], lake: [NNWorld.LAKE.x, NNWorld.LAKE.z], reef: [NNWorld.REEF.x - 5, NNWorld.REEF.z + 5], deep: [S2().x + 4, S2().z + 9] }; };
+    return { sea: [-2, 41], pier: [P.end.x + 7, P.end.z + 1], mouth: [-20, 27], river: [-14, 7], pond: [Q.x, Q.z], cliff: [-11, -19], lake: [NNWorld.LAKE.x, NNWorld.LAKE.z], reef: [NNWorld.REEF.x - 5, NNWorld.REEF.z + 5], deep: [S2().x + 4, S2().z + 9], cave: [NNWorld.CAVE.x + 1, NNWorld.CAVE.z + 8.4] }; };
   const S2 = () => NNWorld.SPOTS.point;
   let base = null, baseSeason = -1;
   function paint(season) {
@@ -19,7 +19,8 @@
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = X0 + (i + .5) / N * SPAN, z = Z0 + (j + .5) / N * SPAN, h = hs[j * N + i], k = (j * N + i) * 4; let c3;
       const w = W.waterAt(x, z);
-      if (w) c3 = w.type === 'reef' ? [150, 226, 214] : w.type === 'deep' ? [70, 150, 196] : w.type === 'sea' || w.type === 'pier' ? (h > -1.4 ? [128, 206, 222] : [92, 178, 208]) : w.type === 'fall' ? [236, 250, 255] : [96, 190, 224];
+      if (w) c3 = w.type === 'reef' ? [150, 226, 214] : w.type === 'cave' ? (h > -1.9 ? [176, 176, 240] : [124, 150, 218]) : w.type === 'deep' ? [70, 150, 196] : w.type === 'sea' || w.type === 'pier' ? (h > -1.4 ? [128, 206, 222] : [92, 178, 208]) : w.type === 'fall' ? [236, 250, 255] : [96, 190, 224];
+      else if (Math.hypot(x - W.CAVE.x, z - W.CAVE.z) < W.CAVE.r + 2) c3 = h > .45 ? [170, 164, 180] : [226, 212, 176];      // the sea cave islet: grey rock, pale beach
       else if (h < .62) c3 = [242, 222, 168]; else c3 = h > 2.6 ? high : grass;
       const e = Math.abs(h - hs[j * N + Math.min(N - 1, i + 1)]) + Math.abs(h - hs[Math.min(N - 1, j + 1) * N + i]);
       const dk = !w && e > .3 ? .62 : 1;                 // cliffs

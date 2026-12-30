@@ -1,0 +1,188 @@
+'use strict';
+/* ============ Nibble Nook · doing things together ============
+   NNSocial holds three add-ons:
+   1. Family quests: one shared goal a real week (same week as the tourney). Everyone's count goes to board
+      `quest-<week>`; the family total is the sum. Reaching it lets each helper claim a reward and a quest star.
+   2. Islander friendships: hearts for Pip, Marigold and Tuck that grow from a daily hello and from bringing
+      what they ask for. Each heart tells a bit of their story and unlocks a perk (daily present, tips, visits).
+   3. Photo mode: a free camera round you, poses, a framed snapshot you can save or share, a small album.
+   Save: save.quest {w, n, claimed}, save.stars, save.friend {id: points}, save.friendDay {id: day},
+         save.story {id: hearts told}. The album lives on this device only (localStorage). */
+(function () {
+  const $ = id => document.getElementById(id);
+  let X, G, save;
+
+  /* ================= 1. family quests ================= */
+  const QUESTS = [
+    { k: 'fish', goal: 60, text: 'Catch 60 fish together', unit: 'fish' },
+    { k: 'water', goal: 30, text: w => `Catch 30 fish from the ${w} together`, unit: 'fish' },
+    { k: 'metres', goal: 25, text: 'Land 25 metres of fish together', unit: 'm' },
+    { k: 'rare', goal: 10, text: 'Catch 10 rare (or rarer) fish together', unit: 'fish' },
+    { k: 'bugs', goal: 20, text: 'Net 20 bugs together', unit: 'bugs' },
+    { k: 'beach', goal: 30, text: 'Gather 30 shells, treasures and sea creatures together', unit: 'finds' },
+    { k: 'donate', goal: 12, text: 'Give the museum 12 new things together', unit: 'things' },
+    { k: 'help', goal: 8, text: 'Bring islanders 8 things they asked for, together', unit: 'favours' }
+  ];
+  const REWARD = { shells: 800, bait: 5 };
+  let fam = [], famWeek = -1, loading = false;
+  function quest(week) { const q = QUESTS[Math.floor(X.hash32(week * 131 + 7) * QUESTS.length) % QUESTS.length], ws = Object.keys(X.INFO.waters), w = ws[Math.floor(X.hash32(week * 57 + 3) * ws.length) % ws.length];
+    return { k: q.k, goal: q.goal, unit: q.unit, water: w, text: typeof q.text === 'function' ? q.text(X.INFO.waters[w]) : q.text }; }
+  function mine() { const w = X.weekIdx(); if (!save.quest || save.quest.w !== w) { const old = save.quest; save.quest = { w, n: 0, claimed: false }; if (old && old.n > 0 && !old.claimed) settleOld(old); } return save.quest; }
+  const shown = n => Math.floor(n * 10) / 10;
+  function total() { const me = window.ONLINE ? ONLINE.myId() : null; let t = mine().n; if (famWeek === mine().w) for (const r of fam) if (r.user_id !== me) t += r.n; return t; }
+  async function load() {
+    if (loading || !window.ONLINE || !ONLINE.board) return; loading = true; const w = mine().w;
+    try { const rows = await ONLINE.board('quest-' + w, 50); fam = rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero || 'Family', n: Number(r.value) / 10 })); famWeek = w; } catch (e) {}
+    loading = false; announce();
+  }
+  /* last week's quest: if the family made it and I helped but never claimed, the reward still comes */
+  async function settleOld(old) {
+    if (!window.ONLINE || !ONLINE.board) return;
+    try { const rows = await ONLINE.board('quest-' + old.w, 50), t = rows.reduce((a, r) => a + Number(r.value) / 10, 0);
+      if (t >= quest(old.w).goal) { give(); X.toast('🌟 Last week\u2019s family quest was finished! Your reward is here.', 4200); } } catch (e) {}
+  }
+  function give() { save.shells += REWARD.shells; save.bait += REWARD.bait; save.stars = (save.stars || 0) + 1; X.writeSave(); X.AU.sfx('rare'); }
+  function announce() { const q = quest(mine().w); if (total() < q.goal) return; const flag = 'nibblenook-quest-done-' + mine().w;
+    if (!localStorage.getItem(flag)) { localStorage.setItem(flag, '1'); if (mine().n > 0) { X.toast('🌟 The family quest is complete! Claim your reward at the notice board.', 5000); if (window.ONLINE && fam.length) ONLINE.event('quest', { text: q.text }); } } }
+  function add(n) {
+    const q = quest(mine().w), before = total(); save.quest.n = Math.round((save.quest.n + n) * 10) / 10; X.writeSave();
+    if (window.ONLINE) ONLINE.event('questN', { board: 'quest-' + save.quest.w, n: Math.round(save.quest.n * 10) });
+    const after = total(); for (const m of [.25, .5, .75]) if (before < q.goal * m && after >= q.goal * m) X.toast(`🌟 Family quest: ${Math.round(m * 100)}% of the way there!`, 3000);
+    if (before < q.goal && after >= q.goal) announce();
+  }
+  function questHTML() {
+    const q = quest(mine().w), t = Math.min(total(), q.goal), done = total() >= q.goal, me = window.ONLINE ? ONLINE.myId() : null;
+    const rows = [{ name: 'You', n: mine().n }, ...(famWeek === mine().w ? fam.filter(r => r.user_id !== me) : [])].filter(r => r.n > 0).sort((a, b) => b.n - a.n);
+    const left = Math.max(0, Math.ceil(((mine().w + 1) * 604800000 + 345600000 - Date.now()) / 86400000));
+    setTimeout(load, 0);
+    return `<p>One goal for the whole family each week. Everything you each do counts towards it, whenever you play.</p>
+      <div class="sec">This week · ${left} day${left === 1 ? '' : 's'} left</div><p><b>${q.text}</b></p>
+      <div class="prog"><i style="width:${Math.min(100, t / q.goal * 100)}%"></i><b>${shown(t)} / ${q.goal} ${q.unit}${done ? ' · done!' : ''}</b></div>
+      ${done ? (mine().claimed ? '<p>✅ You\u2019ve claimed this week\u2019s reward. A new quest starts on Monday.</p>' : mine().n > 0 ? `<div class="row"><div class="grow"><b>🎁 Quest complete!</b><small>🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star for everyone who helped.</small></div><button class="btn p" data-qclaim>Claim</button></div>` : '<p>The family finished it! Help with next week\u2019s quest to share the reward.</p>') : `<p class="small dim">Reward for everyone who helps: 🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star.</p>`}
+      <div class="sec">Who has helped</div>${rows.map(r => `<div class="row"><div class="grow"><b>${X.esc(r.name)}</b></div><b>${shown(r.n)} ${q.unit}</b></div>`).join('') || '<p class="dim">No one yet. Be the first!</p>'}
+      <p class="small dim">🌟 Your quest stars: <b>${save.stars || 0}</b></p>`;
+  }
+  function questClick(e, rerender) { if (!e.target.closest('[data-qclaim]')) return; const q = quest(mine().w); if (mine().claimed || total() < q.goal || mine().n <= 0) return; save.quest.claimed = true; give(); X.toast(`🌟 🐚 ${REWARD.shells}, ${REWARD.bait} bait and a quest star!`, 3600); rerender(); }
+
+  /* ================= 2. islander friendships ================= */
+  const HEARTS = [3, 8, 15, 25, 40];   // points needed for each heart
+  const STORY = {
+    pip: ['You know what? You\u2019re fun. I\u2019m going to count you as a friend. Ribbit!',
+      'I\u2019ll tell you a secret: I\u2019m scared of the deep end of the pond. I sit on my lily pad and pretend I\u2019m guarding it. From now on I\u2019ll save you a little present each day.',
+      'When I was a tadpole I got swept all the way down the river in a storm. Barnaby scooped me out with a soup ladle! That\u2019s why I watch the water so closely. I\u2019ll tell you what I see out there.',
+      'I\u2019ve been practising a song for the summer festival. It only has one note so far, but it\u2019s a good note. Could I come and practise at your nook sometimes?',
+      'I did it! I swam right across the deep end this morning. I only did it because I thought, "what would my best friend do?" That\u2019s you. Best friends forever, ribbit!'],
+    marigold: ['It is so nice to have someone to wave at, dear. Let\u2019s be friends.',
+      'I plant a marigold for every friend I make. Yours is the tall one by my door. I\u2019ll put a little something aside for you each day.',
+      'Long ago I flew south every winter. One year I landed here to rest my wings, and I just... never left. I know these shores well. Ask me what\u2019s about.',
+      'I bake when I can\u2019t sleep. Last night it was nine seed loaves. Nine! I shall bring one round to your nook, if I may pop in now and then.',
+      'I used to wonder if I should have kept flying. Then you came along and filled this island with life. I\u2019m exactly where I belong, dear. Thank you.'],
+    tuck: ['Mm. You come by often. I like that. Friends, then. No rush.',
+      'I\u2019m a hundred and four, you know. Or a hundred and six. I\u2019ll keep a small thing for you each day. Remind me.',
+      'I sailed on a ship called the Slow Hello. Took us nine years to cross the sea. Saw every fish there is. I\u2019ll tell you which are near.',
+      'My old ship\u2019s bell is in my shell somewhere. I ring it when the house is too quiet. Perhaps I\u2019ll visit yours instead. It sounds lively.',
+      'In all my years I\u2019ve learned one thing worth keeping: go slowly, and go with a friend. I\u2019m glad it\u2019s you. Mm. Very glad.']
+  };
+  const PERK = ['', 'a small present every day', 'tips about what\u2019s out there right now', 'visits to your nook', 'a best friend forever'];
+  const pts = id => (save.friend && save.friend[id]) || 0, hearts = id => HEARTS.filter(h => pts(id) >= h).length;
+  const heartStr = id => '♥'.repeat(hearts(id)) + '♡'.repeat(5 - hearts(id));
+  function gain(id, n) { save.friend = save.friend || {}; save.friend[id] = pts(id) + n; X.writeSave(); }
+  /* called at the start of every chat with an islander; true means "I have said something, stop" */
+  function meet(v, n) {
+    if (!STORY[v.id]) return false; save.friendDay = save.friendDay || {}; save.story = save.story || {};
+    const day = G.clock.day, first = save.friendDay[v.id] !== day;
+    if (first) { save.friendDay[v.id] = day; gain(v.id, 1); }
+    const h = hearts(v.id), told = save.story[v.id] || 0;
+    if (h > told) { save.story[v.id] = told + 1; if (told + 1 === 5) { save.shells += 1000; if (window.ONLINE) ONLINE.event('bestie', { who: v.name }); } X.writeSave(); X.AU.sfx('rare');
+      X.say(`${v.name} ${heartStr(v.id)}`, `${STORY[v.id][told]}\n💛 Heart ${told + 1} of 5${PERK[told] ? ': ' + PERK[told] : ''}${told + 1 === 5 ? ' · 🐚 1,000' : ''}.`, [{ t: 'Aww!', p: true, go: () => X.talkVillager(n) }], n); return true; }
+    if (first && h >= 2) { const sh = 20 + h * 15; save.shells += sh; save.bait += 1; X.writeSave(); X.AU.sfx('coin'); X.toast(`${v.name} saved you a present: 🐚 ${sh} and some bait.`, 3000); }
+    return false;
+  }
+  /* an extra line for their greeting once you're close enough for tips */
+  function tip(v) { if (hearts(v.id) < 3) return ''; const out = X.FISH.filter(f => !save.journal[f.id] && X.isOut(f)); if (!out.length) return ''; const f = out[Math.floor(X.hash32(G.clock.day * 7 + v.id.length) * out.length) % out.length]; return ` Psst: there\u2019s something you haven\u2019t caught ${X.whenHint(f)} right now.`; }
+
+  /* a friend with three hearts or more sometimes drops in at your nook */
+  let guest = null;
+  function guestCheck() {
+    const home = G.interior && G.interior.kind === 'nook' && !G.visiting;
+    if (!home) { if (guest) { if (guest.g.parent) guest.g.parent.remove(guest.g); const i = X.npcs.indexOf(guest); if (i >= 0) X.npcs.splice(i, 1); guest = null; } return; }
+    if (guest || guestCheck.area === G.area + G.clock.day + G.clock.part) return; guestCheck.area = G.area + G.clock.day + G.clock.part;
+    const friends = X.VILLAGERS.filter(v => STORY[v.id] && hearts(v.id) >= 3); if (!friends.length) return;
+    const v = friends[Math.floor(X.hash32(G.clock.day * 13 + X.PARTS.indexOf(G.clock.part)) * (friends.length + 1))]; if (!v) return;   // some visits, not every time
+    const r = G.interior, sp = r.spawn; guest = X.addNPC(v.kind, v.name, sp.x + 1.6, sp.z - 1.2, Math.PI, r.scene); guest.fixed = true; guest.guest = v;
+  }
+  function guestTalk() {
+    const v = guest.guest, charm = window.NNNook ? NNNook.charm(save.nook) : 0;
+    const line = charm > 400 ? 'I could stay here all day. It\u2019s like a little museum of you!' : charm > 120 ? 'It\u2019s getting so cosy in here. I love what you\u2019ve done.' : 'What a snug little nook. I can\u2019t wait to see what you do with it.';
+    X.say(`${v.name} ${heartStr(v.id)}`, `${v.kind === 'turtle' ? 'Mm. ' : v.kind === 'frog' ? 'Ribbit! ' : 'Hello, dear! '}${line}`, [], guest);
+  }
+
+  /* ================= 3. photo mode ================= */
+  let bar = null, shot = null, pose = 0;
+  const ALBUM = 'nibblenook-album';
+  const album = () => { try { return JSON.parse(localStorage.getItem(ALBUM)) || []; } catch (e) { return []; } };
+  function bestFish() { let best = null; for (const id of Object.keys(save.journal)) { const j = save.journal[id], f = X.BYID[id]; if (f && (!best || (j.last || j.first || 0) > best.t)) best = { f, t: j.last || j.first || 0, cm: j.best, gold: !!j.gold }; } return best; }
+  function setPose(i) {
+    pose = i; const me = X.me; if (me.userData.held) { me.remove(me.userData.held); me.userData.held = null; } G.netOut = false;
+    if (i === 1) { const b = bestFish(); if (b) { X.showOff(me, b.f, b.gold); me.userData.heldT = 1e9; } else { X.toast('Catch a fish first, then you can hold it up!'); pose = 0; } }
+    bar.querySelectorAll('[data-pose]').forEach(b => b.classList.toggle('p', +b.dataset.pose === pose));
+  }
+  function openPhoto() {
+    if (G.fish || G.view || G.deco) return; X.closeAll();
+    G.photo = { yaw: G.ry, pitch: .16, d: 7.5 }; document.body.classList.add('photo'); bar.classList.add('on'); setPose(0);
+    X.toast('Drag to look around, pinch or scroll to zoom.', 2600);
+  }
+  function closePhoto() { if (!G.photo) return; setPose(0); G.photo = null; document.body.classList.remove('photo'); bar.classList.remove('on'); shot.classList.remove('on'); }
+  function snap() {
+    const cv = $('cv'); X.R.render(G.scene, X.cam);   // draw now so the picture is still in the buffer
+    const W = Math.min(1280, cv.width), H = Math.round(W * cv.height / cv.width), pad = Math.round(W * .03), foot = Math.round(W * .1);
+    const out = document.createElement('canvas'); out.width = W + pad * 2; out.height = H + pad + foot; const g = out.getContext('2d');
+    g.fillStyle = '#fffaf0'; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, pad, pad, W, H);
+    g.strokeStyle = '#4a3526'; g.lineWidth = Math.max(2, W * .004); g.strokeRect(pad, pad, W, H);
+    const c = G.clock, where = G.interior ? (G.interior.kind === 'museum' ? 'the Museum' : 'a cosy nook') : 'the island';
+    g.fillStyle = '#4a3526'; g.textBaseline = 'middle'; g.font = `700 ${Math.round(foot * .36)}px Fredoka, "Baloo 2", system-ui, sans-serif`; g.textAlign = 'left';
+    g.fillText(`${X.G.me.name} · ${where}`, pad * 1.4, H + pad + foot * .38);
+    g.font = `500 ${Math.round(foot * .24)}px Fredoka, system-ui, sans-serif`; g.fillStyle = '#8a6a4a'; g.fillText(`${X.INFO.seasons[c.season]}, Day ${c.dayOfSeason} · ${X.PART_NAME[c.part] || c.part}`, pad * 1.4, H + pad + foot * .74);
+    g.textAlign = 'right'; g.font = `700 ${Math.round(foot * .3)}px Fredoka, system-ui, sans-serif`; g.fillStyle = '#3f74b8'; g.fillText('🎣 Nibble Nook', out.width - pad * 1.4, H + pad + foot * .52);
+    X.AU.sfx('pop'); X.buzz && X.buzz([15]);
+    const url = out.toDataURL('image/jpeg', .9);
+    try { const th = document.createElement('canvas'); th.width = 320; th.height = Math.round(320 * out.height / out.width); th.getContext('2d').drawImage(out, 0, 0, th.width, th.height); const a = album(); a.unshift(th.toDataURL('image/jpeg', .7)); localStorage.setItem(ALBUM, JSON.stringify(a.slice(0, 8))); } catch (e) {}
+    $('phImg').src = url; shot.classList.add('on'); shot._c = out;
+  }
+  function saveShot() {
+    const c = shot._c; if (!c) return;
+    c.toBlob(async blob => { const file = new File([blob], 'nibble-nook.jpg', { type: 'image/jpeg' });
+      try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Nibble Nook' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'nibble-nook.jpg'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/jpeg', .92);
+  }
+  function albumHTML() { const a = album(); return `<div class="row"><div class="grow"><b>📷 Take a photo</b><small>Pose anywhere on the island, then save or share the picture.</small></div><button class="btn p" data-photo>Camera</button></div>
+    <div class="sec">Your album</div>${a.length ? `<div class="album">${a.map(u => `<img src="${u}" alt="">`).join('')}</div><p class="small dim">The album keeps your last ${a.length === 8 ? 'eight' : 'few'} photos on this device. Save the ones you love to your phone.</p>` : '<p class="dim">No photos yet.</p>'}`; }
+
+  window.NNSocial = {
+    meet, tip, hearts, heartStr, openPhoto, closePhoto, quest: () => quest(mine().w),
+    init(x) {
+      X = x; G = X.G; save = X.save;
+      // quests
+      X.on('caught', (f, cm) => { save = X.save; const q = quest(mine().w); if (q.k === 'fish' || (q.k === 'water' && f.water === q.water) || (q.k === 'rare' && f.rarity >= 3)) add(1); else if (q.k === 'metres') add(Math.round(cm) / 100); });
+      X.on('foundme', f => { save = X.save; const q = quest(mine().w); if ((q.k === 'bugs' && f.kind === 'bug') || (q.k === 'beach' && f.kind !== 'bug')) add(1); });
+      X.on('donated', () => { save = X.save; if (quest(mine().w).k === 'donate') add(1); });
+      X.on('helped', v => { save = X.save; if (quest(mine().w).k === 'help') add(1); gain(v.id, 3); });
+      X.boardTabs.push({ k: 'quest', n: 'Quest', render: questHTML, click: questClick });
+      X.on('ready', () => { save = X.save; mine(); load(); });
+      // friendships
+      X.hooks.interact.push(() => guest && G.interior && guest.scene === G.scene && Math.hypot(G.px - guest.g.position.x, G.pz - guest.g.position.z) < 2.2 ? { label: 'Talk', go: guestTalk } : null);
+      X.hooks.update.push(() => { save = X.save; if (G.clock) guestCheck(); });
+      // photo mode
+      bar = document.createElement('div'); bar.id = 'photobar';
+      bar.innerHTML = `<button class="btn" data-pose="0">🧍 Stand</button><button class="btn" data-pose="1">🐟 Hold a fish</button><button class="round shutter" id="phSnap" aria-label="Take the photo">📷</button><button class="btn" id="phX">Done</button>`;
+      document.body.appendChild(bar);
+      shot = document.createElement('div'); shot.id = 'photoshot'; shot.className = 'ov';
+      shot.innerHTML = `<div class="sheet"><div class="pbody"><img id="phImg" alt="Your photo"><p class="small dim" id="phHow">Saved to your album. To keep it for good, save it to your device.</p><div class="btns"><button class="btn p" id="phSave">Save or share</button><button class="btn" id="phAgain">Take another</button></div></div></div>`;
+      document.body.appendChild(shot);
+      bar.addEventListener('click', e => { const b = e.target.closest('[data-pose]'); if (b) { X.AU.sfx('ui'); setPose(+b.dataset.pose); } });
+      $('phSnap').onclick = snap; $('phX').onclick = () => { X.AU.sfx('ui'); closePhoto(); }; $('phSave').onclick = saveShot; $('phAgain').onclick = () => shot.classList.remove('on');
+      X.menuTabs.push({ k: 'photo', n: 'Photos', render: albumHTML, click(e) { if (e.target.closest('[data-photo]')) openPhoto(); } });
+      addEventListener('keydown', e => { if (e.code === 'KeyC' && G.started && !X.uiOpen() && !G.photo) openPhoto(); });
+    }
+  };
+})();

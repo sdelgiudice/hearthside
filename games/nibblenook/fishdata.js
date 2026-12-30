@@ -5,7 +5,7 @@
 
   var INFO = {
     waters: { sea: 'Sea', pier: 'Pier', mouth: 'River Mouth', river: 'River', pond: 'Pond', cliff: 'Clifftop River',
-      lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse Deep' },
+      lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse Deep', cave: 'Sea Cave' },
     seasons: ['Spring', 'Summer', 'Autumn', 'Winter'],
     parts: ['morning', 'day', 'evening', 'night'],
     weathers: ['sunny', 'cloudy', 'rain', 'storm', 'fog', 'snow'],
@@ -348,7 +348,39 @@
       'Its golden-tipped fin catches the lighthouse beam, and ships dip their flags to it.'),
     F('lightkeeper_leviathan', 'Lightkeeper Leviathan', 'deep', [1, 2], ['evening', 'night'], ['storm'], 5, [320, 520], 6, 10, 11000, 3,
       ['deep', '#1f2f50', '#8ae8ff', '#f2c84a', 'spots', true],
-      'They say it rises in the worst storms to nudge lost boats back toward the light.')
+      'They say it rises in the worst storms to nudge lost boats back toward the light.'),
+
+    /* ---------------- Sea Cave (10): the islet you row to at low tide ---------------- */
+    F('pale_cavelet', 'Pale Cavelet', 'cave', ALL, 'any', null, 1, [6, 13], 1, 1, 60, 0,
+      ['darter', '#f2e8e0', '#fff8f2', '#f2b8c0', 'belly'],
+      'It has lived in the dark so long that it forgot to pick a colour.'),
+    F('echo_minnow', 'Echo Minnow', 'cave', ALL, 'any', null, 1, [5, 10], 1, 1, 55, 0,
+      ['trout', '#a8b8d8', '#e8f0ff', '#6a7ab0', 'stripes'],
+      'The whole school turns at once, like one little splash echoing round the cave.'),
+    F('dripstone_goby', 'Dripstone Goby', 'cave', ALL, 'any', null, 1, [8, 16], 1, 2, 75, 0,
+      ['catfish', '#b8a890', '#e8dcc8', '#8a7a64', 'mottled'],
+      'It sits perfectly still under a drip and counts every single drop.'),
+    F('glassfin_shiner', 'Glassfin Shiner', 'cave', ALL, ['morning', 'evening'], null, 2, [10, 20], 1, 2, 260, 0,
+      ['round', '#c8f0f0', '#f4ffff', '#7ad8e0', 'gradient', true],
+      'Hold it up to a crystal and the light shines right through its fins.'),
+    F('glowworm_eel', 'Glowworm Eel', 'cave', ALL, ['evening', 'night'], null, 2, [40, 80], 3, 4, 330, 1,
+      ['eel', '#2f3a5a', '#8affc8', '#4a5a8a', 'spots', true],
+      'A row of green dots runs down its side, like glow-worms on a cave ceiling.'),
+    F('moonmilk_ray', 'Moonmilk Ray', 'cave', [0, 1, 2], ['morning', 'evening'], null, 3, [40, 75], 3, 5, 680, 1,
+      ['ray', '#f4f0e4', '#fffdf4', '#c8d0e8', 'spots'],
+      'Soft and creamy white, it glides over the cave floor like a spilled saucer of milk.'),
+    F('blindwhisker_cat', 'Blindwhisker Catfish', 'cave', [2, 3, 0], ['evening', 'night'], null, 3, [45, 85], 4, 6, 820, 2,
+      ['catfish', '#e8c8d0', '#fff0f0', '#c898a8', 'belly'],
+      'It has no eyes at all, yet its long whiskers never once bump into a wall.'),
+    F('stalactite_pike', 'Stalactite Pike', 'cave', [3, 0], ['morning', 'day'], null, 3, [60, 110], 4, 7, 900, 2,
+      ['pike', '#8a94a8', '#e0e4ec', '#5a6478', 'bands'],
+      'It hangs nose-down from the cave roof, pretending very hard to be a rock.'),
+    F('geode_sunfish', 'Geode Sunfish', 'cave', [1, 2], ['morning'], null, 4, [30, 55], 3, 7, 2400, 2,
+      ['sunfish', '#6a6470', '#c88aff', '#8a5ae0', 'scales', true],
+      'Plain grey on the outside, but every scale sparkles purple when it turns.'),
+    F('crystal_cavern_wyrm', 'Crystal Cavern Wyrm', 'cave', [0, 2], ['evening'], ['fog', 'rain'], 5, [240, 400], 5, 10, 10500, 3,
+      ['eel', '#8ae8f2', '#f2d8ff', '#b07af2', 'scales', true],
+      'Old as the cave itself, it only stirs on misty evenings, and the crystals hum as it passes.')
   ];
 
   // Self-check: lists every water x season x day-part with fewer than 3 catchable

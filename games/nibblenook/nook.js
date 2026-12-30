@@ -261,7 +261,7 @@
 
   /* ---------- Barnaby's decor shelf ---------- */
   const KORDER = ['tank', 'orn', 'floor', 'wall', 'sub', 'back', 'light', 'paper', 'flr'], ONCE = k => ['sub', 'back', 'light', 'paper', 'flr'].includes(k);
-  const HOW = { treasure: 'Found in buried treasure', event: 'From island events', family: 'A family aquarium reward', gold: 'For golden fish collectors', derby: 'A derby prize', museum: 'A thank-you from Odalie' };
+  const HOW = { treasure: 'Found in buried treasure', event: 'From island events', family: 'A family aquarium reward', gold: 'For golden fish collectors', derby: 'A derby prize', museum: 'A thank-you from Odalie', pip: 'A gift from Pip for bringing what he asks for', marigold: 'A gift from Marigold for bringing what she asks for', tuck: 'A gift from Tuck for bringing what he asks for' };
   const cost = d => Math.round(d.price * (G.ev.festival ? .8 : 1) / 10) * 10;
   function shopHTML() {
     const info = NN_DECORINFO.kinds; let h = (G.ev.festival ? '<p>🎉 <b>Festival day:</b> everything on this shelf is 20% off!</p>' : '<p>Things for your nook. Place them with the 🛠 button when you\u2019re at home.</p>') + '<p class="small dim">Tap any picture for a bigger look before you buy.</p>';

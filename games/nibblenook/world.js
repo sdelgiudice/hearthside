@@ -63,6 +63,9 @@
   const LAKE = { x: 10, z: -26.5, r: 5.5, y: UP - .32, type: 'lake' };      // mountain lake on the terrace
   const PONDS = [POND, LAKE];
   const POINT = { x: 28, z: 41, r: 4.6, y: 1.15 };                        // lighthouse islet off the south shore
+  // sea cave islet, out to sea off the south-west shore (rowed to from the pier). r = the rocky islet, wr = how far its 'cave' water reaches,
+  // pool = the open-topped grotto pool in its middle, fed by a channel that runs out west under a rock arch
+  const CAVE = { x: -37, z: 48, r: 7.5, y: .6, wr: 15, pool: { x: -37, z: 46.2, r: 3.1 } };
   const REEF = { x: 48, z: -1, r: 10.5 };                                   // coral cove, set against the east shore in makeDecks()
   const RIVER = [[-6, -31], [-8, -28], [-13, -24], [-11, -16], [-12, -10], [-13, -4], [-15, 3], [-11, 11], [-13, 18], [-16, 26], [-17, 34], [-18, 46]];
   const riverW = z => z < -27 ? 2.1 + (-27 - z) * .5 : z < -11 ? 2.1 : z > 18 ? 2.6 + (z - 18) * .12 : 2.6;
@@ -103,6 +106,11 @@
       h = Math.max(h, lerp(h, rh, side));
     }
     const qd = Math.hypot(x - POINT.x, z - POINT.z); if (qd < POINT.r + 3.2) h = Math.max(h, lerp(POINT.y, -3, sstep(POINT.r - 1.3, POINT.r + 3, qd)));
+    const cd = Math.hypot(x - CAVE.x, z - CAVE.z);
+    if (cd < CAVE.r + 3.2) { const Q = CAVE.pool; let ch = lerp(CAVE.y, -3, sstep(CAVE.r - 1.3, CAVE.r + 3, cd));
+      ch = Math.min(ch, lerp(-1.8, ch, sstep(Q.r - 1.3, Q.r + .7, Math.hypot(x - Q.x, z - Q.z))));                    // the grotto pool
+      if (x < Q.x) ch = Math.min(ch, lerp(-1.5, ch, sstep(.8, 2.1, Math.abs(z - Q.z))));                              // its channel out to the west
+      h = Math.max(h, ch); }
     return h;
   }
   function H(x, z) {
@@ -121,6 +129,7 @@
     let z = 10; while (islandInland(10, z) > 2.5 && z < 60) z += .25;
     PIER = { x0: 8.9, x1: 11.1, z0: z - 1.5, z1: z + 15, y: .95 }; PIER.end = { x: 10, z: PIER.z1 };
     DECKS.push(PIER);
+    Object.assign(SPOTS.boat, { x: PIER.x0 + .5, z: PIER.z1 - 5, at: { x: PIER.x0 - .95, z: PIER.z1 - 5 } });
     // boardwalk out to the lighthouse islet, and the coral cove hugging the east shore
     { let bz = 15; while (islandInland(POINT.x, bz) > 2 && bz < 60) bz += .25; DECKS.push({ x0: POINT.x - 1, x1: POINT.x + 1, z0: bz - 1.2, z1: POINT.z - POINT.r + 1.4, y: .95, walk: true });
       let rx = 30; while (islandInland(rx, REEF.z) > 0 && rx < 60) rx += .25; REEF.x = rx + 6.5; SPOTS.reef.x = rx - 2; }
@@ -139,11 +148,12 @@
     const h = H(x, z);
     for (const P of PONDS) { const pd = Math.hypot(x - P.x, z - P.z); if (pd < P.r + 1 && h < P.y - .08) return { type: P.type, y: P.y, depth: P.y - h }; }
     const [rd, rz] = riverDist(x, z), w = riverW(rz);
-    if (rd < w + 1.2) { const L = riverLevel(rz); if (h < L - .08) {
+    if (rd < w + 1.2 && Math.hypot(x - CAVE.x, z - CAVE.z) > CAVE.r + 3.5) { const L = riverLevel(rz); if (h < L - .08) {   // (right round the cave islet it is cave water, not the wide river mouth)
       const cz = cliffZ(-12);
       if (rz > cz - .4 && rz < cz + 1.2) return { type: 'fall', y: L, depth: L - h };
       return { type: rz < cz ? 'cliff' : rz > 18 ? 'mouth' : 'river', y: L, depth: L - h }; } }
     if (h < -.08) {
+      if (Math.hypot(x - CAVE.x, z - CAVE.z) < CAVE.wr) return { type: 'cave', y: 0, depth: -h };
       const pe = Math.hypot(x - PIER.end.x, z - PIER.end.z);
       if (pe < 9 && z > PIER.z1 - 5) return { type: 'pier', y: 0, depth: -h };
       if (Math.hypot(x - POINT.x, z - POINT.z) < 15 && z > POINT.z - 8) return { type: 'deep', y: 0, depth: -h };
@@ -163,6 +173,8 @@
     plaza: { x: 0, z: 6 },
     tank: { x: 0, z: -2.5, r: 3.6 },                 // the family aquarium pavilion
     lake: { x: LAKE.x, z: LAKE.z }, point: { x: POINT.x, z: POINT.z }, reef: { x: 42, z: -1 },
+    boat: { x: 9.4, z: 39.5, ry: Math.PI, at: { x: 7.9, z: 39.5 } },                                                 // mooring on the pier (set properly in makeDecks); at = where the rowboat floats
+    cave: { x: CAVE.x + 6.3, z: CAVE.z + 1.6, ry: -Math.PI / 2, at: { x: CAVE.x + 8.2, z: CAVE.z + 1.6 } },         // landing on the sea cave islet
     lane: [{ x: 34, z: 2 }, { x: 33, z: -6 }, { x: 19, z: 19 }, { x: 17, z: -5 }, { x: 9, z: -6.5 }]   // family cabins
   };
   for (const c of SPOTS.lane) { c.r = 3; c.door = { x: c.x, z: c.z + 2.5 }; }
@@ -186,7 +198,7 @@
     if (d) { // decks: block the long open sides of bridges are fine; just stay on top
       return false;
     }
-    if (islandInland(x, z) < -1.5 && Math.hypot(x - POINT.x, z - POINT.z) > POINT.r + 1.5) return true;
+    if (islandInland(x, z) < -1.5 && Math.hypot(x - POINT.x, z - POINT.z) > POINT.r + 1.5 && Math.hypot(x - CAVE.x, z - CAVE.z) > CAVE.r + 1.5) return true;
     const w = waterAt(x, z); if (w && w.depth > .3) return true;
     if (slope(x, z) > 1.25) return true;
     if (fromY !== undefined && Math.abs(H(x, z) - fromY) > .9) return true;
@@ -230,8 +242,8 @@
   }
 
   /* ---------------- build ---------------- */
-  const W = { flowerSpots: [], lanterns: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
-  let scene, sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, clouds = [], seaMat, riverMat, pondMat, lakeMat, reefMat, beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat, flowerMesh;
+  const W = { flowerSpots: [], lanterns: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, CAVE, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
+  let scene, sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, clouds = [], seaMat, riverMat, pondMat, lakeMat, reefMat, caveMat, caveGlows = [], boats = [], beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat, flowerMesh;
   let rain, snow, lanternGlows = [], lanternLights = [], fireflies, foam = [];
 
   function build(renderer) {
@@ -272,7 +284,7 @@
       const x = p.getX(i), z = p.getZ(i) - 4, h = H(x, z); p.setZ(i, z); p.setY(i, h);
       const sl = slope(x, z), pd = pathDist(x, z);
       const sand = Math.max(1 - sstep(.5, .8, h), h < LAWN - .2 && (waterAt(x, z) || riverDist(x, z)[0] < riverW(z) + 1) ? .9 : 0);
-      const rock = sstep(.75, 1.4, sl);
+      const rock = Math.max(sstep(.75, 1.4, sl), (1 - sstep(CAVE.r - 2.6, CAVE.r - 1, Math.hypot(x - CAVE.x, z - CAVE.z))) * sstep(.1, .5, h) * .85);   // the cave islet is bare rock
       const path = (1 - sstep(.9, 1.6, pd)) * (1 - rock);
       aw[i * 3] = sand; aw[i * 3 + 1] = rock; aw[i * 3 + 2] = path;
     }
@@ -511,6 +523,57 @@
       for (const sd of [1, -1]) { const c = new THREE.Mesh(new THREE.ConeGeometry(3.4, 34, 12, 1, true), bm); c.rotation.z = sd * Math.PI / 2; c.position.x = sd * 17; beam.add(c); }
       beam.userData = { mat: bm, lamp: lampM }; COLLIDERS.push({ x, z, r: 2.05 });
       lantern(P.x - 1.3, H(P.x - 1.3, P.z - 3), P.z - 3); sign(P.x, y + 3.2, z + 1.7, 'Lighthouse', '#fff3d8', '#6a4a2a', 2.2); }
+    // --- sea cave islet: a ring of rock round an open grotto pool, a dark cave mouth at the back, a rock arch over the channel,
+    //     glowing crystals, and the two rowboats (one here, one at the pier). Nothing roofs over where you walk or fish.
+    { const C = CAVE, Q = C.pool; let sd = 7331; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const rockM = fadeable(lam({ map: TX.rock, vertexColors: true })), parts = [], tint = () => new THREE.Color().setHSL(.68 + rr() * .06, .1 + rr() * .08, .56 + rr() * .14);
+      const rock = (x, z, s, sy = 1, y, col) => { parts.push({ geo: new THREE.DodecahedronGeometry(s, 1), m: M4(x, y === undefined ? Math.max(H(x, z), -.3) + s * sy * .45 : y, z, rr() * 6.28, 1, sy, 1), c: tint() }); if (col !== false) COLLIDERS.push({ x, z, r: s * .82 }); };
+      // the back wall: tall rocks in an arc round the north side of the pool (the default camera looks north, so it faces you)
+      for (let a = 222; a <= 334; a += 14) { const r = a > 250 && a < 290 ? 6.9 : 6.1 + rr() * .5, t = a * Math.PI / 180, x = C.x + Math.cos(t) * r, z = C.z + Math.sin(t) * r, s = (1.75 + rr() * .55) * (a > 320 || a < 230 ? .8 : 1);
+        rock(x, z, s, 1.5 + rr() * .5); rock(x + Math.cos(t) * 1.5, z + Math.sin(t) * 1.5, s * .8, 1, undefined, false); }
+      // the cave mouth: two shoulders, a heavy lintel and a dark hollow the pool runs into
+      const mz = Q.z - Q.r + .1;
+      rock(C.x - 2.7, mz + .3, 1.5, 1.7); rock(C.x + 2.7, mz + .3, 1.5, 1.7); rock(C.x, mz - 2.5, 2.4, 1.2, 1.9, false);
+      parts.push({ geo: new THREE.DodecahedronGeometry(1.5, 1), m: M4(C.x, 3.6, mz + .35, .4, 2.05, .62, 1.05), c: tint() });
+      const dark = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), fadeable(lam({ color: '#120f22' }))); dark.scale.set(1.9, 3, .8); dark.position.set(C.x, .1, mz - .1); scene.add(dark);
+      for (let x = C.x - 2; x <= C.x + 2; x += 1) COLLIDERS.push({ x, z: mz - .6, r: 1 });
+      // the rock arch where the channel leaves to the west
+      const ax = C.x - C.r + .9; rock(ax, Q.z - 2.9, 1.25, 1.9); rock(ax, Q.z + 2.9, 1.25, 1.9);
+      parts.push({ geo: new THREE.DodecahedronGeometry(1.2, 1), m: M4(ax, 3.3, Q.z, 0, .95, .6, 3.3), c: tint() });
+      // loose boulders on the ledge and in the shallows
+      for (const [dx, dz, s] of [[4.6, 4.2, .55], [-4.9, 3.6, .7], [-1.8, 5.6, .4], [9.4, -3.2, 1.1], [-9.8, 6.4, 1.3], [3.2, 10.2, 1], [-3.6, -10.4, 1.2]]) rock(C.x + dx, C.z + dz, s, .75, undefined, s > .5 && Math.hypot(dx, dz) < C.r);
+      const rm = new THREE.Mesh(merge(parts), rockM); rm.castShadow = rm.receiveShadow = true; scene.add(rm);
+      // crystals: clusters of glowing shards on the wall, round the mouth, inside the hollow and on the pool's edge
+      const cols = ['#7af0ff', '#b48aff', '#ff9ae0', '#8affc8'], cp = [];
+      const cluster = (x, y, z, s, ci, lean = 0) => { const col = new THREE.Color(cols[ci % 4]);
+        for (let k = 0; k < 4; k++) { const hh = s * (k ? .55 + rr() * .5 : 1.25), a = rr() * 6.28, off = k ? s * .3 : 0;
+          cp.push({ geo: new THREE.ConeGeometry(s * (k ? .16 : .22), hh, 5), m: M4(x + Math.cos(a) * off, y + hh * .42, z + Math.sin(a) * off, rr() * 6, 1, 1, 1, lean + (k ? (rr() - .5) * .9 : 0), k ? (rr() - .5) * .9 : 0), c: col }); }
+        const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.glow, color: cols[ci % 4], blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .5 })); g.scale.set(s * 3.4, s * 3.4, 1); g.position.set(x, y + s * .6, z); g.userData.p = rr() * 6.28; scene.add(g); caveGlows.push(g); };
+      cluster(C.x - 1.45, .5, mz + .75, .8, 0); cluster(C.x + 1.5, .5, mz + .7, .7, 1); cluster(C.x - .5, 3.75, mz + .7, .6, 2, .5); cluster(C.x + .75, 3.7, mz + .75, .5, 0, .5);
+      cluster(C.x - .3, .05, mz + .2, .55, 3); cluster(C.x + .55, .05, mz - .1, .45, 1);
+      cluster(C.x - 4.15, .62, Q.z - 1.2, .75, 1); cluster(C.x + 4.2, .62, Q.z - .9, .8, 3); cluster(C.x + 3.7, .62, Q.z + 2.6, .5, 0); cluster(C.x - 3.9, .62, Q.z + 4.3, .55, 2);
+      cluster(ax + .2, 3.95, Q.z, .55, 0); cluster(C.x - 4.6, 3.1, C.z - 4.9, .6, 2); cluster(C.x + 4.9, 3.2, C.z - 3.9, .6, 1); cluster(C.x + 1.9, .6, C.z + 4.6, .4, 3);
+      const cm = new THREE.Mesh(merge(cp), fadeable(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#6a74b4', emissiveIntensity: .4 }))); scene.add(cm); W.caveCrystals = cm;
+      for (const [dx, dz, r] of [[-4.15, -3, .5], [4.2, -2.7, .5]]) COLLIDERS.push({ x: C.x + dx, z: C.z + dz, r });
+      // the pool glows softly from below, brighter after dark
+      caveMat = new THREE.MeshBasicMaterial({ color: '#a8a0ff', transparent: true, opacity: .3, depthWrite: false, map: TX.glow, blending: THREE.AdditiveBlending });
+      const gl = new THREE.Mesh(new THREE.CircleGeometry(Q.r + 2.2, 28), caveMat); gl.rotation.x = -Math.PI / 2; gl.position.set(Q.x, .08, Q.z - .4); gl.renderOrder = 2; scene.add(gl);
+      const pl = new THREE.PointLight('#9ad8ff', 0, 13, 1.6); pl.position.set(C.x, 2.2, Q.z - 1); scene.add(pl); W.caveLight = pl;
+      const s = SPOTS.cave; sign(s.x - .4, H(s.x, s.z + 2.3) + 1.55, s.z + 2.3, 'Sea Cave', '#e8e4ff', '#4a3a7a', 2.1); for (const dx of [-.85, .85]) add(new THREE.CylinderGeometry(.07, .07, 1.9, 6), lam({ map: TX.bark }), s.x - .4 + dx, H(s.x, s.z + 2.3) + .95, s.z + 2.3 - .04); COLLIDERS.push({ x: s.x - .4, z: s.z + 2.3, r: .8 });
+      // rowboats: one moored at the pier, one drawn up at the islet
+      const hullM = new THREE.MeshLambertMaterial({ map: TX.wood, color: '#e89a5a', side: THREE.DoubleSide }), trimM = lam({ color: '#f6efe0' }), oarM = lam({ map: TX.bark });
+      const rowboat = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, .42, z); g.rotation.y = ry;
+        const hull = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), hullM); hull.scale.set(1.55, .62, .72); hull.castShadow = true; g.add(hull);
+        const deck = new THREE.Mesh(new THREE.CircleGeometry(1, 14), lam({ map: TX.wood, color: '#f0c890' })); deck.rotation.x = -Math.PI / 2; deck.scale.set(1.55 * .87, .72 * .87, 1); deck.position.y = -.3; g.add(deck);   // boards inside, above the waterline, so the sea doesn't show through
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(1, .07, 6, 18), trimM); rim.rotation.x = Math.PI / 2; rim.scale.set(1.55, .72, 1); g.add(rim);
+        for (const bx of [-.55, .45]) { const b = new THREE.Mesh(new THREE.BoxGeometry(.3, .07, 1.3 * (bx < 0 ? .95 : 1)), trimM); b.position.set(bx, -.1, 0); g.add(b); }
+        for (const sz of [-1, 1]) { const o = new THREE.Group(); o.position.set(-.05, .04, sz * .7); o.rotation.y = sz * .5;
+          const sh = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, 1.7, 5), oarM); sh.rotation.x = Math.PI / 2; sh.position.z = sz * .35; o.add(sh);
+          const bl = new THREE.Mesh(new THREE.BoxGeometry(.2, .03, .5), trimM); bl.position.z = sz * 1.3; o.add(bl); g.add(o); }
+        g.userData.p = x; scene.add(g); boats.push(g); return g; };
+      const B = SPOTS.boat; rowboat(B.at.x, B.at.z, Math.PI / 2 + .08); rowboat(s.at.x, s.at.z, .35);
+      { const y = PIER.y, x = PIER.x0 - .12, z = B.z - 1.9; sign(x, y + 1.8, z, 'Boat', '#e8e4ff', '#4a3a7a', 1.8); for (const dx of [-.7, .7]) add(new THREE.CylinderGeometry(.06, .06, 3.2, 6), lam({ map: TX.bark }), x + dx, y + .35, z - .04);
+        add(new THREE.CylinderGeometry(.11, .13, .55, 7), lam({ map: TX.bark }), PIER.x0 + .12, y + .3, B.z + 1.1); } }
     // --- coral cove: coral heads and rocks in the shallows
     { const cols = ['#ff8aa8', '#ffb060', '#c890f0', '#60d0c0', '#ffd860', '#ff7a6a'], parts = [];
       for (let i = 0; i < 26; i++) { const a = rnd() * 6.28, d = 2 + rnd() * (REEF.r - 1), x = REEF.x + Math.cos(a) * d, z = REEF.z + Math.sin(a) * d, h = H(x, z); if (h > -.5 || h < -3.4) continue;
@@ -651,7 +714,8 @@
     flowerMesh.visible = s !== 3;
     // water
     const wc = tmpC.set('#5fb8cc').lerp(new THREE.Color('#1a3050'), night * .8).lerp(grey, oc * .3);
-    seaMat.color.copy(wc); riverMat.color.copy(wc).lerp(new THREE.Color('#ffffff'), .12); lakeMat.color.copy(riverMat.color); lakeMat.map.offset.set(time * .003, time * .004); reefMat.opacity = .3 * (1 - night * .7); pondMat.color.copy(wc).lerp(new THREE.Color('#4a9a70'), .25);
+    seaMat.color.copy(wc); riverMat.color.copy(wc).lerp(new THREE.Color('#ffffff'), .12); lakeMat.color.copy(riverMat.color); lakeMat.map.offset.set(time * .003, time * .004); reefMat.opacity = .3 * (1 - night * .7); caveMat.opacity = .22 + night * .38 + Math.sin(time * 1.3) * .04; W.caveLight.intensity = night * 2.2; W.caveCrystals.material.emissiveIntensity = .35 + night * .45;
+    for (const g of caveGlows) g.material.opacity = (.3 + night * .45) * (.8 + .2 * Math.sin(time * 1.7 + g.userData.p)); for (const b of boats) { b.position.y = .42 + Math.sin(time * 1.4 + b.userData.p) * .035; b.rotation.z = Math.sin(time * 1.1 + b.userData.p) * .04; } pondMat.color.copy(wc).lerp(new THREE.Color('#4a9a70'), .25);
     seaMat.map.offset.set(time * .006, time * .004); pondMat.map.offset.set(time * .004, -time * .003); riverMat.map.offset.set(0, -time * .25); fallMat.map.offset.y = time * 1.4;
     const sp = seaGeo.attributes.position, amp = wx === 'storm' ? .22 : .07;
     for (let k = 0; k < sp.count; k++) { const x = seaBase[k * 3], z = seaBase[k * 3 + 2]; sp.setY(k, Math.sin(x * .3 + time * 1.2) * amp + Math.cos(z * .35 + time) * amp); }

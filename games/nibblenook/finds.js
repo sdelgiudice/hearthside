@@ -53,7 +53,7 @@
   function got(f, quiet) {
     const j = save.finds[f.id], first = !j; save.finds[f.id] = { n: (j ? j.n : 0) + 1, first: j ? j.first : Date.now() }; save.pack[f.id] = (save.pack[f.id] || 0) + 1;
     if (f.where === 'star' && !save.wear.includes('hat:star')) { save.wear.push('hat:star'); setTimeout(() => X.toast('⭐ A Star Clip is in your wardrobe!', 3500), 2600); }
-    X.writeSave(); if (window.ONLINE) ONLINE.event('find', { find: f, first, count: count() });
+    X.writeSave(); X.emit('foundme', f); if (window.ONLINE) ONLINE.event('find', { find: f, first, count: count() });
     if (f.rarity >= 3 && X.NET) X.NET.event('found', { id: f.id }); X.requestsCheck(f.id);
     if (!quiet) card(f, first); return first;
   }
@@ -96,33 +96,67 @@
     else if (f.where === 'trees') { const l = near(Wd.trees.map(t => [t.x, t.z, t.s])); const t = l[Math.floor(Math.random() * l.length)]; if (t) { const a = Math.atan2(G.px - t[0], G.pz - t[1]) + (Math.random() - .5); p = [t[0] + Math.sin(a) * .42 * t[2], t[1] + Math.cos(a) * .42 * t[2]]; y = Wd.H(t[0], t[1]) + 1.1 + Math.random() * .5; r = 0; } }
     else if (f.where === 'lights') { const l = near(Wd.lanterns); p = l[Math.floor(Math.random() * l.length)]; if (p) { y = Wd.H(p[0], p[1]) + 1.9; r = .7; } }
     else for (let i = 0; i < 14 && !p; i++) { const a = Math.random() * 6.28, d = 8 + Math.random() * 20, x = G.px + Math.cos(a) * d, z = G.pz + Math.sin(a) * d, w = Wd.waterAt(x, z);
-      if (f.where === 'water') { if (w && w.type !== 'sea' && w.type !== 'pier' && w.type !== 'deep' && w.type !== 'reef' && w.type !== 'fall' && !Wd.blocked(x + Math.cos(a + 3.14) * 2.2, z + Math.sin(a + 3.14) * 2.2)) { p = [x, z]; y = w.y + .5; r = 1.3; } }
+      if (f.where === 'water') { if (w && w.type !== 'sea' && w.type !== 'pier' && w.type !== 'deep' && w.type !== 'reef' && w.type !== 'cave' && w.type !== 'fall' && !Wd.blocked(x + Math.cos(a + 3.14) * 2.2, z + Math.sin(a + 3.14) * 2.2)) { p = [x, z]; y = w.y + .5; r = 1.3; } }
       else if (!w && Wd.H(x, z) > .85 && !Wd.blocked(x, z) && Wd.slope(x, z) < .3) { p = [x, z]; y = Wd.H(x, z) + .28; r = .5; } }
     if (!p || bugs.some(b => Math.hypot(b.bx - p[0], b.bz - p[1]) < 3)) return;
-    const s = sprite(NNFindArt.texture(f), f.rarity >= 4 ? .8 : .62); s.material.opacity = 0; s.position.set(p[0], y, p[1]); X.island.add(s);
-    bugs.push({ f, s, bx: p[0], bz: p[1], by: y, x: p[0], z: p[1], r, t0: Math.random() * 9, a: 0, state: 'idle', life: 45 + Math.random() * 50, size: s.scale.x, wing: f.where === 'flowers' || f.where === 'lights' || f.where === 'water' });
+    const s = sprite(NNFindArt.texture(f), f.rarity >= 4 ? 1.05 : .85); s.material.opacity = 0; s.position.set(p[0], y, p[1]); X.island.add(s);
+    bugs.push({ f, s, bx: p[0], bz: p[1], by: y, x: p[0], z: p[1], r, t0: Math.random() * 9, a: 0, state: 'idle', life: 45 + Math.random() * 50, size: s.scale.x, wing: f.where === 'flowers' || f.where === 'lights' || f.where === 'water' }); { const b = bugs[bugs.length - 1], w = Wd.waterAt(p[0], p[1]); dress(b, w && f.where === 'water' ? w.y : Wd.H(p[0], p[1])); }
   }
+  /* Bugs are small and the camera is high, so each one gets help being seen: it is drawn bigger the further out the
+     camera is, a ring on the ground shows where it is (white, green when your net can reach, orange when it is
+     getting nervous), a ❗ pops up before it flees so you have time to slow down, the camera leans in when one is
+     close, and near a bug you tiptoe by yourself. Jumpy bugs notice you from further off than the tiptoe zone. */
+  const REACH_B = 2.6, TIP_R = 3.2;
+  let ringGeo = null, dotGeo = null, bangTex = null, ptrTex = null, focusK = 0;
+  function dress(b, gy) {
+    ringGeo = ringGeo || new THREE.RingGeometry(.62, .92, 28); dotGeo = dotGeo || new THREE.CircleGeometry(.3, 16);
+    if (!bangTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.arc(32, 32, 28, 0, 6.3); g.fill(); g.lineWidth = 5; g.strokeStyle = '#4a3526'; g.stroke(); g.fillStyle = '#e8483a'; g.font = '900 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 32, 35); bangTex = new THREE.CanvasTexture(cv); bangTex.colorSpace = THREE.SRGBColorSpace; }
+    const mk = (geo, col) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.renderOrder = 3; return m; };
+    b.mark = new THREE.Group(); b.ring = mk(ringGeo, '#ffffff'); b.dot = mk(dotGeo, '#2a2018'); b.mark.add(b.ring, b.dot); b.gy = gy + .09; b.mark.position.set(b.x, b.gy, b.z); X.island.add(b.mark);
+    if (!ptrTex) { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); g.beginPath(); g.moveTo(10, 12); g.lineTo(54, 12); g.lineTo(32, 54); g.closePath(); g.fillStyle = '#ffd84a'; g.fill(); g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = '#4a3526'; g.stroke(); ptrTex = new THREE.CanvasTexture(cv); ptrTex.colorSpace = THREE.SRGBColorSpace; }
+    b.ptr = sprite(ptrTex, .5); b.ptr.material.opacity = 0; b.ptr.renderOrder = 6; X.island.add(b.ptr);
+    b.bang = sprite(bangTex, .7); b.bang.visible = false; b.bang.renderOrder = 6; X.island.add(b.bang); b.alert = 0;
+  }
+  function drop(b) { X.island.remove(b.s); b.s.material.dispose(); if (b.mark) { X.island.remove(b.mark); b.ring.material.dispose(); b.dot.material.dispose(); } if (b.bang) { X.island.remove(b.bang); b.bang.material.dispose(); } if (b.ptr) { X.island.remove(b.ptr); b.ptr.material.dispose(); } }
   function updateBugs(dt, c) {
-    if (G.area !== 'island') { G.netOut = false; return; }
+    if (G.area !== 'island') { G.netOut = false; G.tiptoe = false; G.bugHint = ''; G.bugK = focusK = 0; return; }
     if ((bugT -= dt) < 0) { bugT = 2.2; if (bugs.length < 5) spawnBug(c); }
-    let close = false;
+    let close = false, near = null, nd = 8, tip = false; const big = Math.max(1, Math.min(1.9, (G.camD + (Math.min(G.camD, 13) - G.camD) * focusK) / 13));   // bigger from further away
     for (let i = bugs.length - 1; i >= 0; i--) { const b = bugs[i], t = G.t + b.t0; b.life -= dt;
       const d = Math.hypot(b.x - G.px, b.z - G.pz), j = b.f.jumpy || 0;
       if (b.state === 'idle') {
         b.x = b.bx + Math.sin(t * .7) * b.r; b.z = b.bz + Math.cos(t * .53) * b.r; b.s.position.set(b.x, b.by + (b.r ? Math.sin(t * 2.1) * .12 : 0), b.z);
-        if (d < 7) close = true;
-        if ((d < 2 + j * 3 && G.speed > Math.max(.45, .8 - j * .4)) || d < .55 || b.life < 0 || !out(b.f, c)) { b.state = 'flee'; b.tm = 0; b.dir = Math.atan2(b.x - G.px, b.z - G.pz); if (d < 6 && b.life > 0) { X.AU.sfx('escape'); if (!tipped) { tipped = true; X.toast(X.TOUCH ? 'It flew off! Push the stick gently to tiptoe.' : 'It flew off! Hold Shift to tiptoe up to bugs.', 3600); } } }
+        if (d < 7) close = true; if (d < nd) { nd = d; near = b; }
+        const reach = d < REACH_B, fast = d < 2 + j * 3 && G.speed > Math.max(.45, .8 - j * .4);
+        b.alert = fast ? b.alert + dt * (1 + j * .5) : Math.max(0, b.alert - dt * 1.3);
+        if (d < TIP_R && Math.abs(X.angTo(G.ry, Math.atan2(b.x - G.px, b.z - G.pz))) < 1.3) tip = true;
+        if (b.alert > .75 || d < .45 || b.life < 0 || !out(b.f, c)) { b.state = 'flee'; b.tm = 0; b.dir = Math.atan2(b.x - G.px, b.z - G.pz); if (d < 6 && b.life > 0) { X.AU.sfx('escape'); if (!tipped) { tipped = true; X.toast('It flew off! When you see the ❗, slow right down.', 3600); } } }
         b.a = Math.min(1, b.a + dt * 1.5);
-      } else { b.tm += dt; b.x += Math.sin(b.dir) * dt * 5; b.z += Math.cos(b.dir) * dt * 5; b.s.position.set(b.x, b.s.position.y + dt * 2.6, b.z); b.a = Math.max(0, 1 - b.tm / 1.2); if (b.tm > 1.2 || d > 40) { X.island.remove(b.s); b.s.material.dispose(); bugs.splice(i, 1); continue; } }
-      if (d > 44) { X.island.remove(b.s); b.s.material.dispose(); bugs.splice(i, 1); continue; }
-      b.s.material.opacity = b.a; b.s.scale.x = b.size * (b.wing ? .5 + .5 * Math.abs(Math.sin(t * 13)) : 1);
+        b.ring.material.color.set(b.alert > .05 ? '#ff9a3a' : reach ? '#7be36a' : '#ffffff'); const sc = (reach ? 1.25 : 1) * (1 + Math.sin(t * 3.4) * .07); b.ring.scale.set(sc, sc, 1);
+        b.ring.material.opacity = b.a * (d < 16 ? 1 : .6); b.dot.material.opacity = b.a * .22; b.mark.position.set(b.x, b.gy, b.z);
+        { const ps = .5 * big, show = b.alert <= .05 && !reach; b.ptr.material.opacity += ((show ? b.a : 0) - b.ptr.material.opacity) * Math.min(1, dt * 6); b.ptr.scale.set(ps, ps, 1); b.ptr.position.set(b.x, b.s.position.y + (.7 + Math.abs(Math.sin(t * 3)) * .25) * big, b.z); }   // a bouncing pointer so it catches the eye
+        b.bang.visible = b.alert > .05; if (b.bang.visible) { b.bang.position.set(b.x, b.s.position.y + .75 * big, b.z); const bs = .7 * big * (1 + Math.sin(G.t * 18) * .08); b.bang.scale.set(bs, bs, 1); }
+      } else { b.tm += dt; b.x += Math.sin(b.dir) * dt * 5; b.z += Math.cos(b.dir) * dt * 5; b.s.position.set(b.x, b.s.position.y + dt * 2.6, b.z); b.a = Math.max(0, 1 - b.tm / 1.2); b.bang.visible = false; b.ptr.material.opacity = 0; b.ring.material.opacity = b.a * .5; b.dot.material.opacity = 0; if (b.tm > 1.2 || d > 40) { drop(b); bugs.splice(i, 1); continue; } }
+      if (d > 44) { drop(b); bugs.splice(i, 1); continue; }
+      const sz = b.size * big; b.s.material.opacity = b.a; b.s.scale.set(sz * (b.wing ? .5 + .5 * Math.abs(Math.sin(t * 13)) : 1), sz, 1);
     }
-    G.netOut = close && !G.fish && !X.uiOpen();
+    const free = !G.fish && !X.uiOpen(); G.netOut = close && free; G.tiptoe = tip && free;
+    focusK += ((near && free ? 1 : 0) - focusK) * Math.min(1, dt * 2.5); G.bugK = focusK; if (near) G.bugAt = { x: near.x, z: near.z };
+    G.bugHint = near && free ? (near.alert > .05 ? 'Shh… slow down!' : nd < REACH_B ? (X.TOUCH ? 'Tap the bug or press Net!' : 'Press Net! (E)') : 'A bug! Walk up until its ring turns green.') : '';
   }
   function swing(b) {
     X.me.userData.swing = 1; X.AU.sfx('cast'); G.ry = Math.atan2(b.x - G.px, b.z - G.pz);
-    setTimeout(() => { if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > 2.9) { X.toast('Swish! Missed it.'); return; }
-      X.island.remove(b.s); b.s.material.dispose(); bugs = bugs.filter(o => o !== b); X.buzz([20, 40]); const first = got(b.f, true); card(b.f, first, { release: true }); }, 260);
+    setTimeout(() => { if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
+      drop(b); bugs = bugs.filter(o => o !== b); X.buzz([20, 40]); const first = got(b.f, true); card(b.f, first, { release: true }); }, 260);
+  }
+  /* tapping a bug on the screen swings at it (or says to come closer) */
+  let _bv = null;
+  function tapBug(cx, cy) {
+    if (G.area !== 'island' || G.fish || !bugs.length) return false; _bv = _bv || new THREE.Vector3(); let best = null, bp = 52;
+    for (const b of bugs) { if (b.state !== 'idle') continue; _bv.copy(b.s.position).project(X.cam); if (_bv.z > 1) continue; const d = Math.hypot((_bv.x + 1) / 2 * innerWidth - cx, (1 - _bv.y) / 2 * innerHeight - cy); if (d < bp) { bp = d; best = b; } }
+    if (!best) return false;
+    if (Math.hypot(best.x - G.px, best.z - G.pz) < REACH_B) swing(best); else X.toast('Too far for the net. Walk up until its ring turns green.', 2600);
+    return true;
   }
 
   /* ---------- crab pots ---------- */
@@ -142,7 +176,7 @@
     const p = save.pots[i], left = POT_MS - (Date.now() - p.t);
     if (left > 0) { X.say('Crab pot', `Nothing yet. Give it about ${Math.ceil(left / 60000)} more minute${left > 60000 ? 's' : ''}.`, [{ t: 'Leave it', p: true }, { t: 'Take the pot back', go: () => { save.pots.splice(i, 1); pots(); X.writeSave(); } }]); return; }
     save.pots.splice(i, 1); pots(); X.AU.sfx('splash');
-    const salt = ['sea', 'pier', 'reef', 'deep'].includes(p.w), both = p.w === 'mouth', list = LIST.filter(f => (f.where === 'pot_salt' && (salt || both)) || (f.where === 'pot_fresh' && (!salt || both))).filter(f => out(f, G.clock));
+    const salt = ['sea', 'pier', 'reef', 'deep', 'cave'].includes(p.w), both = p.w === 'mouth', list = LIST.filter(f => (f.where === 'pot_salt' && (salt || both)) || (f.where === 'pot_fresh' && (!salt || both))).filter(f => out(f, G.clock));
     const f = weighted(list.length ? list : LIST.filter(x => x.where === (salt ? 'pot_salt' : 'pot_fresh')), Math.random(), 1.3); if (!f) { X.toast('Empty! Try another spot.'); return; }
     const first = got(f, true); card(f, first, { release: true, after: () => { if (Math.random() < .35) { save.bait += 2; X.writeSave(); X.toast('A few wrigglers came up with it: +2 bait.'); } } });
   }
@@ -184,14 +218,15 @@
       });
       X.hooks.interact.push(() => {
         if (G.area !== 'island' || G.fish) return null;
-        let best = null, bd = 2.3; for (const b of bugs) { if (b.state !== 'idle') continue; const d = Math.hypot(b.x - G.px, b.z - G.pz); if (d < bd) { bd = d; best = b; } } if (best) return { label: 'Net!', go: () => swing(best) };
+        let best = null, bd = REACH_B; for (const b of bugs) { if (b.state !== 'idle') continue; const d = Math.hypot(b.x - G.px, b.z - G.pz); if (d < bd) { bd = d; best = b; } } if (best) return { label: 'Net!', go: () => swing(best) };
         for (const it of items) if (Math.hypot(it.x - G.px, it.z - G.pz) < 1.7) return { label: 'Pick up', go: () => { X.island.remove(it.s); items = items.filter(o => o !== it); save.picked.ids.push(it.id); got(it.f); } };
         if (bottle && Math.hypot(bottle.x - G.px, bottle.z - G.pz) < 1.8) return { label: 'Open', go: openBottle };
         for (let i = 0; i < save.maps.length; i++) if (Math.hypot(save.maps[i].x - G.px, save.maps[i].z - G.pz) < 1.7) return { label: 'Dig!', go: () => dig(i) };
         for (let i = 0; i < save.pots.length; i++) { const p = save.pots[i], dx = p.x - G.px, dz = p.z - G.pz, d = Math.hypot(dx, dz); if (d < 8.5 && Math.abs(X.angTo(G.ry, Math.atan2(dx, dz))) < .55) return { label: Date.now() - p.t >= POT_MS ? 'Pull pot' : 'Pot', go: () => pullPot(i) }; }
         return null;
       });
-      X.hooks.marks.push((m, big) => { for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
+      X.tapHooks.push(tapBug);
+      X.hooks.marks.push((m, big) => { for (const b of bugs) if (b.state === 'idle') m.push({ x: b.x, z: b.z, i: '🦋', s: .7 }); for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
       X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && X.FINDS[d.id] && p.area === G.area) X.toast(`${name} found a ${X.FINDS[d.id].name}!`); });
       const bp = $('bPot'); if (bp) bp.onclick = dropPot;
       addEventListener('keydown', e => { if (e.code === 'KeyP' && G.started && !X.uiOpen()) dropPot(); });
