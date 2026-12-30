@@ -7,7 +7,9 @@
   if (typeof window.Hub === 'undefined') return;           // standalone: no hub
   const GAME = 'nogimmes', NAME = 'No Gimmes', HUB_URL = '../../index.html';
   const uid = localStorage.getItem('hub-uid');
-  if (!uid && Hub.mode !== 'down') { location.replace(HUB_URL); return; }
+  /* followed an invite link while signed out: remember it, so the game can open that match after signing in */
+  const keepLink = () => { try { if (/[?&](m|join)=/.test(location.search)) sessionStorage.setItem('ng-link', location.search); } catch (e) {} };
+  if (!uid && Hub.mode !== 'down') { keepLink(); location.replace(HUB_URL); return; }
   const KEY = GAME + '-save-' + (uid || 'offline');
   let ready = false, timer = null, pending = null, status = 'Playing ' + NAME;
   document.addEventListener('DOMContentLoaded', () => document.body.classList.add('online'));
@@ -39,7 +41,7 @@
     async boot() {
       try { await Hub.init(); } catch (e) {}
       const me = Hub.me();
-      if (!me) { if (Hub.mode === 'down') return readLocal(); location.replace(HUB_URL); return new Promise(() => {}); }
+      if (!me) { if (Hub.mode === 'down') return readLocal(); keepLink(); location.replace(HUB_URL); return new Promise(() => {}); }
       if (me.id !== uid) { localStorage.setItem('hub-uid', me.id); location.reload(); return new Promise(() => {}); }
       let cloud = null; try { cloud = await Hub.loadSave(GAME); } catch (e) { /* offline: play from the local copy */ }
       ready = true; beat(); setInterval(beat, 45000);

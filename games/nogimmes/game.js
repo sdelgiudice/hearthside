@@ -398,6 +398,13 @@ function frame(t) {
   /* a hole on screen behind the menu */
   const i = save.run ? holeIndex(save.run.hole) : 0; S.hole = Sim.prep(HOLES[i]); S.hi = i; View.loadHole(S.hole); S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.cam.yaw = View.aimYawToCup(S.sim.b); S.over = false;
   showMenu(); requestAnimationFrame(frame);
-  const code = window.ONLINE && Live.available() && Hub.linkedMatch && Hub.linkedMatch('nogimmes');   // opened from a Join button, or reloaded mid-match
+  let stash = ''; try { stash = sessionStorage.getItem('ng-link') || ''; sessionStorage.removeItem('ng-link'); } catch (e) {}   // a link followed before signing in
+  const qs = new URLSearchParams(location.search.length > 1 ? location.search : stash), ml = qs.get('m'), sj = new URLSearchParams(stash).get('join');
+  let code = window.ONLINE && Live.available() && Hub.linkedMatch && Hub.linkedMatch('nogimmes');   // opened from a Join button or an invite link, or reloaded mid-match
+  if (!code && sj && /^[A-Za-z0-9]{4}$/.test(sj) && window.ONLINE && Live.available()) code = sj.toUpperCase();
   if (code) Live.open(code);
+  else if (ml && /^[a-z0-9]{6,16}$/.test(ml) && window.ONLINE) {   // a challenge link: go straight to that match
+    try { history.replaceState(history.state, '', location.pathname); } catch (e) {}
+    fetchMatches().then(() => { if (S.mode !== 'menu' || S.live) return; if (mview(ml)) showMatch(ml); else showH2H(); });
+  }
 })();
