@@ -239,7 +239,11 @@ $('bRes').addEventListener('click',()=>{setPause(false);$('bRes').blur()});
 $('bMus').addEventListener('click',()=>{musOn=!musOn;if(MUSG)MUSG.gain.value=musOn?.32:0;$('bMus').textContent='Music: '+(musOn?'on':'off')});
 $('bSfx').addEventListener('click',()=>{sfxOn=!sfxOn;if(SFXG)SFXG.gain.value=sfxOn?1:0;$('bSfx').textContent='Sound: '+(sfxOn?'on':'off')});
 $('bBrag').addEventListener('click',()=>{save();showBrag(serializeP())});
-$('bHub').addEventListener('click',()=>{save();if(window.ONLINE)ONLINE.exit()});$('bHub2').addEventListener('click',()=>{if(window.ONLINE)ONLINE.exit()});
+$('bHub').addEventListener('click',()=>{save();if(window.ONLINE)ONLINE.exit()});
+/* Send feedback: the hub draws the form. Shown only when this hub has it (Hub.openFeedback). */
+const hasFeedback=()=>typeof window.Hub!=='undefined'&&typeof Hub.openFeedback==='function';
+async function sendFeedback(b){b.blur();if(!hasFeedback())return;if(started&&P){save();if(!paused)setPause(true)}try{await Hub.openFeedback('wildheart')}catch(e){console.warn('feedback',e)}}
+if(hasFeedback())['bFb','bFb2'].forEach(id=>{$(id).style.display='';$(id).addEventListener('click',e=>sendFeedback(e.currentTarget))});$('bHub2').addEventListener('click',()=>{if(window.ONLINE)ONLINE.exit()});
 $('bXport').addEventListener('click',()=>showXfer(true));$('bXin').addEventListener('click',()=>showXfer(false));$('bXferX').addEventListener('click',()=>$('ovXfer').classList.remove('on'));$('bXferGo').addEventListener('click',xferGo);
 $('bQuit').addEventListener('click',()=>{save();started=false;P=null;CI=-1;$('ovPause').classList.remove('on');showSelect()});
 $('bRevive').addEventListener('click',()=>{revive();$('bRevive').blur()});
