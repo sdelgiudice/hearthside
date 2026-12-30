@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Fredoka:wght@400;500;600;700&family=Cinzel:wght@700;900&family=Spectral:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=202612301546">
+<link rel="stylesheet" href="style.css?v=202612301551">
 </head>
 <body>
 <canvas id="cv"></canvas><canvas id="fx"></canvas>
@@ -32,6 +32,7 @@
 </div></div>
 <div id="liveBar" class="ingame"></div><div id="liveClock" class="ingame"></div><div id="talk" class="ingame"></div><div id="liveCtl" class="ingame"></div><div id="hkList"></div>
 <div class="ov" id="ovLive"><div class="card"><h1 id="liveT">Live match</h1><p id="liveS"></p><div id="liveBody"></div></div></div>
+<div class="ov" id="ovCard"><div class="card"><div class="knit">🧥</div><h1 id="cardT"></h1><p id="cardS"></p><div class="row"><button class="primary" id="bCardOk">Wear it</button></div></div></div>
 <div class="ov" id="ovPause"><div class="card">
   <h1>Paused</h1><p class="dim" id="savedNote">Saved</p><div id="pauseCard"></div>
   <div class="row"><button class="primary" id="bResume">Resume</button><button id="bRestart" class="solo">Restart hole</button><button id="bDrop">Take a drop (+1 stroke)</button><button id="bSound">Sound: on</button><button id="bMusic">Music: on</button><button id="bFb" class="fb">Send feedback</button><button id="bMenu">Main menu</button><button class="onl" id="bHub2">Back to hub</button></div>
@@ -43,19 +44,19 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612301546"></script>
+<script src="../../config.js?v=202612301551"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../../api.js?v=202612301546"></script>
-<script src="online.js?v=202612301546"></script>
+<script src="../../api.js?v=202612301551"></script>
+<script src="online.js?v=202612301551"></script>
 <!-- The game -->
-<script src="lib/three.min.js?v=202612301546"></script>
-<script src="sim.js?v=202612301546"></script>
-<script src="holes.js?v=202612301546"></script>
-<script src="view.js?v=202612301546"></script>
-<script src="audio.js?v=202612301546"></script>
-<script src="match.js?v=202612301546"></script>
-<script src="drip.js?v=202612301546"></script>
-<script src="live.js?v=202612301546"></script>
-<script src="game.js?v=202612301546"></script>
+<script src="lib/three.min.js?v=202612301551"></script>
+<script src="sim.js?v=202612301551"></script>
+<script src="holes.js?v=202612301551"></script>
+<script src="view.js?v=202612301551"></script>
+<script src="audio.js?v=202612301551"></script>
+<script src="match.js?v=202612301551"></script>
+<script src="drip.js?v=202612301551"></script>
+<script src="live.js?v=202612301551"></script>
+<script src="game.js?v=202612301551"></script>
 </body>
 </html>

@@ -222,7 +222,7 @@ const TOURS = { wacky: { name: 'Wacky Tour', blurb: 'Mini golf with things that 
 let screen = { k: 'main' };
 const WICON = { club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂' };
 function iconFor(b) { const a = b.dataset.a, v = b.dataset.v; if (b.disabled && a !== 'round') return '🔒';
-  return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳' })[a] || (a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
+  return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳', records: '📋' })[a] || (a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
 /* Every menu screen goes through here: `sub` is "<b>Screen title</b> · the line under it". The title goes in the slim
    header, the screen's own Back button moves up to the arrow in that header, and the big cards get their pictures. */
 function menu(html, sub) { if (screen.k !== 'h2h') Live.unwatch(); if (screen.k !== 'locker') { document.body.classList.remove('peek'); View.cam.shop = 0; dripLeave(); } $('menuBody').innerHTML = html; const mt = /^<b>([\s\S]*?)<\/b>(?: · )?([\s\S]*)$/.exec(sub), home = screen.k === 'main';
@@ -240,7 +240,7 @@ function showMenu() {
   h += `<div class="row"><button class="big" data-a="tricks">Trick Shots<small>One putt. Make it count.</small><small>★ ${TRICKS().reduce((a, x) => a + trickStars(x), 0)} of ${TRICKS().length * 3}</small></button><button class="big" data-a="locker">Pro Shop<small>Deck out your ball.</small><small>${Math.max(0, shopChips()).toLocaleString()} chips to spend</small></button></div>`;
   if (save.fav.length) h += `<div class="row"><button data-a="favs">Highlights (${save.fav.length})</button></div>`;
   if (save.cups.length) h += `<p class="dim">🏆 ${save.cups.length} Family Cup${save.cups.length === 1 ? '' : 's'} in your cabinet.</p>`;
-  if (save.card && save.card.name) h += `<p class="dim">The Champion's Cardigan is on ${save.card.id === meId().id ? 'you. Wear it loudly' : esc(save.card.name) + '. Beat them to take it'}.</p>`;
+  h += `<div class="row"><button class="big gold" data-a="records">Clubhouse Board<small>${save.card && save.card.name ? '🧥 ' + cardLine() : 'Records, win-loss tally and the Champion\'s Cardigan'}</small><small>You: ${wins()}–${losses()} against people</small></button></div>`;
   h += '<div class="row"><button class="fb" data-a="fb">Send feedback</button><button class="onl" data-a="hub">Back to hub</button></div>';
   menu(h, '<i>Every last one has to drop.</i>');
   if (window.ONLINE && Date.now() - fetchedAt > 20000) fetchMatches().then(() => { if (screen.k === 'main' && turnCount() !== tc) showMenu(); });
@@ -265,7 +265,7 @@ function showCourse(id) {
 const onMenu = e => {
   const b = e.target.closest('button[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v; Snd.unlock(); Snd.ui();
   if (a === 'resume') resume(); else if (a === 'tour') showTour(v); else if (a === 'course') showCourse(v); else if (a === 'main') showMenu();
-  else if (a === 'round') startRound(v); else if (a === 'hole') startSingle(holeIndex(v)); else if (a === 'hub') { writeSave(); if (window.ONLINE) ONLINE.exit(); } else if (a === 'fb') feedback(); else if (a === 'favs') showHighlights(); else if (a === 'fav') { const f = save.fav[+v]; if (f) { $('ovStart').classList.remove('on'); S.mode = 'menu'; replay(f, () => { S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.resetBall(); showHighlights(); }); } } else if (a === 'grudge') showGrudge(); else if (a === 'tricks') showTricks(); else if (a === 'trick') startTrick(holeIndex(v)); else if (a === 'locker') showLocker(); else if (a === 'dset') dripAct(v); else if (a === 'dbuy') dripAct('buy'); else if (a === 'dno') dripAct('no'); else if (a === 'rival') rivalAct(v); else matchAct(a, v);
+  else if (a === 'round') startRound(v); else if (a === 'hole') startSingle(holeIndex(v)); else if (a === 'hub') { writeSave(); if (window.ONLINE) ONLINE.exit(); } else if (a === 'fb') feedback(); else if (a === 'favs') showHighlights(); else if (a === 'fav') { const f = save.fav[+v]; if (f) { $('ovStart').classList.remove('on'); S.mode = 'menu'; replay(f, () => { S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.resetBall(); showHighlights(); }); } } else if (a === 'grudge') showGrudge(); else if (a === 'records') showRecords(); else if (a === 'tricks') showTricks(); else if (a === 'trick') startTrick(holeIndex(v)); else if (a === 'locker') showLocker(); else if (a === 'dset') dripAct(v); else if (a === 'dbuy') dripAct('buy'); else if (a === 'dno') dripAct('no'); else if (a === 'rival') rivalAct(v); else matchAct(a, v);
 };
 $('menuBody').addEventListener('click', onMenu); $('mHead').addEventListener('click', onMenu);
 /* "Send feedback": the hub draws the whole form. Only offered when the hub has it. */
@@ -377,7 +377,7 @@ $('bMusic').onclick = () => { save.music = save.music === false; Snd.musicOn(sav
 $('bAgain').onclick = () => S.trick ? startTrick(S.hi) : S.round ? startRound(S.round.course) : startHole(S.hi);
 $('bNext').onclick = () => { if (S.trick) return startTrick(S.hi + 1); if (S.match) return startMatchHole(S.match.id); if (S.round) startHole(holeIndex(holesOf(S.round.course)[S.round.idx].id)); else startSingle(S.hi + 1); };
 $('bCourse').onclick = () => { const w = S.hole.world, mt = S.match, tk = S.trick; leavePlay(); tk ? showTricks() : mt ? showMatch(mt.id) : showCourse(w); };
-$('bFb').onclick = feedback; $('bDrop').onclick = stuckDrop; $('bDropAt').onclick = dropSwap;
+$('bFb').onclick = feedback; $('bCardOk').onclick = () => $('ovCard').classList.remove('on'); $('bDrop').onclick = stuckDrop; $('bDropAt').onclick = dropSwap;
 $('bReplay').onclick = () => { if (!S.lastShot || S.mode !== 'done') return; $('ovDone').classList.remove('on'); replay(S.lastShot, () => $('ovDone').classList.add('on')); };
 $('bFav').onclick = () => { if (!S.lastShot) return; save.fav.unshift(Object.assign({ pv: Sim.PV, n: `${S.hole.name} · ${$('doneT').textContent}`, ts: Date.now() }, S.lastShot)); save.fav.length = Math.min(save.fav.length, 12); writeSave(); $('bFav').textContent = 'Saved'; $('bFav').disabled = true; };
 $('repTag').onclick = endReplay;

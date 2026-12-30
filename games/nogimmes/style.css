@@ -93,3 +93,8 @@ body.peek #ovStart{-webkit-backdrop-filter:none;backdrop-filter:none}
 #dropBar{position:fixed;left:50%;transform:translateX(-50%);top:calc(112px + var(--st));display:none;z-index:3;width:max-content;max-width:92vw;background:rgba(20,14,9,.86);border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:8px 12px;text-align:center;font-size:14px;gap:6px;justify-items:center}
 body.play #dropBar.on{display:grid}#dropBar button{min-height:42px;padding:6px 14px;font-size:15px}
 @media (max-height:430px){#dropBar{top:calc(54px + var(--st))}}
+.crown,#menuBody .big.gold{background:linear-gradient(#6b4a12,#3a2607);border:1px solid var(--gold);box-shadow:0 0 0 1px rgba(212,174,102,.35),0 6px 18px rgba(0,0,0,.4)}
+.crown{width:100%;border-radius:16px;padding:12px 14px;display:grid;gap:3px;text-align:left}.crown b{font:400 17px Bungee,Fredoka,sans-serif;color:#ffe9b0}.crown small{font-size:14px;color:var(--ink)}
+.sc.rk{width:100%;font-size:14px}.sc.rk th{max-width:none;text-align:left;color:var(--ink);font-weight:600}.sc.rk td{white-space:nowrap}.sc.rk tr:first-child th,.sc.rk tr:first-child td{color:var(--dim);font-weight:500;font-size:12px}.sc.rk tr.me th{color:var(--gold)}
+#ovCard{z-index:8;background:radial-gradient(circle at 50% 35%,rgba(120,84,20,.92),rgba(12,9,7,.94) 70%)}#ovCard h1{color:#ffe9b0}
+.knit{font-size:96px;line-height:1;filter:drop-shadow(0 8px 18px rgba(0,0,0,.6));animation:knit 1.1s ease-in-out infinite alternate}@keyframes knit{from{transform:rotate(-7deg) scale(1)}to{transform:rotate(7deg) scale(1.08)}}

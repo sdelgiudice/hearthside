@@ -53,7 +53,14 @@ function botPlay(h, skill, seed) {
 /* ---- chips ---- */
 function chips() { let c = START_CHIPS + LOAN * (save.loans || 0) + (save.earned || 0) - spent(); for (const k in save.led) c += save.led[k][0] || 0; return c; }
 function wins() { let n = 0; for (const k in save.led) n += save.led[k][1] ? 1 : 0; return n; }
-function chipsChanged() { const c = chips(); if (!(save.chipsHi >= c)) save.chipsHi = c; if (window.ONLINE) ONLINE.event('chips', { hi: save.chipsHi, wins: wins() }); }
+/* a loss = a settled match with people in it where at least one of them beat me */
+function losses() { let n = 0; for (const k in save.led) { const x = save.led[k]; if (!x[1] && Array.isArray(x[3]) && x[3].some(q => !q[3] && q[2] < 0)) n++; } return n; }
+function chipsChanged() { const c = chips(); if (!(save.chipsHi >= c)) save.chipsHi = c; if (window.ONLINE) ONLINE.event('chips', { hi: save.chipsHi, wins: wins(), losses: losses() }); }
+/* ---- the Champion's Cardigan, worn with pride ---- */
+const cardTag = id => save.card && save.card.id === id ? ' 🧥' : '';
+const cardDays = () => save.card && save.card.ts ? Math.max(1, Math.floor((Date.now() / 1000 - save.card.ts) / 86400) + 1) : 0;
+function cardLine() { const k = save.card; if (!k || !k.name) return ''; const mine = k.id === meId().id, d = cardDays(), n = k.d || 0; return (mine ? 'You are wearing it' : `Worn by ${esc(k.name)}`) + ` · day ${d}` + (n ? ` · ${n} defense${n === 1 ? '' : 's'}` : '') + (mine ? '' : ' · beat them to take it'); }
+function cardParty(title, line) { $('cardT').textContent = title; $('cardS').textContent = line; $('ovCard').classList.add('on'); Snd.good(2); Snd.clap(16); if (S.hole && View.burst) { const c = S.hole.cup, y = Sim.heightAt(S.hole, c.x, c.z); for (let n = 0; n < 3; n++) setTimeout(() => View.burst(c.x, y, c.z, 'fireworks'), n * 350); } }
 const meId = () => window.ONLINE && ONLINE.me && ONLINE.me() || { id: 'me', name: 'You' };
 
 /* ---- the grudge book: my record against each opponent, worked out from the ledger of settled matches ---- */
@@ -70,13 +77,39 @@ function showGrudge() {
 }
 /* ---- the Champion's Cardigan: one for the whole group. Beat the wearer in a match and it is yours. The wearer is the
    newest row on the 'cardigan' board; a claim is a new row with the time as its value. ---- */
-async function cardiganCheck(beaten) {
+async function cardiganCheck(beaten, names) {
   if (!window.ONLINE || !ONLINE.cardigan) return; try { const me = meId(), holder = await ONLINE.cardigan();
-    if (holder && holder.id === me.id) { save.card = holder; return; }
-    if (!holder || beaten.includes(holder.id)) { await ONLINE.claimCardigan(holder ? holder.name : ''); save.card = { id: me.id, name: me.name, ts: Date.now() / 1000 }; View.setLook(myLook()); writeSave(); sayText("The Champion's Cardigan is yours. It is hideous. Wear it loudly."); }
+    if (holder && holder.id === me.id) {                        /* I already wear it and just beat people: a successful defense */
+      holder.d = (holder.d || 0) + 1; save.card = holder; writeSave(); await ONLINE.defendCardigan(holder.ts, holder.d, names || 'all comers');
+      return cardParty('Cardigan defended', `That is ${holder.d} in a row. They will have to try harder.`); }
+    if (!holder || beaten.includes(holder.id)) { await ONLINE.claimCardigan(holder ? holder.name : ''); save.card = { id: me.id, name: me.name, ts: Date.now() / 1000, d: 0 }; View.setLook(myLook()); writeSave();
+      cardParty('The Cardigan is yours', holder ? `Taken off ${holder.name}. It is hideous. Wear it loudly.` : 'First to earn it. It is hideous. Wear it loudly.'); }
     else save.card = holder; } catch (e) {}
 }
-async function cardiganSeen() { if (!window.ONLINE || !ONLINE.cardigan) return; try { const h = await ONLINE.cardigan(), was = save.card && save.card.id; save.card = h; if ((h && h.id) !== was) { View.setLook(myLook()); writeSave(); } } catch (e) {} }
+async function cardiganSeen() {
+  if (!window.ONLINE || !ONLINE.cardigan) return; try { const h = await ONLINE.cardigan(), me = meId().id, was = save.card && save.card.id, changed = (h && h.id) !== was; save.card = h;
+    if (changed) { View.setLook(myLook()); writeSave(); if (was === me && h) sayText(`${h.name} took the Cardigan off you. Go and get it back.`); } } catch (e) {} }
+
+/* ---- the clubhouse board: who is up on whom, and who owns each course ---- */
+let REC = null, recAt = 0;
+function showRecords() {
+  screen = { k: 'records' }; const me = meId(), R = REC || {}, par = w => holesOf(w).reduce((a, x) => a + x.par, 0), vs = n => n === 0 ? 'E' : (n > 0 ? '+' : '') + n;
+  let h = save.card && save.card.name ? `<div class="crown"><b>🧥 The Champion's Cardigan</b><small>${cardLine()}</small></div>` : '<div class="crown"><b>🧥 The Champion\'s Cardigan</b><small>Nobody has earned it yet. Win a match against a friend and it is yours.</small></div>';
+  /* win-loss tally */
+  const P = {}; const put = (rows, key) => { for (const r of rows || []) { (P[r.uid] = P[r.uid] || { name: r.name, w: 0, l: 0, cups: 0, bank: 0 })[key] = r.v; P[r.uid].name = r.name; } };
+  put(R.wins, 'w'); put(R.losses, 'l'); put(R.cups, 'cups'); put(R.bankroll, 'bank');
+  P[me.id] = Object.assign(P[me.id] || { name: me.name, cups: 0 }, { name: me.name, w: wins(), l: losses(), cups: Math.max((P[me.id] || {}).cups || 0, 0), bank: save.chipsHi || chips() });
+  const L = Object.keys(P).map(id => Object.assign({ id }, P[id])).sort((a, b) => b.w - a.w || a.l - b.l || b.bank - a.bank);
+  h += '<p class="dim">Match record against people</p><table class="sc rk"><tr><th>Player</th><td>W</td><td>L</td><td>Cups</td><td>Top bankroll</td></tr>' + L.map(p => `<tr${p.id === me.id ? ' class="me"' : ''}><th>${esc(p.name)}${cardTag(p.id)}</th><td class="under">${p.w || 0}</td><td class="over">${p.l || 0}</td><td>${p.cups || 0}</td><td>${(p.bank || 0).toLocaleString()}</td></tr>`).join('') + '</table>';
+  /* course records */
+  h += '<p class="dim">Course records (a full 9, fewest strokes)</p><table class="sc rk"><tr><th>Course</th><td>Record</td><td>Held by</td><td>Your best</td></tr>' + WORLDS.map(w => { const top = (R[w.board] || [])[0], mine = save.cb[w.id], p = par(w.id);
+    return `<tr><th>${WICON[w.id]} ${esc(w.short)}</th><td><b>${top ? top.v + ' (' + vs(top.v - p) + ')' : '—'}</b></td><td>${top ? esc(top.name) + cardTag(top.uid) : 'open'}</td><td class="${top && mine != null && mine <= top.v ? 'under' : ''}">${mine != null ? mine + ' (' + vs(mine - p) + ')' : '—'}</td></tr>`; }).join('') + '</table>';
+  const G = grudges().filter(r => !r.bot);
+  if (G.length) h += '<p class="dim">You against each of them</p><table class="sc rk"><tr><th>Opponent</th><td>W</td><td>L</td><td>Chips</td><td>Lately</td></tr>' + G.map(r => `<tr><th>${esc(r.name)}${cardTag(r.id)}</th><td class="under">${r.w}</td><td class="over">${r.l}</td><td>${r.chips > 0 ? '+' : ''}${r.chips}</td><td>${r.run > 0 ? 'won ' + r.run : r.run < 0 ? 'lost ' + -r.run : 'even'}</td></tr>`).join('') + '</table>';
+  h += `<p class="dim">${window.ONLINE ? (REC ? 'Everyone\'s numbers update as they play.' : 'Fetching everyone\'s numbers…') : 'Play inside Hearthside to see everyone else here.'}</p><div class="row"><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet</button><button data-a="main">Back</button></div>`;
+  menu(h, '<b>Clubhouse board</b> · who is up, and who owns each course');
+  if (window.ONLINE && ONLINE.boards && Date.now() - recAt > 30000) { recAt = Date.now(); Promise.all([ONLINE.boards([['wins'], ['losses'], ['cups'], ['bankroll']].concat(WORLDS.map(w => [w.board, 1]))), cardiganSeen()]).then(x => { REC = x[0]; if (screen.k === 'records') showRecords(); }).catch(() => {}); }
+}
 
 /* ---- reading matches ---- */
 let otherRows = {}, family = null, fetchedAt = 0;                 // otherRows[matchId][playerId] = that player's cleaned row
@@ -138,7 +171,7 @@ function lowPoint(name, sc, H) {                                // the loser's w
 function closeOut(v) {                                         // a finished match pays into (or out of) my bankroll, once
   const r = settle(v); if (!r.done || !v.mine || v.mine.out || save.led[v.id]) return r;
   const net = r.net[v.me], sole = r.win.length === 1 && r.win[0] === v.me, human = v.P.some(p => p.bot == null && p.id !== v.me); save.led[v.id] = [net, sole && human ? 1 : 0, Date.now(), v.P.filter(p => p.id !== v.me).map(p => [p.id, p.name, r.gap(p.id), p.bot != null ? 1 : 0])];
-  if (sole && human) cardiganCheck(v.P.filter(p => p.bot == null && p.id !== v.me).map(p => p.id));   // only wins over people count as match wins
+  if (sole && human) { const hp = v.P.filter(p => p.bot == null && p.id !== v.me); cardiganCheck(hp.map(p => p.id), hp.map(p => p.name).join(' and ')); }   // only wins over people count as match wins
   if (sole && v.mine.rival && !save.rv[v.mine.rival]) { save.rv[v.mine.rival] = 1; if (window.ONLINE) ONLINE.event('matchwon', { text: `beat ${BOTS[RIVAL[v.mine.rival]].name}, the rival at ${worldOf(v.mine.rival).name}.` }); }
   chipsChanged(); writeSave();
   if (sole && window.ONLINE && v.P.some(p => p.bot == null && p.id !== v.me)) { const others = v.P.filter(p => p.id !== v.me), d = Math.min.apply(null, others.map(p => r.gap(p.id)));
@@ -186,7 +219,7 @@ async function shareLink(text, url, btn) {
 }
 
 /* ---- screens ---- */
-const namesOf = (v, list) => list.map(p => p.name).join(', ');
+const namesOf = (v, list) => list.map(p => p.name + cardTag(p.id)).join(', ');
 function statusOf(v) {
   if (v.invited) return { t: `Invitation from ${v.base.host.name}`, turn: 1 };
   if (v.mine.out) return { t: 'You sat this one out', over: 1 };
@@ -216,7 +249,7 @@ function mtable(v, live) {
     if (parts > 1) t += `<p class="dim">${esc(worldOf(H[0].world).short)}</p>`;
     t += '<table class="sc"><tr><th>Hole</th>' + H.map(h => `<td>${h.n}</td>`).join('') + `<td>${r.mp ? 'Won' : 'Tot'}</td></tr><tr><th>Par</th>` + H.map(h => `<td>${h.par}</td>`).join('') + `<td>${r.mp ? '' : H.reduce((a, h) => a + h.par, 0)}</td></tr>`;
     const won = (id, a, b) => { let n = 0; for (let i = a; i < Math.min(b, r.upto, seen); i++) { let lo = 99, who = null; for (const q of v.P) { const s = v.sc[q.id][i] || 8; if (s < lo) { lo = s; who = q.id; } else if (s === lo) who = null; } if (who === id) n++; } return n; };
-    for (const p of v.P) { const sc = v.sc[p.id]; t += `<tr><th>${esc(p.id === v.me ? 'You' : p.name)}</th>` + H.map((h, j) => { const i = o + j, s = sc[i] != null ? sc[i] : v.stale[p.id] ? 8 : null, hide = s != null && p.id !== v.me && seen <= i;
+    for (const p of v.P) { const sc = v.sc[p.id]; t += `<tr><th>${esc(p.id === v.me ? 'You' : p.name)}${cardTag(p.id)}</th>` + H.map((h, j) => { const i = o + j, s = sc[i] != null ? sc[i] : v.stale[p.id] ? 8 : null, hide = s != null && p.id !== v.me && seen <= i;
         return s == null ? `<td>${live && p.id === v.me && i === sc.length ? '…' : ''}</td>` : hide ? '<td>✓</td>' : `<td class="${s < h.par ? 'under' : s > h.par ? 'over' : ''}">${s}</td>`; }).join('') + `<td><b>${r.mp ? won(p.id, o, o + 9) : seen < Math.min(sc.length, o + 9) && p.id !== v.me ? '' : sc.slice(o, o + 9).reduce((a, b) => a + b, 0) || ''}</b></td></tr>`; }
     t += '</table>';
   }
@@ -287,5 +320,6 @@ function showCups() {
 }
 function startMatchHole(mid) {
   const v = mview(mid); if (!v || !canPlay(v)) return showMatch(mid); const k = v.mine.sc.length; S.round = null; S.match = { id: mid, k }; startHole(holeIndex(holeAt(v, k).id));
-  if (k === 0) { const G = grudges(), r = v.P.map(p => G.find(x => x.id === p.id)).find(x => x && x.w + x.l > 0); if (r) sayText(`You are ${r.w} and ${r.l} against ${r.name}. Just saying.`); }   // the announcer remembers
+  if (k === 0) { const G = grudges(), r = v.P.map(p => G.find(x => x.id === p.id)).find(x => x && x.w + x.l > 0), wearer = v.P.find(p => p.id !== v.me && cardTag(p.id));
+    if (wearer) sayText(`${wearer.name} is wearing the Cardigan. Win this and it is yours.`); else if (cardTag(v.me) && v.P.some(p => p.bot == null && p.id !== v.me)) sayText('You are wearing the Cardigan. They are all coming for it.'); else if (r) sayText(`You are ${r.w} and ${r.l} against ${r.name}. Just saying.`); }   // the announcer remembers
 }

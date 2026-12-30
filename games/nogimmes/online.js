@@ -61,7 +61,7 @@
         try { await score(d.board, d.total); } catch (e) { return; }
         if (top !== undefined && (!top || d.total < top.value)) Hub.postActivity({ game: GAME, kind: 'level', text: `set the family record at ${d.name}: ${d.total} strokes.` }).catch(() => {});
       })();
-      if (kind === 'chips') { Hub.postScore({ game: GAME, board: 'bankroll', heroId: me.id, hero: me.display, value: d.hi }).catch(() => {}); if (d.wins) Hub.postScore({ game: GAME, board: 'wins', heroId: me.id, hero: me.display, value: d.wins }).catch(() => {}); }
+      if (kind === 'chips') { Hub.postScore({ game: GAME, board: 'bankroll', heroId: me.id, hero: me.display, value: d.hi }).catch(() => {}); if (d.losses) Hub.postScore({ game: GAME, board: 'losses', heroId: me.id, hero: me.display, value: d.losses }).catch(() => {}); if (d.wins) Hub.postScore({ game: GAME, board: 'wins', heroId: me.id, hero: me.display, value: d.wins }).catch(() => {}); }
       if (kind === 'cup') { if (d.human) Hub.postScore({ game: GAME, board: 'cups', heroId: me.id, hero: me.display, value: d.n }).catch(() => {}); Hub.postActivity({ game: GAME, kind: 'boss', text: String(d.text).slice(0, 200) }).catch(() => {}); }
       if (kind === 'matchwon') Hub.postActivity({ game: GAME, kind: 'boss', text: String(d.text).slice(0, 200) }).catch(() => {});
       if (kind === 'broke') Hub.postActivity({ game: GAME, kind: 'death', text: 'lost it all and needed a clubhouse loan.' }).catch(() => {});
@@ -73,7 +73,11 @@
     async matchRows() { const id = Hub.me().id; return (await Hub.board(GAME, 'm', false, 400)).filter(r => r.user_id !== id && r.meta).map(r => ({ uid: r.user_id, meta: r.meta })); },
     postMatch(m) { const me = Hub.me(); return Hub.postScore({ game: GAME, board: 'm', heroId: 's' + m.slot, hero: me.display, value: Math.floor(Date.now() / 1000), meta: Object.assign({ force: true }, m) }); },
     /* the Champion's Cardigan: whoever posted to the 'cardigan' board most recently is wearing it */
-    async cardigan() { const r = (await Hub.board(GAME, 'cardigan', false, 1))[0]; return r ? { id: r.user_id, name: String(r.profiles && r.profiles.display || r.hero || '?').slice(0, 16), ts: +r.value || 0 } : null; },
+    async cardigan() { const r = (await Hub.board(GAME, 'cardigan', false, 1))[0]; return r ? { id: r.user_id, name: String(r.profiles && r.profiles.display || r.hero || '?').slice(0, 16), ts: +r.value || 0, d: r.meta && Number.isInteger(r.meta.d) && r.meta.d > 0 ? Math.min(r.meta.d, 999) : 0 } : null; },
+    /* the wearer won again: same row and time, with the count of defenses in its notes */
+    async defendCardigan(ts, n, names) { const me = Hub.me(); await Hub.postScore({ game: GAME, board: 'cardigan', heroId: me.id, hero: me.display, value: ts, meta: { force: true, d: n } }); Hub.postActivity({ game: GAME, kind: 'loot', text: `defended the Champion's Cardigan against ${String(names).slice(0, 60)}. That is ${n} in a row.` }).catch(() => {}); },
+    /* several boards at once, for the clubhouse board: [[boardId, lowerIsBetter], ...] */
+    async boards(list) { const out = {}; await Promise.all(list.map(async b => { try { out[b[0]] = (await Hub.board(GAME, b[0], !!b[1], 50)).map(r => ({ uid: r.user_id, name: String(r.profiles && r.profiles.display || r.hero || '?').slice(0, 16), v: +r.value || 0 })); } catch (e) { out[b[0]] = null; } })); return out; },
     async claimCardigan(from) { const me = Hub.me(); await Hub.postScore({ game: GAME, board: 'cardigan', heroId: me.id, hero: me.display, value: Math.floor(Date.now() / 1000) }); Hub.postActivity({ game: GAME, kind: 'loot', text: `took the Champion's Cardigan${from ? ' off ' + String(from).slice(0, 16) : ''}. It is hideous. It is theirs now.` }).catch(() => {}); },
     setStatus(s) { status = s; if (ready) beat(); },
     /* Called by the hub's "Update available → Refresh" button: save now, then wait for the cloud write.

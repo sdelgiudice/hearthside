@@ -44,7 +44,7 @@ const Live = (() => {
     if (!G || !G.id || wrote === G.id || save.led['L' + G.id] || !(me() in G.net)) return; wrote = G.id;
     const net = Math.round(G.net[me()] - (quit ? G.bet : 0)), won = !quit && G.win && G.win.length === 1 && G.win[0] === me();
     const opp = G.P.filter(p => p.id !== me()).map(p => [p.id, p.name, gap(p.id), 0]);
-    save.led['L' + G.id] = [net, won ? 1 : 0, now(), quit ? [] : opp]; chipsChanged(); writeSave(); if (won) cardiganCheck(opp.map(x => x[0]));
+    save.led['L' + G.id] = [net, won ? 1 : 0, now(), quit ? [] : opp]; chipsChanged(); writeSave(); if (won) cardiganCheck(opp.map(x => x[0]), opp.map(x => x[1]).join(' and '));
     if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => gap(p.id))); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${G.po ? 'in sudden death' : `by ${d} ${G.fmt === 'match' ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} live at ${worldOf(G.course).name}` + (net > 0 ? ` and took ${net} chips.` : '.') + (others[0] ? lowPoint(others[0].name, G.sc[others[0].id] || [], holesOf(G.course)) : '') }); }
   }
 
@@ -181,7 +181,7 @@ const Live = (() => {
   function table() {
     if (!G || !G.P) return ''; const H = holesOf(G.course);
     let t = '<table class="sc"><tr><th>Hole</th>' + H.map((h, i) => `<td${i === G.k && G.ph !== 'done' ? ' class="now"' : ''}>${h.n}</td>`).join('') + `<td>${G.fmt === 'match' ? 'Won' : 'Tot'}</td><td>Chips</td></tr><tr><th>Par</th>` + H.map(h => `<td>${h.par}</td>`).join('') + `<td>${G.fmt === 'match' ? '' : H.reduce((a, h) => a + h.par, 0)}</td><td></td></tr>`;
-    for (const p of G.P) { const sc = G.sc[p.id], n = Math.round(G.net[p.id]); t += `<tr${G.out[p.id] ? ' class="outp"' : ''}><th style="color:${LCSS[seat(p.id)]}">${esc(p.name)}</th>` + H.map((h, i) => sc[i] == null ? '<td></td>' : `<td class="${sc[i] < h.par ? 'under' : sc[i] > h.par ? 'over' : ''}">${sc[i]}</td>`).join('') + `<td><b>${G.fmt === 'match' ? G.hwins[p.id] || 0 : tot(p.id) || ''}</b></td><td class="${n > 0 ? 'under' : n < 0 ? 'over' : ''}">${n > 0 ? '+' : ''}${n}</td></tr>`; }
+    for (const p of G.P) { const sc = G.sc[p.id], n = Math.round(G.net[p.id]); t += `<tr${G.out[p.id] ? ' class="outp"' : ''}><th style="color:${LCSS[seat(p.id)]}">${esc(p.name)}${cardTag(p.id)}</th>` + H.map((h, i) => sc[i] == null ? '<td></td>' : `<td class="${sc[i] < h.par ? 'under' : sc[i] > h.par ? 'over' : ''}">${sc[i]}</td>`).join('') + `<td><b>${G.fmt === 'match' ? G.hwins[p.id] || 0 : tot(p.id) || ''}</b></td><td class="${n > 0 ? 'under' : n < 0 ? 'over' : ''}">${n > 0 ? '+' : ''}${n}</td></tr>`; }
     return t + '</table>';
   }
   function tick() {                                             // the bits that count down
@@ -218,7 +218,7 @@ const Live = (() => {
     const show = !!h; ov.classList.toggle('on', show); if (show && key !== panel) { $('liveT').textContent = title; body.innerHTML = h; } if (show) $('liveS').textContent = sub; panel = show ? key : ''; if (show) tick();
     /* the strip of players, and what a watcher can do */
     const bar = $('liveBar'), ctl = $('liveCtl'); if (!G || !G.P || G.ph === 'lobby') { bar.innerHTML = ''; ctl.innerHTML = ''; return; }
-    bar.innerHTML = G.P.map(p => { const b = G.balls[p.id], s = b[3] === 2 ? 'in ' + b[2] : b[3] === 3 ? 'picked up' : b[2] ? b[2] + ' played' : ''; return `<span class="lp${G.turn === p.id && G.ph === 'play' ? ' on' : ''}${G.out[p.id] ? ' outp' : ''}"><i style="background:${LCSS[seat(p.id)]}"></i>${esc(p.id === me() ? 'You' : p.name)}<small>${s || '&nbsp;'}</small></span>`; }).join('');
+    bar.innerHTML = G.P.map(p => { const b = G.balls[p.id], s = b[3] === 2 ? 'in ' + b[2] : b[3] === 3 ? 'picked up' : b[2] ? b[2] + ' played' : ''; return `<span class="lp${G.turn === p.id && G.ph === 'play' ? ' on' : ''}${G.out[p.id] ? ' outp' : ''}"><i style="background:${LCSS[seat(p.id)]}"></i>${esc(p.id === me() ? 'You' : p.name)}${cardTag(p.id)}<small>${s || '&nbsp;'}</small></span>`; }).join('');
     const d = def(); $('hName').textContent = `${d.n}. ${d.name}`; $('hSub').textContent = (G.po ? 'Sudden death · ' : '') + `Par ${d.par}` + (G.pot ? ` · pot ${G.pot}` : '') + (st === 'down' ? ' · reconnecting…' : '');
     let c = ''; if (G.ph === 'play') { const mine = G.turn === me(), o = odds(G.d), bet = G.sb[me()];
       if (!mine && !roll && G.turn) c += bet ? `<span class="chip">You bet 10: ${bet === 's' ? 'sinks it' : 'misses'}</span>` : `<button data-l="sb" data-v="s">Sinks it<small>10 to win ${o.s}</small></button><button data-l="sb" data-v="m">Misses<small>10 to win ${o.m}</small></button>`;
