@@ -123,8 +123,8 @@ body.port #catch{align-items:flex-end;justify-content:center;padding-right:calc(
 #mini canvas,#bigmap canvas{display:block;width:100%;height:100%}
 body.nomap #mini,body.inside #mini,body.mapbig #mini{display:none}
 #hud .chip{top:172px}body.nomap #hud .chip,body.inside #hud .chip{top:48px}
-#bigmap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,calc(100dvh - 170px),620px);z-index:7;display:none;opacity:.97}
-#bigmap canvas{height:auto;aspect-ratio:1;border:5px solid var(--gold);border-radius:26px;box-shadow:0 0 0 4px var(--ink),0 10px 0 4px rgba(0,0,0,.3)}
+#bigmap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,calc(100dvh - 170px),620px);z-index:7;display:none}
+#bigmap canvas{opacity:.7;height:auto;aspect-ratio:1;border:5px solid var(--gold);border-radius:26px;box-shadow:0 0 0 4px var(--ink),0 10px 0 4px rgba(0,0,0,.3)}
 body.mapbig #bigmap{display:block}
 #bigmap .x{position:absolute;right:-8px;top:-8px}
 .mlegend{margin-top:12px;text-align:center;font-size:12.5px;font-weight:600;display:flex;gap:4px 12px;justify-content:center;flex-wrap:wrap;background:var(--cream);border:3px solid var(--ink);border-radius:14px;padding:4px 10px}
