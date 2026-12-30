@@ -190,3 +190,6 @@ body.deco #deco{display:block}body.deco #acts,body.deco #hud,body.deco #hint,bod
 .dsec{font-weight:600;font-size:14px;padding:8px 4px;display:flex;align-items:center;gap:10px;flex:none}
 @media (max-height:480px){.ditem{width:70px}.ditem img{width:40px;height:40px}.dmsg{display:none}#deco{padding-top:5px}}
 .sil canvas{filter:brightness(0) opacity(.4)}
+.row.trying{background:#ffe9a8}
+.bigth{text-align:center;background:var(--cream);border:3px solid var(--ink);border-radius:14px;padding:6px;margin:-2px 0 8px}.bigth img{width:min(260px,70%);height:auto;display:block;margin:0 auto}.bigth small{opacity:.75}
+.row img.th{cursor:pointer}

@@ -294,7 +294,8 @@
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; }
     let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
-    else if (mode === 'look') { yaw = G.ry + .25; pitch = .08; d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
+    else if (mode === 'look') { G.ry = G.yaw - .25; yaw = G.yaw; pitch = .08;   // you turn to face the camera, so nobody you were talking to stands in the way
+      d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
     else if (mode === 'catch') { yaw = G.ry + .22; pitch = .06; d = port ? 7.6 : 6.4; ty = G.py + 1.75; if (port) oy = .25; else ox = .19; }
     else if (mode === 'talk') { const n = G.ui.npc.g.position, dx = n.x - G.px, dz = n.z - G.pz, a = Math.atan2(dx, dz);
       const s1 = a + 1.8, s2 = a - 1.8; if (G.ui.side == null) G.ui.side = Math.abs(angTo(C.yaw, s1)) < Math.abs(angTo(C.yaw, s2)) ? 1 : -1;
@@ -650,7 +651,7 @@
           save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · not in museum yet'}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
       }
       const next = RODS[save.rod + 1];
-      const alone = NET ? NET.count() === 0 : true; const c = G.clock;
+      const alone = NET ? NET.count() === 0 : true; const c = G.clock || clock();
       return `<div class="sec">Bait</div><div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws fish and raises rare odds for a minute. You have ${save.bait}.</small></div><button class="btn" data-bait="1" ${save.shells < BAIT_PRICE ? 'disabled' : ''}>1 · 🐚 ${BAIT_PRICE}</button><button class="btn" data-bait="5" ${save.shells < BAIT_PRICE * 5 - 10 ? 'disabled' : ''}>5 · 🐚 ${BAIT_PRICE * 5 - 10}</button></div>
         <div class="row"><div class="grow"><b>Crab pot</b><small>Drop it in any water, come back in a while and see what crawled in. You own ${save.potN} of 3.</small></div><button class="btn" data-pot ${save.potN >= 3 || save.shells < 400 ? 'disabled' : ''}>${save.potN >= 3 ? 'Got 3' : '🐚 400'}</button></div>
         <div class="sec">Rods</div>${RODS.map((r, i) => `<div class="row"><div class="grow"><b>${r.name}${i === save.rod ? ' (using)' : ''}</b><small>${r.blurb}</small></div>${save.rods.includes(i) ? (i === save.rod ? '<span class="tag2">Equipped</span>' : `<button class="btn" data-equip="${i}">Use</button>`) : i === save.rod + 1 || (next && i === Math.max(...save.rods) + 1) ? `<button class="btn p" data-rod="${i}" ${save.shells < r.price ? 'disabled' : ''}>🐚 ${r.price.toLocaleString()}</button>` : '<span class="tag2">Later</span>'}</div>`).join('')}
@@ -945,7 +946,7 @@
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { toast, say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
-      rebuildMe() { const ng = A.avatar(A.paletteFor(G.me.id, save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); netInfo.pal = save.look; },
+      rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
     for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown]) if (m && m.init) m.init(X);

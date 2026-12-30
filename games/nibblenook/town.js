@@ -28,17 +28,22 @@
     else { const [k, v] = b.dataset.cab.split(':'); save.cabin[k] = +v; X.Wd.myCabin.setStyle(save.cabin); }
     X.AU.sfx('pop'); X.writeSave(); later(); rerender(); $('pBody').scrollTop = top;
   }
+  /* Barnaby's wardrobe: try anything on first (it shows on you, nothing is bought until you say so) */
+  let trying = null;   // { slot, key, it }
+  const tryLook = () => trying ? Object.assign({}, save.look, { [trying.key]: trying.it.id }) : null;
   function wearHTML() {
-    const W = X.A.WEAR, row = (slot, key, it) => `<div class="row"><div class="grow"><b>${it.name}</b><small>${it.src ? it.src : slot === 'hat' ? 'Hat' : slot === 'body' ? 'Outfit' : 'Extra'}</small></div>${owns(slot, it) ? `<button class="btn" data-try="${key}:${it.id}">${save.look[key] === it.id ? 'Wearing' : 'Wear'}</button>` : it.src ? '<span class="tag2">Prize</span>' : `<button class="btn p" data-wbuy="${slot}:${it.id}" ${save.shells < it.price ? 'disabled' : ''}>🐚 ${it.price}</button>`}</div>`;
-    return '<p>New threads! Colours are always free: change them any time under Menu → Me.</p>' + [['hat', 'hatK', 'Hats'], ['body', 'body', 'Outfits'], ['acc', 'acc', 'Extras']].map(([s, k, n]) => `<div class="sec">${n}</div>` + W[s].filter(it => it.price || it.src).map(it => row(s, k, it)).join('')).join('');
+    const W = X.A.WEAR, row = (slot, key, it) => { const on = trying && trying.slot === slot && trying.it.id === it.id;
+      return `<div class="row${on ? ' trying' : ''}"><div class="grow"><b>${it.name}${on ? ' <span class="tag2">trying on</span>' : ''}</b><small>${it.src ? it.src : slot === 'hat' ? 'Hat' : slot === 'body' ? 'Outfit' : 'Extra'}</small></div>${owns(slot, it) ? `<button class="btn" data-try="${key}:${it.id}">${save.look[key] === it.id && !trying ? 'Wearing' : 'Wear'}</button>` : `<button class="btn" data-peek="${slot}:${key}:${it.id}">${on ? 'Take off' : 'Try on'}</button>${it.src ? '<span class="tag2">Prize</span>' : `<button class="btn p" data-wbuy="${slot}:${it.id}" ${save.shells < it.price ? 'disabled' : ''}>🐚 ${it.price}</button>`}`}</div>`; };
+    return `<p>${trying ? `You're trying on the <b>${trying.it.name}</b>. ${trying.it.src ? 'It\u2019s a prize: ' + trying.it.src.toLowerCase() + '.' : 'Like it? Buy it, or take it off.'}` : 'Tap <b>Try on</b> to see anything on you before you buy. Colours are always free under Menu → Me.'}</p>` + [['hat', 'hatK', 'Hats'], ['body', 'body', 'Outfits'], ['acc', 'acc', 'Extras']].map(([s, k, n]) => `<div class="sec">${n}</div>` + W[s].filter(it => it.price || it.src).map(it => row(s, k, it)).join('')).join('');
   }
   function wearClick(e, rerender) {
-    const b = e.target.closest('[data-wbuy],[data-try]'); if (!b) return; const top = $('pBody').scrollTop;
+    const b = e.target.closest('[data-wbuy],[data-try],[data-peek]'); if (!b || b.disabled) return; const top = $('pBody').scrollTop;
+    if (b.dataset.peek) { const [slot, key, id] = b.dataset.peek.split(':'), it = X.A.WEAR[slot].find(x => x.id === id); trying = trying && trying.slot === slot && trying.it.id === id ? null : { slot, key, it }; X.AU.sfx('pop'); X.rebuildMe(tryLook()); rerender(); $('pBody').scrollTop = top; return; }
     if (b.dataset.wbuy) { const [slot, id] = b.dataset.wbuy.split(':'), it = X.A.WEAR[slot].find(x => x.id === id); if (!it || save.shells < it.price) return; save.shells -= it.price; save.wear.push(slot + ':' + id); save.look[slot === 'hat' ? 'hatK' : slot] = id; X.AU.sfx('coin'); X.toast(`${it.name}: looking good!`); }
     else { const [k, id] = b.dataset.try.split(':'); save.look[k] = id; X.AU.sfx('pop'); }
-    X.rebuildMe(); X.writeSave(); later(); rerender(); $('pBody').scrollTop = top;
+    trying = null; X.rebuildMe(); X.writeSave(); later(); rerender(); $('pBody').scrollTop = top;
   }
-  window.NNStyle = { init(x) { X = x; G = X.G; save = X.save; X.menuTabs.push({ k: 'me', n: 'Me', render: meHTML, click: meClick }); X.shopTabs.push({ k: 'wear', n: 'Wardrobe', render: wearHTML, click: wearClick }); X.hooks.update.push(() => { save = X.save; }); } };
+  window.NNStyle = { init(x) { X = x; G = X.G; save = X.save; X.menuTabs.push({ k: 'me', n: 'Me', render: meHTML, click: meClick }); X.shopTabs.push({ k: 'wear', n: 'Wardrobe', render: wearHTML, click: wearClick }); X.hooks.update.push(() => { save = X.save; if (trying && !($('panel').classList.contains('on') && X.cur.tab === 'wear')) { trying = null; X.rebuildMe(); } }); } };
 
   /* ================= NNTown ================= */
   const MILE = [5, 12, 25, 40, 60, 80], MNAME = ['Flower rings in the plaza', 'Lantern strings', 'A plaza fountain', 'The Great Catch statue', 'Festival bunting everywhere', 'Fireworks on clear nights'], MGIFT = [[300, null], [600, 'f_lantern'], [1000, 'f_fountain'], [1500, 'f_statue_fish'], [2500, 'w_bunting'], [5000, 'o_goldfish']];

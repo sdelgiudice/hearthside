@@ -42,21 +42,21 @@
 
   /* ---------- thumbnails ---------- */
   const thumbs = {}; let tr = null, ts = null, tc = null;
-  function thumb(id) {
-    if (thumbs[id]) return thumbs[id]; const d = D()[id]; if (!d || !ART()) return '';
-    const c = document.createElement('canvas'); c.width = c.height = 112; const g = c.getContext('2d');
+  function thumb(id, big) {
+    const key = id + (big ? '@big' : ''); if (thumbs[key]) return thumbs[key]; const d = D()[id]; if (!d || !ART()) return '';
+    const c = document.createElement('canvas'); c.width = c.height = big ? 448 : 112; const g = c.getContext('2d'); if (big) g.scale(4, 4);
     const img = t => { if (t && t.image) { g.save(); g.beginPath(); g.roundRect(6, 6, 100, 100, 14); g.clip(); g.drawImage(t.image, 6, 6, 100, 100); g.restore(); g.strokeStyle = '#4a3526'; g.lineWidth = 4; g.beginPath(); g.roundRect(6, 6, 100, 100, 14); g.stroke(); } };
     try {
       if (d.kind === 'paper') img(ART().wallTex(id)); else if (d.kind === 'flr') img(ART().floorTex(id)); else if (d.kind === 'sub') img(ART().subTex(id));
       else if (d.kind === 'back') { const t = ART().backdrop(id); if (t) img(t); else { g.fillStyle = '#bfe8f4'; g.beginPath(); g.roundRect(6, 6, 100, 100, 14); g.fill(); g.strokeStyle = '#4a3526'; g.lineWidth = 4; g.stroke(); } }
       else if (d.kind === 'light') { const gr = g.createRadialGradient(56, 56, 4, 56, 56, 50); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, d.cycle ? '#ff9ad0' : d.color); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 112, 112); if (d.cycle) { for (let i = 0; i < 6; i++) { g.fillStyle = `hsl(${i * 60},90%,65%)`; g.beginPath(); g.arc(56 + Math.cos(i) * 30, 56 + Math.sin(i) * 30, 9, 0, 7); g.fill(); } } }
       else {
-        if (!tr) { tr = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); tr.setSize(224, 224, false); tr.outputColorSpace = THREE.SRGBColorSpace; ts = new THREE.Scene(); ts.add(new THREE.HemisphereLight('#fff6e6', '#8a6a50', 2.6)); const dl = new THREE.DirectionalLight('#fff', 1.8); dl.position.set(3, 6, 5); ts.add(dl); tc = new THREE.PerspectiveCamera(30, 1, .1, 100); }
+        if (!tr) { tr = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); tr.setSize(448, 448, false); tr.outputColorSpace = THREE.SRGBColorSpace; ts = new THREE.Scene(); ts.add(new THREE.HemisphereLight('#fff6e6', '#8a6a50', 2.6)); const dl = new THREE.DirectionalLight('#fff', 1.8); dl.position.set(3, 6, 5); ts.add(dl); tc = new THREE.PerspectiveCamera(30, 1, .1, 100); }
         const m = ART().build(id); if (d.kind === 'tank') dressPreview(m, d); ts.add(m); const bx = new THREE.Box3().setFromObject(m), sz = bx.getSize(new THREE.Vector3()), ct = bx.getCenter(new THREE.Vector3()), r = Math.max(sz.x, sz.y, sz.z) * .5 + .05, dist = r / Math.tan(.26) * 1.05;
         const wall = d.kind === 'wall'; tc.position.set(ct.x + dist * (wall ? .25 : .55), ct.y + dist * (wall ? .1 : .45), ct.z + dist * (wall ? .95 : .72)); tc.lookAt(ct); tr.render(ts, tc); g.drawImage(tr.domElement, 0, 0, 112, 112); ts.remove(m);
       }
     } catch (e) { console.error('thumb', id, e); }
-    return thumbs[id] = c.toDataURL();
+    return thumbs[key] = c.toDataURL();
   }
   function dressPreview(m, d) { const s = m.getObjectByName('substrate'); if (s && ART().subTex) { s.material.map = ART().subTex('s_sand'); s.material.needsUpdate = true; } }
   const thumbTag = (id, px = 56) => `<img class="th" data-thumb="${id}" width="${px}" height="${px}" alt="">`;
@@ -246,14 +246,18 @@
   const HOW = { treasure: 'Found in buried treasure', event: 'From island events', family: 'A family aquarium reward', gold: 'For golden fish collectors', derby: 'A derby prize', museum: 'A thank-you from Odalie' };
   const cost = d => Math.round(d.price * (G.ev.festival ? .8 : 1) / 10) * 10;
   function shopHTML() {
-    const info = NN_DECORINFO.kinds; let h = G.ev.festival ? '<p>🎉 <b>Festival day:</b> everything on this shelf is 20% off!</p>' : '<p>Things for your nook. Place them with the 🛠 button when you\u2019re at home.</p>';
+    const info = NN_DECORINFO.kinds; let h = (G.ev.festival ? '<p>🎉 <b>Festival day:</b> everything on this shelf is 20% off!</p>' : '<p>Things for your nook. Place them with the 🛠 button when you\u2019re at home.</p>') + '<p class="small dim">Tap any picture for a bigger look before you buy.</p>';
     for (const k of KORDER) { const rows = NN_DECOR.filter(d => d.kind === k && d.src === 'shop'); if (!rows.length) continue;
       h += `<div class="sec">${info[k]}</div>` + rows.map(d => { const own = save.decor[d.id] || 0, c = cost(d); return `<div class="row">${thumbTag(d.id, 56)}<div class="grow"><b>${d.name}${own ? ` <span class="tag2">${ONCE(k) ? 'Owned' : 'have ' + own}</span>` : ''}</b><small>${d.blurb || ''}${d.cap ? ` Holds ${d.cap} fish, ${d.slots} ornament${d.slots > 1 ? 's' : ''}.` : ''}</small></div>${ONCE(k) && own ? '' : `<button class="btn ${own ? '' : 'p'}" data-buy="${d.id}" ${save.shells < c ? 'disabled' : ''}>🐚 ${c.toLocaleString()}</button>`}</div>`; }).join(''); }
     const sp = NN_DECOR.filter(d => d.src !== 'shop' && d.src !== 'start');
     h += '<div class="sec">Special (can\u2019t be bought)</div>' + sp.map(d => `<div class="row">${save.decor[d.id] ? thumbTag(d.id, 56) : '<div class="th q">?</div>'}<div class="grow"><b>${save.decor[d.id] ? d.name : '???'}${save.decor[d.id] ? ` <span class="tag2">have ${save.decor[d.id]}</span>` : ''}</b><small>${HOW[d.src] || ''}</small></div></div>`).join('');
     return h;
   }
-  function shopClick(e, rerender) { const b = e.target.closest('[data-buy]'); if (!b) return; const d = D()[b.dataset.buy], c = cost(d); if (save.shells < c) return; save.shells -= c; X.giveDecor(d.id, 1, true); X.AU.sfx('coin'); X.toast(`${d.name}: it\u2019s yours!`); rerender(); }
+  function shopClick(e, rerender) {
+    const im = e.target.closest('img.th'), row = im && im.closest('.row');   // tap a picture for a proper look before buying
+    if (row) { const old = $('pBody').querySelector('.bigth'), same = old && old.dataset.id === im.dataset.thumb; if (old) old.remove(); if (same) return; const d = D()[im.dataset.thumb], box = document.createElement('div'); box.className = 'bigth'; box.dataset.id = d.id;
+      box.innerHTML = `<img src="${thumb(d.id, true)}" alt=""><small>${d.name}${d.w ? ` · takes up ${d.w} × ${d.d || 'wall'}${d.d ? ' steps' : ''}` : ''}. Tap the picture again to close.</small>`; row.after(box); X.AU.sfx('ui'); return; }
+    const b = e.target.closest('[data-buy]'); if (!b) return; const d = D()[b.dataset.buy], c = cost(d); if (save.shells < c) return; save.shells -= c; X.giveDecor(d.id, 1, true); X.AU.sfx('coin'); X.toast(`${d.name}: it\u2019s yours!`); rerender(); }
 
   window.NNNook = {
     migrate, fishCount, charm, clean, paintThumbs, thumb, thumbTag, pointer, key, cam, decorate,
