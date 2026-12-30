@@ -70,7 +70,7 @@ function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main')
 /* ---------------- the room ---------------- */
 const ROOM=`${ART.defs}<div id="floor"></div><div id="cut" aria-hidden="true"></div>
   <h1 id="sign" class="lamp" aria-label="Hearthside">${ART.lamp()}</h1>
-  <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="news" aria-label="The Daily"></section>
+  <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="news" aria-label="The Daily"></section><section id="ideas" aria-label="Suggestion box"></section>
   <section id="pegs" aria-label="Away"></section><section id="notes" aria-label="Notes"></section>
   <section id="cups" aria-label="Trophies"></section><section id="flags" aria-label="Funny awards"></section>
   <div id="win" role="img"></div><div id="kin"></div><div id="wall"><div id="cal"></div><div id="posts" aria-label="Posters"></div></div><div id="swagL" aria-hidden="true"></div><div id="swagR" aria-hidden="true"></div><div id="boom" aria-hidden="true">${ART.boom()}</div><div id="bean" aria-hidden="true">${ART.bean()}</div><div id="fl"></div><div id="eggs"></div>`;
@@ -119,7 +119,7 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
   /* trophies for whoever holds each record, and pennants worked out from what really happened */
   put('#cups',`<div class="row">${S.champs.slice(0,3).map((c,i)=>`<button class="cup" data-act="cup" data-i="${i}" aria-label="${esc(c.b.n)}: ${c.r?esc(who(c.r.user_id)):'up for grabs'}">${ART.trophy(i?i===1?'act':'star':'crown',c.r?color(prof(c.r.user_id)):null,i)}<span class="plate"><b>${esc(c.b.n)}</b>${c.r?esc(who(c.r.user_id)):'Up for grabs'}</span></button>`).join('')}</div><div class="plank"></div>`);
   put('#flags',funny().slice(0,wide?2:3).map((x,i)=>`<button class="pen" data-act="flag" data-i="${i}" style="--r:${[-1.2,1,-.8][i%3]}deg">${ART.pennant(`color-mix(in srgb,${color(x.p)} 78%,#3a1a2a)`,['#ffcf4a','#7fe0d4','#ffb0a0'][i%3],x.art)}<span class="t">${esc(x.t)}</span><span class="by">${esc(x.p.display)}</span></button>`).join(''));
-  put('#news',paperTile());$('#stage').classList.toggle('press',!!$('#news button'));put('#cal',calTile());put('#posts',wallPosters());hangArt();const swag=fete.swag&&!(dress.kin&&folks.length>4);put('#swagL',swag?fete.swag(0):'');put('#swagR',swag?fete.swag(1):'');
+  put('#news',paperTile());put('#ideas',boxTile());$('#stage').classList.toggle('press',!!$('#news button'));put('#cal',calTile());put('#posts',wallPosters());hangArt();const swag=fete.swag&&!(dress.kin&&folks.length>4);put('#swagL',swag?fete.swag(0):'');put('#swagR',swag?fete.swag(1):'');
   put('#cut',dress.cut||'');put('#fl',dress.floor||'');put('#kin',dress.kin||'');put('#eggs',dress.eggs||'');
   put('#win',ART.windowPane(env)+(dress.win||''));$('#win').setAttribute('aria-label',`Outside: ${env.season}, ${env.weather}, ${env.time}`);
 }

@@ -231,3 +231,8 @@ select{font:500 17px/1.35 var(--round);color:var(--ink);background:#fffdf5;borde
 .fb{border-top:1px solid var(--line);padding:10px 0}.fb .nacts{flex-wrap:wrap;gap:10px}
 .seg[hidden]{display:none}
 .wide #news{z-index:2}#bean{pointer-events:none}
+/* the suggestion box */
+#ideas:empty{display:none}#ideas{position:relative;margin:26px 0 0;display:flex;justify-content:center}#room .ideabox{display:flex;align-items:center;gap:16px;min-height:44px;transition:transform .15s}#room .ideabox:active{transform:scale(.96)}.bx{position:relative;display:block;width:108px;height:101px;filter:drop-shadow(0 6px 5px rgba(20,6,0,.4))}.bx .sticker{top:62%;font-size:18px}.say{font:400 23px/1.1 var(--chalk);color:#fff1cf;text-shadow:0 2px 2px rgba(40,12,0,.6);text-align:left}
+.cnt{position:absolute;right:-8px;top:24px;min-width:26px;height:26px;padding:0 6px;box-sizing:border-box;border-radius:13px;background:#d8322f;color:#fff;font:600 15px/26px var(--round);text-align:center}
+.wide #ideas{position:absolute;left:996px;top:640px;margin:0;z-index:2}.wide .say{display:none}.wide .bx{width:104px;height:97px}.wide .bx .sticker{font-size:17px}.wide #boom{left:1112px}.wide [data-hol=christmas] #boom{display:none}.wide [data-hol=christmas] #ideas{left:976px;top:596px}
+.wide .cooler{left:1140px;right:auto;top:auto;bottom:8px}.wide .tulips{left:1000px;right:auto;top:auto;bottom:4px;width:44px}.wide [data-hol=easter] #ideas{top:596px}
