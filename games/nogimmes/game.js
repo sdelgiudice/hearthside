@@ -163,14 +163,14 @@ function putEnd() {
     else if (chips() < 100 && !o.picked && o.score <= hole.par) { o.earned = o.score < hole.par ? 25 : 10; save.earned = (save.earned || 0) + o.earned; chipsChanged(); }
     writeSave();
     const d = o.score - hole.par;
-    if (o.picked) { say('pickup'); Snd.groan(); } else { View.dropBall(); cheer(); if (o.score === 1) { save.st.aces++; save.st.close = 0; if (save.st.aces > 1) sayText(`Career ace number ${save.st.aces}. They will mention it. Constantly.`); else say('ace'); Snd.good(2); Snd.clap(14); } else if (d < 0) { say('birdie'); Snd.good(1); Snd.clap(9); } else if (d === 0) { say('par'); Snd.clap(5); } else say(d === 1 ? 'bogey' : 'worse');
-      const st = save.st; if (d > 0) { st.under = 0; if (++st.over >= 3) sayText(`${st.over} holes over par in a row. The slump is official.`); } else if (d < 0) { st.over = 0; if (++st.under >= 3) sayText(`${st.under} holes under par running. Who are you, and what have you done with them?`); } else st.over = st.under = 0; }
+    if (o.picked) { say('pickup'); Snd.groan(); } else { View.dropBall(); cheer(); if (o.score === 1) { mem().aces++; mem().close = 0; if (mem().aces > 1) sayText(`Career ace number ${mem().aces}. They will mention it. Constantly.`); else say('ace'); Snd.good(2); Snd.clap(14); } else if (d < 0) { say('birdie'); Snd.good(1); Snd.clap(9); } else if (d === 0) { say('par'); Snd.clap(5); } else say(d === 1 ? 'bogey' : 'worse');
+      const st = mem(); if (d > 0) { st.under = 0; if (++st.over >= 3) sayText(`${st.over} holes over par in a row. The slump is official.`); } else if (d < 0) { st.over = 0; if (++st.under >= 3) sayText(`${st.under} holes under par running. Who are you, and what have you done with them?`); } else st.over = st.under = 0; }
     const big = !o.picked && S.lastShot && (o.score === 1 || Math.hypot(hole.cup.x - S.lastShot.x, hole.cup.z - S.lastShot.z) > 5.5);   // a long one or an ace earns a slow-motion replay
     setTimeout(() => { if (S.mode !== 'done') return; if (big) replay(S.lastShot, () => showDone(o)); else showDone(o); }, o.picked ? 900 : 1300); return;
   }
   const dp = o.pen && S.sim.drop && Math.hypot(S.sim.drop.x - o.x, S.sim.drop.z - o.z) > .7 ? S.sim.drop : null;
-  if (o.pen) { say(o.pen); if (o.pen !== 'oob' && ++save.st.water % 5 === 0) sayText(`That is ball number ${save.st.water} lost to a hazard, lifetime. We keep count.`); S.strokes = o.strokes; S.sim = Sim.create(hole, o.x, o.z); S.sim.clock = S.clock; View.resetBall(); }
-  else { const dc = Math.hypot(hole.cup.x - b.x, hole.cup.z - b.z); if (dc < .75) { if (++save.st.close >= 3) sayText(`That is ${save.st.close} agonizing misses without a one-putt. It is becoming a thing.`); else say('close'); Snd.groan(); } else if (S.sim.t < 240 * .5 && dc > 3) say('weak'); }
+  if (o.pen) { say(o.pen); if (o.pen !== 'oob' && ++mem().water % 5 === 0) sayText(`That is ball number ${mem().water} lost to a hazard, lifetime. We keep count.`); S.strokes = o.strokes; S.sim = Sim.create(hole, o.x, o.z); S.sim.clock = S.clock; View.resetBall(); }
+  else { const dc = Math.hypot(hole.cup.x - b.x, hole.cup.z - b.z); if (dc < .75) { if (++mem().close >= 3) sayText(`That is ${mem().close} agonizing misses without a one-putt. It is becoming a thing.`); else say('close'); Snd.groan(); } else if (S.sim.t < 240 * .5 && dc > 3) say('weak'); }
   S.mode = 'aim'; S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.sim.b.lip = false; View.cam.yaw = View.aimYawToCup(S.sim.b); hud(); dropOffer(dp ? { drop: dp, back: { x: o.x, z: o.z }, at: 'back' } : null); writeSave();
 }
 /* Drops. After water, lava or leaving the course you are back where you hit from (one stroke), and may choose to drop by
@@ -322,6 +322,7 @@ const LINES = {
   trickmiss: ['No. Back to the tee.', 'Not that. Again.', 'Close does not count. Again.', 'The tee missed you.'],
   weak: ['Timid. The ball barely noticed.', 'A cautious little nudge there.', 'Hit it. It will not bite.', 'Never up, never in.']
 };
+const mem = () => save.st && typeof save.st === 'object' ? save.st : (save.st = { aces: 0, water: 0, close: 0, over: 0, under: 0 });   // what the announcer remembers; never missing
 function sayText(t) { const c = $('cap'); c.textContent = t; c.classList.add('on'); S.capT = 5; }
 function say(k) { const L = LINES[k]; if (!L) return; const c = $('cap'); c.textContent = L[Math.random() * L.length | 0]; c.classList.add('on'); S.capT = 4.2; }
 
@@ -433,7 +434,8 @@ function frameNow(dt) {
   if (window.ONLINE) { const s = await ONLINE.boot(); if (s) save = Object.assign(save, s); }
   else { try { save = Object.assign(save, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) {} }
   if (!save.best || typeof save.best !== 'object') save.best = {};          // the starter game kept a number here
-  if (!Array.isArray(save.fav)) save.fav = []; save.fav = save.fav.filter(f => f && f.pv === Sim.PV);   // a highlight only replays true under the physics it was hit with if (!Array.isArray(save.cups)) save.cups = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
+  if (!Array.isArray(save.fav)) save.fav = []; save.fav = save.fav.filter(f => f && f.pv === Sim.PV);   /* a highlight only replays true under the physics it was hit with */
+  if (!Array.isArray(save.cups)) save.cups = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
   for (const k of ['cb', 'mm', 'led', 'own', 'rv', 'tr']) if (!save[k] || typeof save[k] !== 'object') save[k] = {};
   const r = save.run;                                                       // drop a half-finished hole this version can't resume
   if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && (v0 => !v0 || holeAt(v0, save.mm[r.match].sc.length) === HOLES[holeIndex(r.hole)])(mview(r.match))) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
