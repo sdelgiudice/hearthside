@@ -60,6 +60,8 @@ function live(){
     async posterQuota(){return q(sb.rpc('poster_quota'))},
     async openPosters(on){await q(sb.rpc('open_posters',{p_on:on}))},
     async designs(){return q(sb.from('designs').select('id,prompt,mood,status,created_at').eq('user_id',me.id).order('created_at',{ascending:false}).limit(12))},
+    async gallery(){return q(sb.from('designs').select('id,user_id,prompt,created_at').eq('status','done').eq('hidden',false).order('created_at',{ascending:false}).limit(200))},
+    async hideDesign(id){await q(sb.rpc('hide_design',{p_id:id}))},
     async design(id){return q(sb.from('designs').select('svg,status,note').eq('id',id).maybeSingle())},
     async startDesign(d){const{data,error}=await sb.functions.invoke('poster',{body:d});if(error)err('The poster machine is not answering. Try again in a minute.');if(data.error)err(data.error);return data.id},
     watchRoom(cb){const ch=sb.channel('hub-room').on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>cb()).on('postgres_changes',{event:'*',schema:'public',table:'posters'},()=>cb()).subscribe();return()=>sb.removeChannel(ch)},
@@ -125,6 +127,8 @@ function mock(){
     async posterQuota(){const d=db(),D=d.designs||[],own=(d.profiles[0]||{}).id===me.id;return delay({owner:own,everyone:!!d.postersOpen,on:own||!!d.postersOpen,per_week:5,left:Math.max(0,5-D.filter(x=>x.user_id===me.id&&x.status==='done').length),pot_empty:false,spent:own?D.length*.14:null,average:own&&D.length?.14:null,month_cap:10})},
     async openPosters(on){const d=db();d.postersOpen=on;put(d)},
     async designs(){return delay((db().designs||[]).filter(x=>x.user_id===me.id).reverse())},
+    async gallery(){return delay((db().designs||[]).filter(x=>x.status==='done'&&!x.hidden).reverse())},
+    async hideDesign(id){const d=db();d.designs.find(x=>x.id===id).hidden=true;put(d)},
     async design(id){return delay((db().designs||[]).find(x=>x.id===id)||null)},
     // Test mode never calls Claude: it hands back a stand-in picture (or a polite no, if you ask for "fail").
     async startDesign(p){const d=db(),id=d.seq++;(d.designs=d.designs||[]).push({id,user_id:me.id,prompt:p.prompt,mood:p.mood,status:'drawing',created_at:new Date().toISOString()});put(d);
