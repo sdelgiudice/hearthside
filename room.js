@@ -8,7 +8,7 @@ const rep=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 
 /* Season and time of day come from this device's clock. The weather is a gentle guess that changes daily. */
-function outside(){const n=new Date(),m=n.getMonth(),h=n.getHours(),q=new URLSearchParams(location.search),roll=(n.getFullYear()*372+m*31+n.getDate())*7919%100;
+function outside(){const T=new Date(),n=window.PARTY?new Date(PARTY.today().setHours(T.getHours())):T,m=n.getMonth(),h=n.getHours(),q=new URLSearchParams(location.search),roll=(n.getFullYear()*372+m*31+n.getDate())*7919%100;
   const season=m<2||m===11?'winter':m<5?'spring':m<8?'summer':'fall',e={season,time:h<5||h>=20?'night':h<10?'morning':h<17?'day':'evening',weather:season==='winter'?(roll<55?'snow':'clear'):roll<(season==='spring'?40:22)?'rain':'clear'};
   const OK={season:['spring','summer','fall','winter'],weather:['clear','rain','snow'],time:['morning','day','evening','night']};for(const k in OK)if(OK[k].includes(q.get(k)))e[k]=q.get(k);return e}
 

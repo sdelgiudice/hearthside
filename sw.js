@@ -1,9 +1,9 @@
 /* Offline cache: app files load instantly and work without signal.
    Network-first for pages and scripts (so updates arrive), cache as fallback.
    Server calls (Supabase) are never cached. */
-const VERSION='202612300937';
+const VERSION='202612300959';
 const CACHE='hearthside-'+VERSION;
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./hub.css','./hub.js','./room.js','./api.js','./games.js','./config.js','./icons/icon-192.png','./icons/icon-512.png']).catch(()=>{})))});
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./hub.css','./hub.js','./room.js','./party.js','./decor.js','./posters.js','./extras.js','./api.js','./games.js','./config.js','./icons/icon-192.png','./icons/icon-512.png']).catch(()=>{})))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);
   if(r.method!=='GET'||u.hostname.endsWith('supabase.co')||u.hostname.endsWith('supabase.in'))return;
