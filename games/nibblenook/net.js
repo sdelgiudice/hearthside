@@ -5,7 +5,7 @@
    room for everyone. The hub does who's-here, reconnects, smoothing and the message allowance (alone, nothing is
    sent). Standalone, or when the hub has no room for us, it falls back to a BroadcastChannel between tabs of this
    browser with a tiny hello/state protocol of its own.
-   Nothing is stored: it's only live positions, emotes, quick-chat and show-offs.
+   Nothing is stored: it's only live positions, emotes, quick-chat, typed chat and show-offs.
    Exposes window.NNNet with the same shape either way. The game works the same when nobody else is around.
    Everything from other players is untrusted: names are cut short, states must have finite numbers. */
 (function(){
@@ -22,7 +22,7 @@
   /* ---------- the hub's room ---------- */
   function startHub() {
     let r = null;
-    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room('nibblenook', { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'a' } }); } catch (e) {}
+    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room('nibblenook', { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'a' }, chat: { over: true, max: 90, button: false, quick: me.says || [] } }); } catch (e) {}
     if (!r) return false; hub = r; palKey = JSON.stringify(me.pal || 0);
     const put = pl => { if (!pl || pl.me || typeof pl.id !== 'string') return null; let p = peers.get(pl.id), fresh = !p;
       if (!p) { p = { id: pl.id, name: 'Friend', pal: null, state: null, seen: 0 }; peers.set(pl.id, p); }
@@ -32,6 +32,7 @@
     r.on('leave', pl => { const p = pl && peers.get(pl.id); if (p) { peers.delete(pl.id); emit('leave', pl.id, p); } });
     r.on('players', list => { const ids = new Set(); for (const pl of list || []) { if (pl && !pl.me) { ids.add(pl.id); put(pl); } } for (const [id, p] of peers) if (!ids.has(id)) { peers.delete(id); emit('leave', id, p); } });
     r.on('msg', (kind, data, pl) => { if (typeof kind === 'string' && pl && peers.has(pl.id)) emit(kind, pl.id, data); });
+    r.on('chat', m => NNNet.onChat ? NNNet.onChat(m) : false);   // typed messages: the hub has the box, we draw the bubble
     r.on('status', s => { NNNet.status = s; emit('status', null, s); });
     return true;
   }
@@ -60,7 +61,8 @@
   }
 
   const NNNet = window.NNNet = {
-    status: 'off',
+    status: 'off', onChat: null,
+    openChat() { if (hub && hub.openChat) { hub.openChat(); return true; } return false; },
     start(info) { me = info; return startHub() || startLocal(); },
     /* call every frame with where you are */
     send(state) {

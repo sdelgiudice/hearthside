@@ -266,7 +266,29 @@
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { if (keepTex && m.map && !keepTex.includes(m.map)) m.map.dispose(); m.dispose(); }
     });
   }
+  /* what someone typed: a speech bubble with up to five short lines */
+  function speech(text) {
+    const fs = 30, lh = 37, font = `bold ${fs}px "Trebuchet MS", sans-serif`, c = document.createElement('canvas'), g = c.getContext('2d'); g.font = font;
+    const max = 300, L = []; let cur = '';
+    for (let w of String(text).split(' ')) {
+      if (g.measureText(cur ? cur + ' ' + w : w).width <= max) { cur = cur ? cur + ' ' + w : w; continue; }
+      if (cur) L.push(cur); cur = '';
+      while (g.measureText(w).width > max) { let n = w.length; while (n > 1 && g.measureText(w.slice(0, n)).width > max) n--; L.push(w.slice(0, n)); w = w.slice(n); }
+      cur = w;
+    }
+    if (cur) L.push(cur); if (L.length > 5) { L.length = 5; L[4] = L[4].slice(0, -1) + '\u2026'; }
+    const w = Math.ceil(Math.max(...L.map(l => g.measureText(l).width))) + 40, bh = L.length * lh + 20; c.width = w; c.height = bh + 16;
+    g.font = font; g.fillStyle = '#fffaf0'; g.strokeStyle = '#4a3526'; g.lineWidth = 3.5; g.lineJoin = 'round'; const m = w / 2;
+    g.beginPath(); g.roundRect(3, 3, w - 6, bh - 6, 22); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(m - 13, bh - 5); g.lineTo(m, bh + 12); g.lineTo(m + 13, bh - 5); g.fill(); g.beginPath(); g.moveTo(m - 13, bh - 3); g.lineTo(m, bh + 12); g.lineTo(m + 13, bh - 3); g.stroke();
+    g.fillStyle = '#4a3526'; g.textAlign = 'center'; g.textBaseline = 'middle'; L.forEach((l, i) => g.fillText(l, m, 10 + lh * (i + .5)));
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.renderOrder = 21; s.center.set(.5, 0);
+    const k = .55 / 52 * (innerWidth < innerHeight ? 1.5 : 1); s.scale.set(w * k, c.height * k, 1); s.userData.text = text; s.userData.nnLabel = 1; s.userData.speech = 1;
+    s.addEventListener('removed', () => setTimeout(() => { if (!s.parent) freeLabel(s); }, 0));
+    return s;
+  }
   function bubble(text) { return label(text, { bg: '#fffaf0', fg: '#4a3526', border: '#4a3526', fs: 30, h: .55 }); }
 
-  window.NNActors = { WEAR, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, hash, free, freeLabel, freeAll };
+  window.NNActors = { WEAR, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, speech, hash, free, freeLabel, freeAll };
 })();
