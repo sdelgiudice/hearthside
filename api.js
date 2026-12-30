@@ -9,6 +9,8 @@ const FORCE_TEST=(()=>{try{return localStorage.getItem('hub-force-test')==='1'}c
 const WANT=!FORCE_TEST&&!!(CFG.supabaseUrl&&CFG.supabaseKey),LIVE=WANT&&!!window.supabase;
 const EMAIL=u=>`${u.toLowerCase()}@players.example.com`;
 const ONLINE_MS=150000;
+// Notes on the chalkboard are stored in the activity table with these kinds. Games never hear about them (they arrive as 'social', not 'activity').
+const SOCIAL=['note','reply','heart','unnote'];const evt=r=>r&&SOCIAL.includes(r.kind)?'social':'activity';
 const err=m=>{const e=new Error(m);e.user=true;throw e};
 const cleanUser=u=>{u=String(u||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,16}$/.test(u))err('Usernames are 3–16 letters, numbers or underscores.');return u};
 
@@ -39,7 +41,9 @@ function live(){
     async postScore(s){await q(sb.rpc('post_score',{p_game:s.game,p_board:s.board,p_hero_id:String(s.heroId),p_hero:s.hero,p_cls:s.cls||'',p_diff:s.diff||0,p_hc:!!s.hc,p_value:s.value,p_lower_better:!!s.lowerBetter,p_meta:s.meta||{}}))},
     async postActivity(a){await q(sb.from('activity').insert({user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{}}))},
     async board(game,board,lowerBetter,limit=50){return q(sb.from('scores').select('*,profiles(display,username,avatar)').eq('game',game).eq('board',board).order('value',{ascending:!!lowerBetter}).limit(limit))},
-    async feed(limit=60){return q(sb.from('activity').select('*,profiles(display,username,avatar)').order('created_at',{ascending:false}).limit(limit))},
+    async feed(limit=60){return q(sb.from('activity').select('*,profiles(display,username,avatar)').not('kind','in','('+SOCIAL.join(',')+')').order('created_at',{ascending:false}).limit(limit))},
+    async wall(limit=300){return q(sb.from('activity').select('*').in('kind',SOCIAL).order('created_at',{ascending:false}).limit(limit))},
+    async recent(){return q(sb.from('saves').select('game,updated_at').eq('user_id',me.id))},
     async members(){return q(sb.from('profiles').select('*').order('display'))},
     async friendships(){return q(sb.from('friendships').select('*'))},
     async requestFriend(username){username=cleanUser(username);const p=await q(sb.from('profiles').select('id').eq('username',username).maybeSingle());if(!p)err('No player with that username.');if(p.id===me.id)err("That's you!");
@@ -50,7 +54,7 @@ function live(){
     async removeFriend(id){await q(sb.from('friendships').delete().eq('id',id))},
     async createInvite(){return q(sb.rpc('create_invite'))},
     async myInvites(){return q(sb.from('invites').select('*').eq('created_by',me.id).order('created_at',{ascending:false}))},
-    subscribe(cb){const ch=sb.channel('hub-live').on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>cb('activity',p.new))
+    subscribe(cb){const ch=sb.channel('hub-live').on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>cb(evt(p.new),p.new))
         .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},p=>cb('friends',p.new))
         .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles'},p=>cb('profile',p.new)).subscribe();return()=>sb.removeChannel(ch)},
   }}
@@ -82,9 +86,11 @@ function mock(){
       const better=!r||(s.lowerBetter?s.value<r.value:s.value>r.value)||(s.meta&&s.meta.force);
       if(!r){r={id:d.seq++,user_id:me.id,game:s.game,board:s.board,hero_id:String(s.heroId)};d.scores.push(r)}
       if(better)Object.assign(r,{hero:s.hero,cls:s.cls||'',diff:s.diff||0,hc:!!s.hc,value:s.value,meta:s.meta||{},updated_at:new Date().toISOString()});put(d)},
-    async postActivity(a){const d=db(),r={id:d.seq++,user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{},created_at:new Date().toISOString()};d.activity.push(r);put(d);emit('activity',r)},
+    async postActivity(a){const d=db(),r={id:d.seq++,user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{},created_at:new Date().toISOString()};d.activity.push(r);put(d);emit(evt(r),r)},
     async board(game,board,lowerBetter,limit=50){const d=db();return delay(d.scores.filter(s=>s.game===game&&s.board===board&&s.value!=null).sort((a,b)=>lowerBetter?a.value-b.value:b.value-a.value).slice(0,limit).map(s=>Object.assign({},s,{profiles:prof(d,s.user_id)})))},
-    async feed(limit=60){const d=db();return delay(d.activity.slice().reverse().slice(0,limit).map(a=>Object.assign({},a,{profiles:prof(d,a.user_id)})))},
+    async feed(limit=60){const d=db();return delay(d.activity.filter(a=>!SOCIAL.includes(a.kind)).reverse().slice(0,limit).map(a=>Object.assign({},a,{profiles:prof(d,a.user_id)})))},
+    async wall(limit=300){return delay(db().activity.filter(a=>SOCIAL.includes(a.kind)).reverse().slice(0,limit))},
+    async recent(){return delay(db().saves.filter(s=>s.user_id===me.id).map(s=>({game:s.game,updated_at:s.updated_at})))},
     async members(){return delay(db().profiles.slice().sort((a,b)=>a.display.localeCompare(b.display)))},
     async friendships(){const d=db();return delay(d.friendships.filter(f=>f.requester===me.id||f.addressee===me.id))},
     async requestFriend(username){username=cleanUser(username);const d=db(),p=d.profiles.find(p=>p.username===username);if(!p)err('No player with that username.');if(p.id===me.id)err("That's you!");

@@ -1,13 +1,13 @@
 {
   "name": "Hearthside",
   "short_name": "Hearthside",
-  "description": "Your family's game room: Wildheart and more, with friends and leaderboards.",
+  "description": "Your family's game room: see who's here, pick a game, leave a note.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0c0907",
-  "theme_color": "#0c0907",
+  "background_color": "#5a3014",
+  "theme_color": "#5a3014",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

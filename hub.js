@@ -1,14 +1,18 @@
 'use strict';
-/* ============ Hearthside hub: sign-in, library, leaderboards, friends, feed, profile ============ */
+/* ============ Hearthside hub: sign-in, the room (home), scores, notes, players, profile ============
+   Drawings live in room.js (window.ART). */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const AVC={wolf:'#8a5a2a',ember:'#c0502a',frost:'#3a7ab0',moss:'#4a7a3a',dusk:'#6a3a8a',bone:'#8a8270',blood:'#9a1a1a',gold:'#b08a2a'};
-const av=(p,cls='',online)=>`<span class="av ${cls}" style="--c:${AVC[p&&p.avatar]||AVC.wolf}">${esc(((p&&p.display)||'?').slice(0,1).toUpperCase())}${online?'<i class="on"></i>':''}</span>`;
+/* Controller colors. 'wolf' is the default for new accounts and means "pick one for me": colors are handed out in join order. */
+const AVC={frost:'#3f86c4',rose:'#d95f8c',moss:'#4fa65a',tangerine:'#e8842a',dusk:'#8a62c8',teal:'#2fa39a',ember:'#d4483a',gold:'#d9a520',blood:'#a83248',bone:'#a89c88'};
+const AUTO=['frost','rose','moss','tangerine','dusk','teal','ember','gold'];
+function color(p){if(!p)return'#8a7a6a';if(AVC[p.avatar])return AVC[p.avatar];
+  // by join order, so one person choosing a color never changes anybody else's
+  const i=S.members.slice().sort((a,b)=>a.created_at<b.created_at?-1:1).findIndex(x=>x.id===p.id);return AVC[AUTO[Math.max(0,i)%AUTO.length]]}
+const av=(p,cls='',online)=>`<span class="av ${cls}" style="--c:${color(p&&(prof(p.id)||S.members.find(m=>m.username===p.username))||p)}">${esc(((p&&p.display)||'?').slice(0,1).toUpperCase())}${online?'<i class="on"></i>':''}</span>`;
 const ago=t=>{const s=(Date.now()-new Date(t).getTime())/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
-const ICON={home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',boards:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>',
-  friends:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',feed:'<path d="M4 6h16M4 12h16M4 18h10"/>',me:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'};
-const TABS=[['home','Home'],['boards','Boards'],['friends','Friends'],['feed','Activity'],['me','Profile']];
-let tab='home',S={members:[],friends:[],feed:[],saves:{}},unsub=null,hb=null;
+const TABS=[['home','Room'],['feed','Notes'],['boards','Scores'],['friends','Players'],['me','Me']];
+let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{}},unsub=null,hb=null;
 const game0=GAMES[0];let bsel={game:game0.id,board:game0.boards[0].id,cls:''};
 
 function toast(html){const t=document.createElement('div');t.className='toast';t.innerHTML=html;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),4200)}
@@ -18,7 +22,7 @@ function fail(e){console.error(e);toast(`<span class="bad">${esc(e&&e.user?e.mes
 let authMode='in';
 function renderAuth(msg){
   const test=Hub.mode==='test';
-  $('#app').innerHTML=`<div id="auth"><div class="logo"><div class="sigil"></div><h1>${esc(Hub.name)}</h1><p class="dim" style="margin:0">Your family's game room</p></div>
+  $('#app').innerHTML=`<div id="auth"><div class="logo"><h1 class="lamp" aria-label="${esc(Hub.name)}">${ART.lamp()}</h1></div>
   ${Hub.mode==='down'?`<div class="banner bad">Can't reach the game server right now. Check your connection and reload.</div>`:''}
   ${test?`<div class="banner"><b>Test mode.</b> No server is set up yet, so accounts live only on this device. Use invite code <b>TEST-0000</b> for the first account.</div>`:''}
   <div class="card"><div class="tabs2"><button data-m="in" class="${authMode==='in'?'on':''}">Sign in</button><button data-m="up" class="${authMode==='up'?'on':''}">Join with invite</button></div>
@@ -33,7 +37,7 @@ function renderAuth(msg){
   $('#af').addEventListener('submit',async e=>{e.preventDefault();const btn=e.submitter||$('#af button[type=submit]');btn.disabled=true;$('#aerr').textContent='';
     try{const u=$('#u').value,pw=$('#pw').value;if(authMode==='up'){await Hub.signUp(u,pw,$('#code').value,$('#dn').value.trim()||u);await Hub.postActivity({game:'hub',kind:'join',text:`joined ${Hub.name}. Say hello!`}).catch(()=>{})}else await Hub.signIn(u,pw);start()}
     catch(err){$('#aerr').textContent=err.user?err.message:'Could not reach the server.';btn.disabled=false;console.error(err)}})}
-function renderPending(){$('#app').innerHTML=`<div id="auth"><div class="logo"><div class="sigil"></div><h1>Almost there</h1></div><div class="card"><p>Your account exists but hasn't used an invite yet.</p>
+function renderPending(){$('#app').innerHTML=`<div id="auth"><div class="logo"><div class="lamp">${ART.lamp()}</div></div><h1>Almost there</h1><div class="card"><p>Your account exists but hasn't used an invite yet.</p>
   <form id="pf"><label for="u">Username</label><input id="u" autocapitalize="none" maxlength="16" required><label for="code">Invite code</label><input id="code" required><div class="err" id="aerr"></div><button class="primary" style="width:100%">Finish</button></form>
   <p class="small"><a href="#" id="so">Sign out</a></p></div></div>`;
   $('#so').onclick=async e=>{e.preventDefault();await Hub.signOut();renderAuth()};
@@ -41,11 +45,13 @@ function renderPending(){$('#app').innerHTML=`<div id="auth"><div class="logo"><
 
 /* ---------------- shell ---------------- */
 function shell(){
-  $('#app').innerHTML=`<header id="top"><div class="brand"><i></i><h1>${esc(Hub.name)}</h1></div></header>
-   <nav id="nav">${TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}" aria-label="${n}"><svg viewBox="0 0 24 24">${ICON[k]}</svg><span>${n}</span>${k==='friends'&&incoming().length?'<i class="dot"></i>':''}</button>`).join('')}</nav>
-   <main id="main"></main>`;
-  $('#nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;history.replaceState(null,'','#'+tab);shell();render()});
+  document.documentElement.classList.toggle('inroom',tab==='home');
+  $('#app').innerHTML=`${tab==='home'?`<div id="room"><div id="stage">${ROOM}</div></div>`:'<main id="main"></main>'}
+   <nav id="remote" aria-label="Remote control">${TABS.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}"${tab===k?' aria-current="page"':''}>${n}${k==='friends'&&incoming().length?'<i class="dot" aria-label="new request"></i>':''}</button>`).join('')}</nav>`;
+  $('#remote').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)});
+  if(tab==='home'){wire($('#room'));fit()}
 }
+function go(t){tab=t;history.replaceState(null,'','#'+t);scrollTo(0,0);shell();render();if(t==='feed'||t==='home')refresh('wall').then(()=>tab===t&&render())}
 const prof=id=>S.members.find(p=>p.id===id);
 const myF=()=>S.friends.filter(f=>f.status==='accepted').map(f=>({f,p:prof(f.requester===Hub.me().id?f.addressee:f.requester)})).filter(x=>x.p);
 const incoming=()=>S.friends.filter(f=>f.status==='pending'&&f.addressee===Hub.me().id);
@@ -53,26 +59,120 @@ const outgoing=()=>S.friends.filter(f=>f.status==='pending'&&f.requester===Hub.m
 
 async function refresh(what){try{
   const jobs=[];if(!what||what==='members')jobs.push(Hub.members().then(r=>S.members=r));if(!what||what==='friends')jobs.push(Hub.friendships().then(r=>S.friends=r));
-  if(!what||what==='feed')jobs.push(Hub.feed().then(r=>S.feed=r));if(!what)for(const g of GAMES)jobs.push(Hub.loadSave(g.id).then(r=>S.saves[g.id]=r).catch(()=>{}));await Promise.all(jobs)}catch(e){fail(e)}}
+  if(!what||what==='feed')jobs.push(Hub.feed(200).then(r=>S.feed=r));if(!what||what==='wall')jobs.push(Hub.wall().then(r=>S.wall=r));if(!what)jobs.push(Hub.recent().then(r=>S.recent=r).catch(()=>{}),champs());if(!what)for(const g of GAMES)jobs.push(Hub.loadSave(g.id).then(r=>S.saves[g.id]=r).catch(()=>{}));await Promise.all(jobs)}catch(e){fail(e)}}
 
-function render(){const m=$('#main');if(!m)return;({home:rHome,boards:rBoards,friends:rFriends,feed:rFeed,me:rMe})[tab](m)}
+function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main');if(m)({boards:rBoards,friends:rFriends,feed:rFeed,me:rMe})[tab](m)}
 
-/* ---------------- home ---------------- */
-function rHome(m){const me=Hub.me(),fr=myF(),on=S.members.filter(p=>p.id!==me.id&&Hub.isOnline(p));
-  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone,ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-  m.innerHTML=`<div class="hello">${av(me,'lg')}<div><h2>Welcome back, ${esc(me.display)}</h2><span class="dim small">${on.length?`${on.length} other${on.length>1?'s':''} online now`:'Nobody else is online right now'}</span></div></div>
-  ${Hub.mode==='test'?`<div class="banner"><b>Test mode:</b> not connected to a server yet. Everything here stays on this device until you finish the setup guide.</div>`:''}
-  ${ios&&!standalone?`<div class="banner">For the full-screen app: tap <b>Share</b> then <b>Add to Home Screen</b>, and open ${esc(Hub.name)} from its icon.</div>`:''}
-  <h2>Your games</h2>${GAMES.map(g=>{const sum=g.summary(S.saves[g.id]);return`<div class="game" style="--c1:${g.colors[0]};--c2:${g.colors[1]}"><div class="art"></div><h3>${esc(g.name)}</h3><p>${esc(g.tagline)}</p>
-     <p class="small" style="color:#f4d8a8">${esc(sum||'No heroes yet. Start your first one!')}</p><div class="row"><button class="primary" data-play="${g.id}">▶ Play</button><button class="ghost sm" data-goboard="${g.id}">Leaderboards</button></div></div>`}).join('')}
-  <div class="game" style="--c1:#1e1a2a;--c2:#0c0a10;min-height:120px"><h3 class="soon" style="font-size:20px">More games coming</h3><p class="dim small">New games will show up here, sharing your account, friends and leaderboards.</p></div>
-  <h2>Online now</h2><div class="strip">${on.length?on.map(p=>`<div class="friend-chip">${av(p,'',1)}<b>${esc(p.display)}</b><span class="dim">${esc(p.status||'In the hub')}</span></div>`).join(''):`<div class="empty">When someone's playing, they show up here.</div>`}</div>
-  <h2>Latest</h2>${feedList(S.feed.slice(0,6))}<div style="margin-top:10px"><button class="ghost sm" data-tab2="feed">All activity</button></div>`;
-  wire(m)}
+/* ---------------- the room ---------------- */
+const ROOM=`${ART.defs}<div id="floor"></div>
+  <h1 id="sign" class="lamp" aria-label="Hearthside">${ART.lamp()}</h1>
+  <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section>
+  <section id="pegs" aria-label="Away"></section><section id="notes" aria-label="Notes"></section>
+  <section id="cups" aria-label="Trophies"></section><section id="flags" aria-label="Funny awards"></section>
+  <div id="win" role="img"></div><div id="boom" aria-hidden="true">${ART.boom()}</div><div id="bean" aria-hidden="true">${ART.bean()}</div>`;
+let wide=true,onTV=null;
+const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.test(a.tagName)};
+// Only touch the page when something really changed, so heartbeats don't make the room flicker.
+const put=(sel,html)=>{const e=$(sel);if(e&&e._h!==html){e._h=html;e.innerHTML=html}};
+
+/* Laptop: one 1280×800 scene scaled to the window. Phone: one tall wall you scroll down. */
+function fit(){const st=$('#stage');if(!st)return;const w=document.documentElement.clientWidth,h=innerHeight,s=Math.min(w/1280,h/800),was=wide;wide=s>=.66;
+  document.documentElement.classList.toggle('wide',wide);
+  if(wide){st.style.zoom='';st.style.transform=`translate(${(w-1280*s)/2}px,${(h-800*s)/2}px) scale(${s})`}
+  else{st.style.transform='';st.style.zoom=Math.min(w/390,1.5)}
+  if(was!==wide&&S.members.length)rHome()}
+
+function lastPlayed(){const L={};for(const r of S.recent)L[r.game]=new Date(r.updated_at).getTime();
+  try{const l=JSON.parse(localStorage.getItem('hub-last')||'{}');if(l.uid===Hub.me().id)for(const k in l.at)L[k]=Math.max(L[k]||0,l.at[k])}catch(e){}return L}
+function play(id){const g=GAMES.find(x=>x.id===id),uid=Hub.me().id;let l={};try{l=JSON.parse(localStorage.getItem('hub-last')||'{}')}catch(e){}
+  if(l.uid!==uid)l={uid,at:{}};l.at[id]=Date.now();try{localStorage.setItem('hub-last',JSON.stringify(l))}catch(e){}location.href=g.url}
+function sum(g){try{return g.summary(S.saves[g.id])}catch(e){return null}}
+const nameSize=(n,base,room)=>Math.min(base,Math.floor(room/(n.length*.47)));
+
+// cords from the console (the four sockets under the TV) to each controller on the rug
+function cords(L,W,gap){return`<svg class="cords" aria-hidden="true">${L.map((p,i)=>{const x0=315+Math.min(i,3)*23,x=350+(i-(L.length-1)/2)*(W+gap),d=`M${x0} -18C${x0} 14 ${x} -8 ${x} ${64-W*.32}`;return`<path d="${d}" fill="none" stroke="#1b1a20" stroke-width="6"/><path d="${d}" fill="none" stroke="${color(p)}" stroke-width="3"/>`}).join('')}</svg>`}
+function rHome(){const me=Hub.me(),env=ART.outside();document.documentElement.dataset.time=env.time;
+  const all=S.members.length?S.members:[me],on=all.filter(p=>p.id===me.id||Hub.isOnline(p)).sort((a,b)=>(b.id===me.id)-(a.id===me.id)||(a.created_at<b.created_at?-1:1));
+  const off=all.filter(p=>!on.includes(p)).sort((a,b)=>new Date(b.last_seen)-new Date(a.last_seen));
+  /* controllers that are out: they shrink as more people turn up, then share a "+3" */
+  const max=wide?10:8,show=on.length>max?on.slice(0,max-1):on,more=on.length-show.length,n=show.length+(more?1:0);
+  const W=wide?(n<=4?138:n<=6?112:n<=8?88:72):(n<=3?112:84),gap=wide?18:n<=3?10:6;
+  put('#here',`<div id="rug">${ART.rug()}</div>${wide&&n<=6?cords(show,W,gap):''}<div class="pads" style="--w:${W}px;gap:${gap}px">${show.map((p,i)=>`<button class="pad" data-act="who" data-id="${esc(p.id)}" style="--c:${color(p)};--r:${[-4,3,-2,4][i%4]}deg" aria-label="${esc(p.display)} is here. ${esc(p.id===me.id?'':p.status)}"><i class="gl"></i>${ART.pad(color(p),true)}<span class="sticker" style="font-size:${nameSize(p.display,W*.18,W*.86)}px">${esc(p.display)}</span></button>`).join('')}${more?`<button class="more" data-tab2="friends">+${more}</button>`:''}</div>`);
+  /* the TV: whatever you played last, or the box you just picked */
+  const L=lastPlayed(),G=GAMES.slice().sort((a,b)=>(L[b.id]||0)-(L[a.id]||0)),g=GAMES.find(x=>x.id===onTV)||G[0],s=sum(g);
+  put('#tv',`<div class="set">${ART.tvset(show.map(color),wide)}</div><div class="deco">${ART.deco(env.season)}</div><div id="screen">${ART.scene(g)}<div class="osd"><div class="pz">${L[g.id]?'II LAST PLAYED '+ago(L[g.id]).toUpperCase():'NEW GAME'}</div><div class="n">${esc(g.name)}</div><div class="low"><div class="de">${esc(s||g.tagline)}</div><button id="playbtn" data-act="play" data-id="${g.id}">&#9654; ${s?'Continue':'Play'}</button></div></div><div class="scan"></div></div>`);
+  /* the shelf: every game, with the ones still being made marked */
+  const soon=(window.COMING||[]).filter(c=>!GAMES.some(x=>x.id===c.id)),boxes=[...G.map(x=>({g:x})),...soon.map(x=>({g:x,soon:1}))];
+  put('#shelf',`<div class="row" style="--n:${Math.max(3,Math.min(4,boxes.length))}">${boxes.map(({g:x,soon:q})=>`<button class="box${q?' soon':''}${x.id===g.id?' playing':''}" data-act="${q?'soon':'pick'}" data-id="${x.id}" aria-label="${esc(x.name)}${q?', coming soon':x.id===g.id?', on the TV':''}"><span class="shell">${ART.cover(x)}</span><span class="lbl">${q?'Coming soon':x.id===g.id?'On the TV':L[x.id]?ago(L[x.id]):'New'}</span></button>`).join('')}</div><div class="plank"></div>`);
+  /* pegs: people who are away, and always one empty peg for someone new */
+  const pm=off.length>4?3:off.length,peg=off.slice(0,pm);
+  put('#pegs',`<div class="rail"></div><div class="row">${peg.map(p=>`<button class="peg" data-act="who" data-id="${esc(p.id)}" aria-label="${esc(p.display)} is away"><span class="nm" style="font-size:${Math.max(14,nameSize(p.display,18,66))}px">${esc(p.display)}</span>${ART.hung(color(p))}</button>`).join('')}${off.length>pm?`<button class="peg" data-tab2="friends"><span class="nm" style="font-size:18px">+${off.length-pm} more</span>${ART.hung('#8a7a6a')}</button>`:''}<button class="peg" data-act="invite" aria-label="Invite someone new"><span class="nm" style="font-size:18px">invite</span>${ART.spare()}</button></div>`);
+  /* chalkboard */
+  const N=notes().slice(0,wide?2:3);
+  put('#notes',`<div class="slate"><div class="chalks">${N.map(x=>`<button class="chalk" data-act="note" data-id="${x.id}"><b style="color:color-mix(in srgb,${color(prof(x.user_id))} 45%,#fff)">${esc(who(x.user_id))}</b> <small>${ago(x.created_at)}${x.replies.length?` · ${x.replies.length} back`:''}${x.hearts.length?` · ${x.hearts.length} ♥`:''}</small><span>${esc(x.meta.note)}</span></button>`).join('')||'<p class="chalk">The board is all clean. Be the first to write on it!</p>'}</div><div class="bar"><button data-act="write">✎ Leave a note</button><button data-tab2="feed">See all</button></div></div><div class="tray"></div>`);
+  /* trophies for whoever holds each record, and pennants worked out from what really happened */
+  put('#cups',`<div class="row">${S.champs.slice(0,3).map((c,i)=>`<button class="cup" data-act="cup" data-i="${i}" aria-label="${esc(c.b.n)}: ${c.r?esc(who(c.r.user_id)):'up for grabs'}">${ART.trophy(i?i===1?'act':'star':'crown',c.r?color(prof(c.r.user_id)):null,i)}<span class="plate"><b>${esc(c.b.n)}</b>${c.r?esc(who(c.r.user_id)):'Up for grabs'}</span></button>`).join('')}</div><div class="plank"></div>`);
+  put('#flags',funny().slice(0,wide?2:3).map((x,i)=>`<button class="pen" data-act="flag" data-i="${i}" style="--r:${[-1.2,1,-.8][i%3]}deg">${ART.pennant(`color-mix(in srgb,${color(x.p)} 78%,#3a1a2a)`,['#ffcf4a','#7fe0d4','#ffb0a0'][i%3],x.art)}<span class="t">${esc(x.t)}</span><span class="by">${esc(x.p.display)}</span></button>`).join(''));
+  put('#win',ART.windowPane(env));$('#win').setAttribute('aria-label',`Outside: ${env.season}, ${env.weather}, ${env.time}`);
+}
+const who=id=>(prof(id)||{}).display||'Someone';
+async function champs(){const L=[];GAMES.forEach(g=>g.boards.slice(0,3).forEach((b,i)=>L.push({g,b,i})));
+  await Promise.all(L.map(c=>Hub.board(c.g.id,c.b.id,c.b.low,1).then(r=>c.r=r[0]).catch(()=>{})));
+  S.champs=L.sort((a,b)=>!!b.r-!!a.r||a.i-b.i)}
+function funny(){const M=S.members,F=S.feed,out=[],top=(t,art,why,f,src)=>{const c={};(src||F).forEach(a=>{if(f(a))c[a.user_id]=(c[a.user_id]||0)+1});const k=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],p=k&&M.find(x=>x.id===k);if(p)out.push({t,art,p,why:why(c[k])})};
+  const s=n=>n===1?'':'s';
+  top('Most Likely to Perish','skeleton',n=>`${n} heroic ending${s(n)}. Beautifully done.`,a=>a.kind==='death');
+  top('Night Owl','owl',n=>`Up to something after midnight ${n} time${s(n)}.`,a=>{const h=new Date(a.created_at).getHours();return h<5&&a.kind!=='join'});
+  const away=M.filter(p=>!Hub.isOnline(p)&&p.id!==Hub.me().id&&Date.now()-new Date(p.last_seen)>2*864e5).sort((a,b)=>new Date(a.last_seen)-new Date(b.last_seen))[0];
+  if(away)out.push({t:'Longest Snack Break',art:'fries',p:away,why:`Last seen ${ago(away.last_seen)}. Hope it was a good snack.`});
+  top('Boss Botherer','barrel',n=>`${n} boss${n===1?'':'es'} bothered, permanently.`,a=>a.kind==='boss');
+  top('Chatterbox','owl',n=>`${n} thing${s(n)} written on the board.`,a=>a.kind==='note'||a.kind==='reply',S.wall);
+  const nu=M.slice().sort((a,b)=>a.created_at<b.created_at?1:-1)[0];
+  if(nu)out.push({t:'Newest Player',art:'fries',p:nu,why:`Joined ${ago(nu.created_at)}. Save them a spot on the couch.`});
+  return out}
+
+/* ---- close-ups ---- */
+const sheet=$('#sheet');
+function open(html){sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal()}
+sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});sheet.addEventListener('close',()=>{sheet.dataset.note=''});
+const card=(p,o)=>`<div class="prof"><span class="mini">${ART.pad(color(p),o)}</span><div><h2>${esc(p.display)}</h2><p class="dim">@${esc(p.username)}</p></div></div>`;
+const ACT={
+  close(){sheet.close()},play(d){play(d.id)},
+  who(d){const p=prof(d.id)||Hub.me(),me=p.id===Hub.me().id,o=me||Hub.isOnline(p);open(`${card(p,o)}<p>${me?'You are here.':o?`Here now. ${esc(p.status||'In the hub')}.`:`Controller is on its peg. Last seen ${ago(p.last_seen)}.`}</p>${me?'<button data-act="me">My profile</button>':''}`)},
+  me(){sheet.close();go('me')},
+  invite(){open(`<h2>Room for one more</h2><p>${esc(Hub.name)} is invite-only. Make a code, send it to them, and their controller goes up on the wall.</p><button class="primary" data-act="me">Make an invite code</button>`)},
+  soon(d){const c=COMING.find(x=>x.id===d.id);open(`<h2>${esc(c.name)}</h2><p>${esc(c.tagline)}</p><p class="dim">Still being made. It will be playable from this shelf when it's ready.</p>`)},
+  pick(d){if(!wide)scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
+  cup(d){const c=S.champs[d.i];open(`<h2>${esc(c.b.n)}</h2><p class="dim">${esc(c.g.name)}</p><p>${c.r?`<b>${esc(who(c.r.user_id))}</b> holds it with ${esc(c.r.hero)}: <b>${esc(c.b.fmt(+c.r.value))}</b>.`:'Nobody has claimed this one yet. It could be you.'}</p><button data-act="scores" data-g="${c.g.id}" data-b="${c.b.id}">See all scores</button>`)},
+  scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
+  flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
+  write(){open(`<h2>Leave a note</h2><form data-form="note"><textarea maxlength="280" rows="4" placeholder="What's new?" aria-label="Your note" required></textarea><button class="primary">Put it up</button></form>`);sheet.querySelector('textarea').focus()},
+  note(d){noteSheet(+d.id)},
+  async heart(d){const x=notes().find(n=>n.id===+d.id);if(!x)return;await social('heart','hearted a note',{to:x.id,on:!x.hearts.includes(Hub.me().id)})},
+  async unnote(d){if(d.sure!=='1'){open(`<h2>Take this note down?</h2><p>It comes off the board for everyone.</p><button class="primary" data-act="unnote" data-id="${d.id}" data-sure="1">Take it down</button> <button class="ghost" data-act="close">Keep it</button>`);return}
+    sheet.close();await social('unnote','took down a note',{to:+d.id})},
+};
+sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)Promise.resolve(ACT[b.dataset.act](b.dataset,b)).catch(fail)});
+addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button');if(!t)return;b.disabled=true;
+  const ok=f.dataset.form==='note'?await social('note',`left a note: “${t.slice(0,150)}”`,{note:t}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
+  b.disabled=false;if(ok){i.value='';i.blur();if(f.dataset.form==='note'&&sheet.open)sheet.close();render()}});
+const hearth=x=>{const mine=x.hearts.includes(Hub.me().id);return`<button class="heart${mine?' on':''}" data-act="heart" data-id="${x.id}" aria-pressed="${mine}" aria-label="Heart this note">♥ ${x.hearts.length||''}</button>`};
+const thread=x=>`<div class="nhead">${av(prof(x.user_id),'sm')}<b>${esc(who(x.user_id))}</b><small class="dim">${ago(x.created_at)}</small></div><p class="ntext">${esc(x.meta.note)}</p>${x.replies.map(r=>`<p class="reply"><b>${esc(who(r.user_id))}</b> ${esc(r.meta.note)}</p>`).join('')}
+  <div class="nacts">${hearth(x)}${x.user_id===Hub.me().id?`<button class="link" data-act="unnote" data-id="${x.id}">Take down</button>`:''}</div>
+  <form class="row" data-form="reply" data-id="${x.id}"><input maxlength="200" placeholder="Write back" aria-label="Write back"><button class="sm">Send</button></form>`;
+function noteSheet(id){const x=notes().find(n=>n.id===id);if(!x)return sheet.close();open(thread(x));sheet.dataset.note=id}
+
+/* Notes, replies, hearts and take-downs are all rows in the activity table; this folds them together.
+   A take-down only counts when it comes from the person who wrote the note. */
+function notes(){const W=S.wall,str=v=>typeof v==='string'&&v,gone=new Set(W.filter(r=>r.kind==='unnote'&&r.meta).map(r=>r.user_id+'|'+r.meta.to));
+  return W.filter(r=>r.kind==='note'&&r.meta&&str(r.meta.note)&&!gone.has(r.user_id+'|'+r.id)).map(r=>{const h={};
+    for(const x of W)if(x.kind==='heart'&&x.meta&&x.meta.to===r.id&&!(x.user_id in h))h[x.user_id]=!!x.meta.on;// newest first, so the first one seen is current
+    return Object.assign({},r,{hearts:Object.keys(h).filter(k=>h[k]),replies:W.filter(x=>x.kind==='reply'&&x.meta&&x.meta.to===r.id&&str(x.meta.note)).reverse()})})}
+async function social(kind,text,meta){try{await Hub.postActivity({game:'hub',kind,text,meta});await refresh('wall');render();if(sheet.open&&sheet.dataset.note)noteSheet(+sheet.dataset.note);return true}catch(e){fail(e);return false}}
 
 /* ---------------- boards ---------------- */
 async function rBoards(m){const g=GAMES.find(x=>x.id===bsel.game)||game0,B=g.boards.find(b=>b.id===bsel.board)||g.boards[0];
-  m.innerHTML=`<h2>Leaderboards</h2>${GAMES.length>1?`<div class="chips">${GAMES.map(x=>`<button data-bg="${x.id}" class="${x.id===g.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:''}
+  m.innerHTML=`<h1>High scores</h1>${GAMES.length>1?`<div class="chips">${GAMES.map(x=>`<button data-bg="${x.id}" class="${x.id===g.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:''}
   <div class="chips">${g.boards.map(b=>`<button data-bb="${b.id}" class="${b.id===B.id?'on':''}">${esc(b.n)}</button>`).join('')}</div>
   <div class="chips"><button data-bc="" class="${!bsel.cls?'on':''}">All classes</button>${Object.entries(g.classes).map(([k,n])=>`<button data-bc="${k}" class="${bsel.cls===k?'on':''}">${esc(n)}</button>`).join('')}</div>
   <div id="btab" class="card" style="padding:6px 8px"><p class="dim small" style="padding:8px">Loading…</p></div>`;
@@ -85,7 +185,7 @@ async function rBoards(m){const g=GAMES.find(x=>x.id===bsel.game)||game0,B=g.boa
 /* ---------------- friends ---------------- */
 function rFriends(m){const me=Hub.me(),fr=myF(),inc=incoming(),out=outgoing(),fids=new Set(S.friends.flatMap(f=>[f.requester,f.addressee]));
   const others=S.members.filter(p=>p.id!==me.id&&!fids.has(p.id));
-  m.innerHTML=`<h2>Friends</h2><form id="addf" class="row"><input id="fu" placeholder="Add by username" autocapitalize="none" spellcheck="false" style="flex:1;min-width:180px"><button class="primary">Add</button></form>
+  m.innerHTML=`<h1>Players</h1><p class="lead">Everyone in ${esc(Hub.name)}. Got someone to add? <button class="link" data-tab2="me">Make an invite code</button></p><h2>Friends</h2><form id="addf" class="row"><input id="fu" placeholder="Add by username" autocapitalize="none" spellcheck="false" style="flex:1;min-width:180px"><button class="primary">Add</button></form>
   ${inc.length?`<h2>Requests</h2><div class="list">${inc.map(f=>{const p=prof(f.requester);return p?`<div class="item">${av(p)}<div class="body"><b>${esc(p.display)}</b><div class="s">@${esc(p.username)} wants to be friends</div></div><div class="acts"><button class="sm primary" data-acc="${f.id}">Accept</button><button class="sm ghost" data-dec="${f.id}">Ignore</button></div></div>`:''}).join('')}</div>`:''}
   <h2>Your friends</h2><div class="list">${fr.length?fr.sort((a,b)=>Hub.isOnline(b.p)-Hub.isOnline(a.p)).map(({f,p})=>{const o=Hub.isOnline(p);return`<div class="item">${av(p,'',o)}<div class="body"><b>${esc(p.display)}</b><div class="s">${o?esc(p.status||'In the hub'):'Last seen '+ago(p.last_seen)}</div></div><div class="acts"><button class="sm ghost" data-unf="${f.id}" aria-label="Remove friend">✕</button></div></div>`}).join(''):`<div class="empty">No friends yet. Add someone by username, or pick from the players below.</div>`}</div>
   ${out.length?`<h2>Sent</h2><div class="list">${out.map(f=>{const p=prof(f.addressee);return p?`<div class="item">${av(p)}<div class="body"><b>${esc(p.display)}</b><div class="s">Waiting for them to accept</div></div><div class="acts"><button class="sm ghost" data-unf="${f.id}">Cancel</button></div></div>`:''}).join('')}</div>`:''}
@@ -96,22 +196,26 @@ function rFriends(m){const me=Hub.me(),fr=myF(),inc=incoming(),out=outgoing(),fi
 /* ---------------- feed ---------------- */
 function feedList(L){return L.length?`<div class="list feed">${L.map(a=>{const p=a.profiles||prof(a.user_id)||{};const g=GAMES.find(x=>x.id===a.game);
   return`<div class="item k-${esc(a.kind)}">${av(p,'sm')}<div class="body"><b>${esc(p.display||'?')}</b> ${esc(a.text)}${g?` <span class="dim small">· ${esc(g.name)}</span>`:''}</div><span class="time">${ago(a.created_at)}</span></div>`}).join('')}</div>`:`<div class="empty">Nothing yet. Boss kills, legendary finds and Hardcore deaths will show up here.</div>`}
-function rFeed(m){m.innerHTML=`<h2>Activity</h2>${feedList(S.feed)}`}
+function rFeed(m){const N=notes();
+  m.innerHTML=`<h1>Notes</h1><form class="card" data-form="note"><textarea maxlength="280" rows="2" placeholder="What's new?" aria-label="Your note" required></textarea><button class="primary">Put it up</button></form>
+  <div class="notes">${N.length?N.map(x=>`<article class="card note">${thread(x)}</article>`).join(''):'<div class="empty">Nothing on the board yet.</div>'}</div>
+  <h2>What everyone's been up to</h2>${feedList(S.feed.slice(0,60))}`;wire(m)}
 
 /* ---------------- profile ---------------- */
 async function rMe(m){const me=Hub.me();
-  m.innerHTML=`<h2>Profile</h2><div class="card"><div class="prof">${av(me,'lg')}<div><h2>${esc(me.display)}</h2><span class="dim">@${esc(me.username)}</span></div></div>
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone,ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  m.innerHTML=`<h1>Me</h1>${ios&&!standalone?`<div class="banner">For the full-screen app: tap <b>Share</b>, then <b>Add to Home Screen</b>, and open ${esc(Hub.name)} from its icon.</div>`:''}<div class="card"><div class="prof">${av(me,'lg')}<div><h2>${esc(me.display)}</h2><span class="dim">@${esc(me.username)}</span></div></div>
    <label for="dn">Display name</label><div class="row"><input id="dn" value="${esc(me.display)}" maxlength="16" style="flex:1"><button class="sm" id="sdn">Save</button></div>
-   <label>Color</label><div class="swatches">${Object.entries(AVC).map(([k,c])=>`<button data-avc="${k}" class="${me.avatar===k?'on':''}" style="background:${c}" aria-label="${k}"></button>`).join('')}</div></div>
+   <label>Controller color</label><div class="swatches"><button data-avc="wolf" class="auto ${AVC[me.avatar]?'':'on'}">Pick for me</button>${Object.entries(AVC).map(([k,c])=>`<button data-avc="${k}" class="${me.avatar===k?'on':''}" style="background:${c}" aria-label="${k}"></button>`).join('')}</div></div>
   <h2>Invite someone</h2><div class="card"><p class="small dim" style="margin-top:0">${esc(Hub.name)} is invite-only. Make a code and send it to them with the link to this page. Each code works once.</p>
    <button class="primary" id="mkinv">Create invite code</button><div id="invs" class="list" style="margin-top:12px"></div></div>
   <h2>Account</h2><div class="card"><label for="npw">New password</label><div class="row"><input id="npw" type="password" autocomplete="new-password" minlength="6" style="flex:1"><button class="sm" id="spw">Change</button></div>
    <div style="margin-top:16px" class="row"><button class="ghost" id="out">Sign out</button></div>
    <p class="dim small">${Hub.mode==='test'?'Test mode: data is stored on this device only.':'Signed in to '+esc(Hub.name)+'.'}</p></div>`;
   $('#sdn').onclick=async()=>{const v=$('#dn').value.trim();if(v.length<3)return toast('Display names need at least 3 characters.');try{await Hub.updateProfile({display:v.slice(0,16)});toast('Saved.');shell();render()}catch(e){fail(e)}};
-  m.querySelectorAll('[data-avc]').forEach(b=>b.onclick=async()=>{try{await Hub.updateProfile({avatar:b.dataset.avc});render()}catch(e){fail(e)}});
+  m.querySelectorAll('[data-avc]').forEach(b=>b.onclick=async()=>{try{await Hub.updateProfile({avatar:b.dataset.avc});await refresh('members');render()}catch(e){fail(e)}});
   $('#spw').onclick=async()=>{try{await Hub.changePassword($('#npw').value);$('#npw').value='';toast('Password changed.')}catch(e){fail(e)}};
-  $('#out').onclick=async()=>{await Hub.signOut();localStorage.removeItem('hub-uid');stopLive();renderAuth()};
+  $('#out').onclick=async()=>{await Hub.signOut();localStorage.removeItem('hub-uid');stopLive();if(sheet.open)sheet.close();S.recent=[];S.saves={};onTV=null;tab='home';history.replaceState(null,'','#home');document.documentElement.classList.remove('inroom');renderAuth()};
   const li=async()=>{try{const L=await Hub.myInvites();$('#invs').innerHTML=L.map(i=>`<div class="item"><div class="body"><span class="inv-code">${esc(i.code)}</span><div class="s">${i.used_by?'Used by '+esc((prof(i.used_by)||{}).display||'someone'):'Not used yet'}</div></div>${i.used_by?'':`<div class="acts"><button class="sm" data-copy="${esc(i.code)}">Copy</button></div>`}</div>`).join('')}catch(e){fail(e)}};
   $('#mkinv').onclick=async()=>{try{await Hub.createInvite();li()}catch(e){fail(e)}};
   $('#invs').addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;const t=`Join me on ${Hub.name}! ${location.href.split('#')[0]}  Invite code: ${b.dataset.copy}`;
@@ -121,24 +225,27 @@ async function rMe(m){const me=Hub.me();
 /* ---------------- wiring ---------------- */
 function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.play){const g=GAMES.find(x=>x.id===d.play);location.href=g.url;return}
-  if(d.goboard){bsel.game=d.goboard;tab='boards';shell();render();return}
-  if(d.tab2){tab=d.tab2;shell();render();return}
+  if(d.goboard){bsel.game=d.goboard;return go('boards')}
+  if(d.tab2)return go(d.tab2);
+  if(d.act)return ACT[d.act](d,b);
   if(d.bg!=null){bsel.game=d.bg;bsel.board=(GAMES.find(x=>x.id===d.bg)||game0).boards[0].id;render();return}
   if(d.bb!=null){bsel.board=d.bb;render();return}if(d.bc!=null){bsel.cls=d.bc;render();return}
   try{if(d.acc){await Hub.respondFriend(+d.acc,true);toast('You are now friends.')}else if(d.dec)await Hub.respondFriend(+d.dec,false);else if(d.unf)await Hub.removeFriend(+d.unf);else if(d.addu){await Hub.requestFriend(d.addu);toast('Friend request sent.')}else return;
     await refresh('friends');shell();render()}catch(err){fail(err)}}}
 
 function stopLive(){if(unsub)unsub();unsub=null;clearInterval(hb)}
-function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();refresh('members').then(()=>{if(tab==='home'||tab==='friends')render()})},45000);
+function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
   unsub=Hub.subscribe(async(kind,row)=>{const me=Hub.me();if(!me)return;
     if(kind==='activity'){await refresh('feed');if(row&&row.user_id!==me.id){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${esc(row.text)}</span>`)}}
-    else if(kind==='friends'){await refresh('friends');if(row&&row.addressee===me.id&&row.status==='pending'){const p=prof(row.requester);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> sent you a friend request</span>`)}shell()}
+    else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='note'?'left a note':'wrote back'}</span>`)}}
+    else if(kind==='friends'){await refresh('friends');if(row&&row.addressee===me.id&&row.status==='pending'){const p=prof(row.requester);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> sent you a friend request</span>`)}if(!typing())shell()}
     else if(kind==='profile'){const i=S.members.findIndex(p=>p.id===row.id);if(i>=0)S.members[i]=Object.assign(S.members[i],row);else await refresh('members')}
-    else await refresh();if(tab!=='me'&&tab!=='boards')render()})}
+    else await refresh();if(tab!=='me'&&tab!=='boards'&&!typing())render()})}
 
-addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(Hub.me()&&TABS.some(x=>x[0]===t)&&t!==tab){tab=t;shell();render()}});
+addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(Hub.me()&&TABS.some(x=>x[0]===t)&&t!==tab){go(t)}});
 async function start(){const me=Hub.me();if(!me)return renderAuth();if(me.pending)return renderPending();localStorage.setItem('hub-uid',me.id);
   tab=(location.hash||'').slice(1)||tab;if(!TABS.some(t=>t[0]===tab))tab='home';
   await refresh();shell();render();startLive()}
+ART.paint();addEventListener('resize',fit);
 (async()=>{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{await Hub.init()}catch(e){console.error(e)}start()})();
