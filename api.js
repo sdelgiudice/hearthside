@@ -103,4 +103,34 @@ B.isOnline=p=>p&&Date.now()-new Date(p.last_seen).getTime()<ONLINE_MS;
 B.configured=LIVE;
 B.name=CFG.name||'Hearthside';
 window.Hub=B;
+
+/* ---------------- "Update available" notice ----------------
+   tools/build_hub.py writes version.json at the site root on every build. Every page that loads api.js
+   (the hub and all games) checks it every few minutes and whenever the app comes back to the foreground.
+   If it changed since this page loaded, a small notice offers a refresh. Nothing reloads on its own.
+   Before reloading, games get a chance to save: window.ONLINE.beforeReload() (or .flush()), max 4 s. */
+(function(){
+  const BASE=(document.currentScript&&document.currentScript.src)?new URL('.',document.currentScript.src).href:new URL('.',location.href).href;
+  let seen=null,shown=false,dismissed=null,busy=false;
+  async function check(){
+    if(busy||shown||document.hidden)return;busy=true;
+    try{const r=await fetch(BASE+'version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;
+      if(!v)return;if(seen==null){seen=v;return}if(v!==seen&&v!==dismissed)show(v)}catch(e){}finally{busy=false}}
+  function show(v){shown=true;
+    const d=document.createElement('div');d.id='hubUpdate';d.setAttribute('role','status');
+    d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(56px + env(safe-area-inset-top,0px));z-index:9999;display:flex;align-items:center;gap:10px;'+
+      'background:rgba(20,14,9,.96);border:1px solid #d4ae66;border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 8px 28px rgba(0,0,0,.7);font:600 14px Spectral,Georgia,serif;color:#efe6d0;max-width:calc(100vw - 24px)';
+    d.innerHTML='<span>✨ A new version is ready</span><button id="hubUpdGo" style="font:700 13px Cinzel,Georgia,serif;color:#fff;background:linear-gradient(#b0602a,#6a2a10);border:1px solid #e0a060;border-radius:10px;padding:7px 12px;min-height:36px;cursor:pointer">Refresh</button>'+
+      '<button id="hubUpdX" aria-label="Later" style="font:700 14px Cinzel,Georgia,serif;color:#9a8e78;background:transparent;border:0;padding:6px 8px;min-height:36px;cursor:pointer">✕</button>';
+    const stop=e=>e.stopPropagation();['pointerdown','mousedown','touchstart','click'].forEach(t=>d.addEventListener(t,stop));
+    document.body.appendChild(d);
+    d.querySelector('#hubUpdGo').onclick=async()=>{d.querySelector('#hubUpdGo').textContent='Saving…';
+      try{const O=window.ONLINE,f=O&&(O.beforeReload||O.flush);if(f)await Promise.race([f.call(O),new Promise(r=>setTimeout(r,4000))])}catch(e){}
+      location.reload()};
+    d.querySelector('#hubUpdX').onclick=()=>{d.remove();shown=false;dismissed=v}}
+  B.checkForUpdate=check;
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',check);else check();
+  setInterval(check,180000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+})();
 })();
