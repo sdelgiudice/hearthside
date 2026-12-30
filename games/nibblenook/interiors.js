@@ -95,7 +95,7 @@
       cabLabel = NNActors.label(`Cabinet of Curiosities · ${ids.length}/${all.length}`, { h: .38 }); cabLabel.position.set(0, 6.85, -D / 2 + .3); cab.add(cabLabel);
     }
     return {
-      kind: 'museum', scene, tanks, colliders, curator, setFinds, camMax: 10,
+      kind: 'museum', scene, tanks, colliders, curator, setFinds, camMax: 17,
       spawn: { x: 0, z: D / 2 - 2.2, ry: Math.PI }, exit: { x: 0, z: D / 2 - .4, r: 1.6 },
       bounds: { x0: -Wd / 2 + .7, x1: Wd / 2 - .7, z0: -D / 2 + .7, z1: D / 2 - .6 },
       setFish(museumIds, byId) {

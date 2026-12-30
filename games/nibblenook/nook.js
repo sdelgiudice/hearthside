@@ -71,7 +71,7 @@
     const grid = new THREE.GridHelper(30, 60, '#fff6e6', '#fff6e6'); grid.material.transparent = true; grid.material.opacity = .16; grid.position.y = .03; grid.visible = false; tools.add(grid);
     R = { kind: 'nook', scene, shell, stuff, mark, grid, faded: true, objs: [], layout: null, readonly: false, W: 12, Dp: 9, title: null, cols: [],
       get colliders() { return R.cols; }, get bounds() { return { x0: -R.W / 2 + .6, x1: R.W / 2 - .6, z0: -R.Dp / 2 + .6, z1: R.Dp / 2 - .5 }; },
-      get spawn() { return { x: 0, z: R.Dp / 2 - 1.8, ry: Math.PI }; }, get exit() { return { x: 0, z: R.Dp / 2 - .4, r: 1.4 }; }, get visit() { return { x: Math.min(3.4, R.W / 2 - 2), z: R.Dp / 2 - 1.1 }; }, get camMax() { return 8 + R.layout.size * 1.6; },
+      get spawn() { return { x: 0, z: R.Dp / 2 - 1.8, ry: Math.PI }; }, get exit() { return { x: 0, z: R.Dp / 2 - .4, r: 1.4 }; }, get visit() { return { x: Math.min(3.4, R.W / 2 - 2), z: R.Dp / 2 - 1.1 }; }, get camMax() { return 15 + R.layout.size * 3; },
       load(layout, readonly) { R.layout = clean(layout); R.readonly = readonly; buildShell(); buildItems(); },
       setOwner(name) { R.owner = name; if (R.title) R.scene.remove(R.title); R.title = NNActors.label(name, { h: .6, bg: '#f0a83a', fg: '#4a3526', border: '#4a3526' }); R.title.position.set(0, 3.9, -R.Dp / 2 + .4); R.scene.add(R.title); },
       interact, update };

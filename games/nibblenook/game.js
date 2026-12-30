@@ -21,6 +21,7 @@
     { name: 'Reef Rod', price: 3500, power: 1.6, zone: .1, blurb: 'Strong line for deep water and heavy fighters.' },
     { name: 'Moonwood Rod', price: 9000, power: 2, zone: .15, blurb: 'Said to be carved from driftwood that glows at night. For legends.' }
   ];
+  const HIGH = .76;   // the camera sits high above and looks down on the island, like a little diorama
   const BAIT_PRICE = 30, SPELL_PRICE = 250, BAG_MAX = 20;
   const DAY_MS = 6 * 3600 * 1000;                     // one in-game day = 6 real hours
   const PARTS = ['morning', 'day', 'evening', 'night'], PART_NAME = { morning: 'Morning', day: 'Midday', evening: 'Evening', night: 'Night' };
@@ -42,7 +43,7 @@
   function resize() {
     const pr = Math.min(devicePixelRatio || 1, quality === 'high' ? 2 : 1.5);
     R.setPixelRatio(pr); R.setSize(innerWidth, innerHeight, false);
-    cam.aspect = innerWidth / innerHeight; cam.fov = innerHeight > innerWidth ? 58 : 44; cam.updateProjectionMatrix();
+    cam.aspect = innerWidth / innerHeight; cam.fov = innerHeight > innerWidth ? 50 : 36; cam.updateProjectionMatrix();
     document.body.classList.toggle('port', innerHeight > innerWidth);
   }
   addEventListener('resize', resize); resize();
@@ -120,7 +121,7 @@
   const G = {
     me: { id: 'local-' + Math.random().toString(36).slice(2, 8), name: 'You' },
     area: 'island', interior: null, scene: island,
-    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: TOUCH ? .5 : .36, camD: +localStorage.getItem('nibblenook-zoom') || (TOUCH ? 13 : 8.5), aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
+    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: HIGH, camD: +localStorage.getItem('nibblenook-zoom2') || 24, aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
     fish: null, shadows: [], baitT: 0, holding: false, deco: false, looking: false, netOut: false, ev: {}, ui: null, t: 0, clock: null, started: false, visiting: null
   };
   const keys = {};
@@ -197,12 +198,12 @@
     else if (e.pointerId === pinch.id || (pinch.id !== null && e.pointerId === camDrag.id)) { if (e.pointerId === pinch.id) { pinch.x = e.clientX; pinch.y = e.clientY; } else { camDrag.x = e.clientX; camDrag.y = e.clientY; }
       setZoom(pinch.z0 * pinch.d0 / (Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1)); }
     else if (e.pointerId === camDrag.id) { if (e.pointerType === 'mouse' && e.buttons === 0) { camDrag.id = null; return; }
-      const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .12, 1.15); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
+      const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .45, 1.2); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
   });
   function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) { camDrag.id = null; pinch.id = null; } if (e.pointerId === pinch.id) pinch.id = null;
     const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) tapCast(e.clientX, e.clientY); }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
-  const setZoom = d => { G.camD = clamp(d, 4.5, 20); localStorage.setItem('nibblenook-zoom', G.camD.toFixed(1)); };
+  const setZoom = d => { G.camD = clamp(d, 11, 38); localStorage.setItem('nibblenook-zoom2', G.camD.toFixed(1)); };
   cv.addEventListener('wheel', e => setZoom(G.camD + e.deltaY * .01), { passive: true });
   addEventListener('keydown', e => {
     if (e.repeat && (e.code === 'Space' || e.code === 'KeyE')) return;
@@ -247,7 +248,7 @@
     island.remove(me); room.scene.add(me);
     G.snapCam = true;
     G.interior = room; G.scene = room.scene; G.area = kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
-    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .32 : .66; if (kind !== 'museum') G.camD = Math.max(G.camD, 9); document.body.classList.add('inside'); toggleMap(false);
+    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .7 : HIGH; document.body.classList.add('inside'); toggleMap(false);
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p);
     if (window.ONLINE) ONLINE.setStatus(kind === 'museum' ? 'Nibble Nook · in the Museum' : opts.visit ? `Nibble Nook · visiting ${opts.visit.name}'s nook` : 'Nibble Nook · at home');
   }
@@ -255,7 +256,7 @@
     const was = G.interior; if (!was) return; was.scene.remove(me); island.add(me);
     const spot = was.kind === 'museum' ? Wd.SPOTS.museum.door : G.visitDoor || Wd.SPOTS.nook.door; G.visitDoor = null;
     G.interior = null; G.scene = island; G.area = 'island'; G.visiting = null;
-    G.px = spot.x; G.pz = spot.z + 1.2; G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = TOUCH ? .5 : .36; document.body.classList.remove('inside');
+    G.px = spot.x; G.pz = spot.z + 1.2; G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = HIGH; document.body.classList.remove('inside');
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p); statusNow();
   }
 
@@ -263,7 +264,7 @@
   function move(dt) {
     let ix = 0, iz = 0;
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
-    if (joy.id !== null) { ix = joy.dx; iz = joy.dy; if (!uiOpen() && !G.fish && !G.aim && camDrag.id === null) G.yaw -= ix * dt * .85; }
+    if (joy.id !== null) { ix = joy.dx; iz = joy.dy; }
     if (keys.KeyQ) G.yaw += dt * 2; if (keys.KeyR) G.yaw -= dt * 2;
     const mag = Math.min(1, Math.hypot(ix, iz)) * (keys.ShiftLeft || keys.ShiftRight ? .38 : 1);
     const busy = uiOpen() || (G.aim && (G.aim.t > .22 || G.aim.drag)) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
@@ -291,15 +292,15 @@
   function updateCamera(dt) {
     const port = innerHeight > innerWidth, mode = G.started ? cineMode() : null;
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; }
-    let yaw = G.yaw, pitch = G.pitch, d = G.interior ? Math.min(G.camD, G.interior.camMax || 8) : G.camD * (port ? 1.12 : 1), tx = G.px, ty = G.py + 1.45, tz = G.pz, ox = 0, oy = 0;
+    let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
     else if (mode === 'look') { yaw = G.ry + .25; pitch = .08; d = port ? 8.2 : 6.2; ty = G.py + 1.5; if (port) oy = .24; else ox = .22; }
     else if (mode === 'catch') { yaw = G.ry + .22; pitch = .06; d = port ? 7.6 : 6.4; ty = G.py + 1.75; if (port) oy = .25; else ox = .19; }
     else if (mode === 'talk') { const n = G.ui.npc.g.position, dx = n.x - G.px, dz = n.z - G.pz, a = Math.atan2(dx, dz);
       const s1 = a + 1.8, s2 = a - 1.8; if (G.ui.side == null) G.ui.side = Math.abs(angTo(C.yaw, s1)) < Math.abs(angTo(C.yaw, s2)) ? 1 : -1;
       yaw = a + 1.8 * G.ui.side; pitch = .14; d = port ? 7.5 : 6; tx += dx / 2; tz += dz / 2; ty = G.py + 1.5; oy = port ? .12 : .16; if (G.ui.npc.g.userData.kind === 'heron') { d += 1.6; ty += .45; } }
-    else if (mode === 'fish') { const t = G.fish ? G.fish.tg : { x: G.px + Math.sin(G.ry) * 7, z: G.pz + Math.cos(G.ry) * 7 }, k = .42; yaw = G.ry + Math.PI - 1.2 * G.side; pitch = .34; const reach = Math.hypot(t.x - G.px, t.z - G.pz);
-      tx = lerp(G.px, t.x, k); tz = lerp(G.pz, t.z, k); ty = G.py + .75; d = (port ? 8 : 6.8) + reach * (port ? .75 : .42); }
+    else if (mode === 'fish') { const t = G.fish ? G.fish.tg : { x: G.px + Math.sin(G.ry) * 7, z: G.pz + Math.cos(G.ry) * 7 }, reach = Math.hypot(t.x - G.px, t.z - G.pz);   // stay overhead, framing you and the bobber together
+      tx = lerp(G.px, t.x, .45); tz = lerp(G.pz, t.z, .45); ty = G.py + .6; d = Math.max(d * .9, (port ? 15 : 12) + reach * .5); }
     if (mode && mode !== 'deco') { yaw += G.adjY; pitch = clamp(pitch + G.adjP, .05, 1.2); }
     const k = G.snapCam ? 1 : 1 - Math.exp(-dt * (mode ? 3.6 : 7));
     C.yaw += angTo(C.yaw, yaw) * (mode || lastCine !== mode ? k : Math.max(k, G.snapCam ? 1 : 1 - Math.exp(-dt * 9)));
@@ -797,7 +798,7 @@
       if (d.set === 'music') { AU.music(!AU.state().music); rerender(); }
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
-      if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 4.5 ? 'As close as it goes.' : G.camD >= 20 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
+      if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
       if (d.set === 'q') { quality = quality === 'high' ? 'low' : 'high'; localStorage.setItem('nibblenook-quality', quality); applyQuality(); rerender(); }
       if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
       if (d.j) showFishDetail(d.j);
@@ -922,7 +923,7 @@
     } else { G.yaw += dt * .05; }
     updateCamera(dt);
     // world environment
-    Wd.setEnv({ hour: c.hour, season: c.season, weather: c.weather, meteor: !!G.ev.meteor });
+    Wd.setEnv({ hour: c.hour, season: c.season, weather: c.weather, meteor: !!G.ev.meteor, camD: C.d });
     const envr = Wd.update(dt, cam, { x: G.px, z: G.pz });
     if (G.interior) G.interior.update(dt, G.t);
     // sound scene

@@ -626,7 +626,7 @@
     if (wx === 'storm' && Math.random() < dt * .08) { env.flash = 1; if (W.onThunder) W.onThunder(); }
     env.flash = Math.max(0, env.flash - dt * 3);
     scene.fog.color.copy(hor).multiplyScalar(1 + env.flash * .8);
-    const fogNear = wx === 'fog' ? 6 : 30 - oc * 12, fogFar = wx === 'fog' ? 42 : 95 - oc * 30;
+    const far = Math.max(0, (env.camD || 9) - 9), fogNear = (wx === 'fog' ? 6 : 30 - oc * 12) + far, fogFar = (wx === 'fog' ? 42 : 95 - oc * 30) + far * 1.3;   // a far-off camera shouldn't drown the player in haze
     scene.fog.near += (fogNear - scene.fog.near) * Math.min(1, dt); scene.fog.far += (fogFar - scene.fog.far) * Math.min(1, dt);
     // sun & moon
     const ang = (h - 6) / 12 * Math.PI, sx = Math.cos(ang), sy = Math.sin(ang);
