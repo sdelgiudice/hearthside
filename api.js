@@ -1,0 +1,103 @@
+'use strict';
+/* ============ Hub data layer: Supabase when configured, local "test mode" otherwise ============
+   Shared by the hub and every game page. Exposes window.Hub. */
+(function(){
+const CFG=window.HUB_CONFIG||{};
+const WANT=!!(CFG.supabaseUrl&&CFG.supabaseKey),LIVE=WANT&&!!window.supabase;
+const EMAIL=u=>`${u.toLowerCase()}@players.example.com`;
+const ONLINE_MS=150000;
+const err=m=>{const e=new Error(m);e.user=true;throw e};
+const cleanUser=u=>{u=String(u||'').trim().toLowerCase();if(!/^[a-z0-9_]{3,16}$/.test(u))err('Usernames are 3–16 letters, numbers or underscores.');return u};
+
+/* ---------------- Supabase backend ---------------- */
+function live(){
+  const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'hub-auth'}});
+  let me=null;
+  const q=async p=>{const{data,error}=await p;if(error)err(error.message);return data};
+  async function loadMe(){const{data:{session}}=await sb.auth.getSession();if(!session){me=null;return null}
+    const{data}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();me=data||{id:session.user.id,pending:true};return me}
+  return{
+    mode:'live',
+    async init(){return loadMe()},
+    me:()=>me,
+    async signUp(username,password,code,display){username=cleanUser(username);if((password||'').length<6)err('Passwords need at least 6 characters.');
+      const ok=await q(sb.rpc('invite_ok',{p_code:code}));if(!ok)err('That invite code is not valid or has already been used.');
+      const{error}=await sb.auth.signUp({email:EMAIL(username),password});if(error){if(/registered|exists/i.test(error.message))err('That username is taken.');err(error.message)}
+      const{data:{session}}=await sb.auth.getSession();if(!session){const r=await sb.auth.signInWithPassword({email:EMAIL(username),password});if(r.error)err('Account made, but sign-in failed. In Supabase, turn off "Confirm email" (see the setup guide).')}
+      await q(sb.rpc('claim_invite',{p_code:code,p_username:username,p_display:(display||username).slice(0,16)}));return loadMe()},
+    async finishSignUp(username,code,display){await q(sb.rpc('claim_invite',{p_code:code,p_username:cleanUser(username),p_display:(display||username).slice(0,16)}));return loadMe()},
+    async signIn(username,password){username=cleanUser(username);const{error}=await sb.auth.signInWithPassword({email:EMAIL(username),password});if(error)err('Wrong username or password.');return loadMe()},
+    async signOut(){await sb.auth.signOut();me=null},
+    async changePassword(pw){if((pw||'').length<6)err('Passwords need at least 6 characters.');const{error}=await sb.auth.updateUser({password:pw});if(error)err(error.message)},
+    async updateProfile(p){await q(sb.from('profiles').update(p).eq('id',me.id));Object.assign(me,p)},
+    async heartbeat(status){if(me&&!me.pending)await sb.rpc('heartbeat',{p_status:status||''})},
+    async loadSave(game){const d=await q(sb.from('saves').select('data,updated_at').eq('user_id',me.id).eq('game',game).maybeSingle());return d?d.data:null},
+    async putSave(game,data){await q(sb.from('saves').upsert({user_id:me.id,game,data,updated_at:new Date().toISOString()}))},
+    async postScore(s){await q(sb.rpc('post_score',{p_game:s.game,p_board:s.board,p_hero_id:String(s.heroId),p_hero:s.hero,p_cls:s.cls||'',p_diff:s.diff||0,p_hc:!!s.hc,p_value:s.value,p_lower_better:!!s.lowerBetter,p_meta:s.meta||{}}))},
+    async postActivity(a){await q(sb.from('activity').insert({user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{}}))},
+    async board(game,board,lowerBetter,limit=50){return q(sb.from('scores').select('*,profiles(display,username,avatar)').eq('game',game).eq('board',board).order('value',{ascending:!!lowerBetter}).limit(limit))},
+    async feed(limit=60){return q(sb.from('activity').select('*,profiles(display,username,avatar)').order('created_at',{ascending:false}).limit(limit))},
+    async members(){return q(sb.from('profiles').select('*').order('display'))},
+    async friendships(){return q(sb.from('friendships').select('*'))},
+    async requestFriend(username){username=cleanUser(username);const p=await q(sb.from('profiles').select('id').eq('username',username).maybeSingle());if(!p)err('No player with that username.');if(p.id===me.id)err("That's you!");
+      const ex=await q(sb.from('friendships').select('*').or(`and(requester.eq.${me.id},addressee.eq.${p.id}),and(requester.eq.${p.id},addressee.eq.${me.id})`));
+      if(ex.length){const f=ex[0];if(f.status==='pending'&&f.addressee===me.id)return this.respondFriend(f.id,true);err(f.status==='accepted'?'You are already friends.':'Request already sent.')}
+      await q(sb.from('friendships').insert({requester:me.id,addressee:p.id}))},
+    async respondFriend(id,accept){if(accept)await q(sb.from('friendships').update({status:'accepted'}).eq('id',id));else await q(sb.from('friendships').delete().eq('id',id))},
+    async removeFriend(id){await q(sb.from('friendships').delete().eq('id',id))},
+    async createInvite(){return q(sb.rpc('create_invite'))},
+    async myInvites(){return q(sb.from('invites').select('*').eq('created_by',me.id).order('created_at',{ascending:false}))},
+    subscribe(cb){const ch=sb.channel('hub-live').on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>cb('activity',p.new))
+        .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},p=>cb('friends',p.new))
+        .on('postgres_changes',{event:'UPDATE',schema:'public',table:'profiles'},p=>cb('profile',p.new)).subscribe();return()=>sb.removeChannel(ch)},
+  }}
+
+/* ---------------- Local test backend (this device only) ---------------- */
+function mock(){
+  const K='hub-test-db',S='hub-test-session';
+  const db=()=>{let d;try{d=JSON.parse(localStorage.getItem(K))}catch(e){}if(!d)d={users:[],profiles:[],invites:[{code:'TEST-0000',created_by:null}],friendships:[],saves:[],scores:[],activity:[],seq:1};return d};
+  const put=d=>localStorage.setItem(K,JSON.stringify(d));
+  let me=null;const listeners=[];const emit=(t,r)=>listeners.forEach(f=>{try{f(t,r)}catch(e){}});
+  const prof=(d,id)=>{const p=d.profiles.find(p=>p.id===id);return p?{display:p.display,username:p.username,avatar:p.avatar}:null};
+  const delay=v=>new Promise(r=>setTimeout(()=>r(v),40));
+  return{
+    mode:'test',
+    async init(){const d=db(),id=localStorage.getItem(S);me=d.profiles.find(p=>p.id===id)||null;return me},
+    me:()=>me,
+    async signUp(username,password,code,display){username=cleanUser(username);if((password||'').length<6)err('Passwords need at least 6 characters.');const d=db();code=String(code||'').trim().toUpperCase();
+      const inv=d.invites.find(i=>i.code===code&&!i.used_by);if(!inv)err('That invite code is not valid or has already been used.');if(d.profiles.some(p=>p.username===username))err('That username is taken.');
+      const id='u'+(d.seq++);d.users.push({id,username,password});const p={id,username,display:(display||username).slice(0,16),avatar:'wolf',created_at:new Date().toISOString(),last_seen:new Date().toISOString(),status:''};d.profiles.push(p);
+      inv.used_by=id;inv.used_at=new Date().toISOString();put(d);localStorage.setItem(S,id);me=p;return delay(me)},
+    async signIn(username,password){username=cleanUser(username);const d=db(),u=d.users.find(u=>u.username===username&&u.password===password);if(!u)err('Wrong username or password.');localStorage.setItem(S,u.id);me=d.profiles.find(p=>p.id===u.id);return delay(me)},
+    async signOut(){localStorage.removeItem(S);me=null},
+    async changePassword(pw){if((pw||'').length<6)err('Passwords need at least 6 characters.');const d=db();d.users.find(u=>u.id===me.id).password=pw;put(d)},
+    async updateProfile(p){const d=db();Object.assign(d.profiles.find(x=>x.id===me.id),p);put(d);Object.assign(me,p)},
+    async heartbeat(status){if(!me)return;const d=db(),p=d.profiles.find(x=>x.id===me.id);if(p){p.last_seen=new Date().toISOString();p.status=status||'';put(d)}},
+    async loadSave(game){const s=db().saves.find(s=>s.user_id===me.id&&s.game===game);return delay(s?s.data:null)},
+    async putSave(game,data){const d=db();d.saves=d.saves.filter(s=>!(s.user_id===me.id&&s.game===game));d.saves.push({user_id:me.id,game,data,updated_at:new Date().toISOString()});put(d)},
+    async postScore(s){const d=db();let r=d.scores.find(x=>x.user_id===me.id&&x.game===s.game&&x.board===s.board&&x.hero_id===String(s.heroId));
+      const better=!r||(s.lowerBetter?s.value<r.value:s.value>r.value)||(s.meta&&s.meta.force);
+      if(!r){r={id:d.seq++,user_id:me.id,game:s.game,board:s.board,hero_id:String(s.heroId)};d.scores.push(r)}
+      if(better)Object.assign(r,{hero:s.hero,cls:s.cls||'',diff:s.diff||0,hc:!!s.hc,value:s.value,meta:s.meta||{},updated_at:new Date().toISOString()});put(d)},
+    async postActivity(a){const d=db(),r={id:d.seq++,user_id:me.id,game:a.game,kind:a.kind,text:a.text.slice(0,200),meta:a.meta||{},created_at:new Date().toISOString()};d.activity.push(r);put(d);emit('activity',r)},
+    async board(game,board,lowerBetter,limit=50){const d=db();return delay(d.scores.filter(s=>s.game===game&&s.board===board&&s.value!=null).sort((a,b)=>lowerBetter?a.value-b.value:b.value-a.value).slice(0,limit).map(s=>Object.assign({},s,{profiles:prof(d,s.user_id)})))},
+    async feed(limit=60){const d=db();return delay(d.activity.slice().reverse().slice(0,limit).map(a=>Object.assign({},a,{profiles:prof(d,a.user_id)})))},
+    async members(){return delay(db().profiles.slice().sort((a,b)=>a.display.localeCompare(b.display)))},
+    async friendships(){const d=db();return delay(d.friendships.filter(f=>f.requester===me.id||f.addressee===me.id))},
+    async requestFriend(username){username=cleanUser(username);const d=db(),p=d.profiles.find(p=>p.username===username);if(!p)err('No player with that username.');if(p.id===me.id)err("That's you!");
+      const ex=d.friendships.find(f=>(f.requester===me.id&&f.addressee===p.id)||(f.requester===p.id&&f.addressee===me.id));
+      if(ex){if(ex.status==='pending'&&ex.addressee===me.id)return this.respondFriend(ex.id,true);err(ex.status==='accepted'?'You are already friends.':'Request already sent.')}
+      d.friendships.push({id:d.seq++,requester:me.id,addressee:p.id,status:'pending',created_at:new Date().toISOString()});put(d);emit('friends',{})},
+    async respondFriend(id,accept){const d=db(),f=d.friendships.find(f=>f.id===id);if(!f)return;if(accept)f.status='accepted';else d.friendships=d.friendships.filter(x=>x!==f);put(d);emit('friends',{})},
+    async removeFriend(id){const d=db();d.friendships=d.friendships.filter(f=>f.id!==id);put(d);emit('friends',{})},
+    async createInvite(){const d=db();if(d.invites.filter(i=>i.created_by===me.id&&!i.used_by).length>=10)err('You already have 10 unused invite codes.');const c=Math.random().toString(16).slice(2,6).toUpperCase()+'-'+Math.random().toString(16).slice(2,6).toUpperCase();d.invites.push({code:c,created_by:me.id,created_at:new Date().toISOString()});put(d);return c},
+    async myInvites(){return delay(db().invites.filter(i=>i.created_by===me.id).reverse())},
+    subscribe(cb){listeners.push(cb);const f=e=>{if(e.key===K)cb('sync',{})};addEventListener('storage',f);return()=>{listeners.splice(listeners.indexOf(cb),1);removeEventListener('storage',f)}},
+  }}
+
+const B=LIVE?live():WANT?{mode:'down',async init(){return null},me:()=>null,subscribe(){return()=>{}}}:mock();
+B.isOnline=p=>p&&Date.now()-new Date(p.last_seen).getTime()<ONLINE_MS;
+B.configured=LIVE;
+B.name=CFG.name||'Hearthside';
+window.Hub=B;
+})();
