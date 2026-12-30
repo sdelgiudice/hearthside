@@ -24,6 +24,7 @@
     return { v: 2, run: r.run || null, runAt: r.runAt || 0, best: low('best'), cb: low('cb'), plays: Math.max(a.plays || 0, b.plays || 0), mute: !!r.mute, mm, led,
       loans: Math.max(a.loans || 0, b.loans || 0), earned: Math.max(a.earned || 0, b.earned || 0), chipsHi: Math.max(a.chipsHi || 500, b.chipsHi || 500), turns: r.turns || 0,
       look: r.look || a.look || b.look || null, music: r.music !== false, own: Object.assign({}, b.own, a.own), rv: Object.assign({}, b.rv, a.rv), tr: low('tr'),
+      cups: [].concat(a.cups || [], b.cups || []).filter((c, i, A) => c && A.findIndex(x => x.id === c.id) === i).sort((x, y) => y.ts - x.ts).slice(0, 60),
       card: r.card || null, st: r.st || a.st || b.st || null, fav: [].concat(a.fav || [], b.fav || []).filter((f, i, A) => f && A.findIndex(x => x.ts === f.ts) === i).sort((x, y) => y.ts - x.ts).slice(0, 12) };   // things bought, rivals beaten: from both · fewest tries per trick
   }
 
@@ -59,6 +60,7 @@
         if (top !== undefined && (!top || d.total < top.value)) Hub.postActivity({ game: GAME, kind: 'level', text: `set the family record at ${d.name}: ${d.total} strokes.` }).catch(() => {});
       })();
       if (kind === 'chips') { Hub.postScore({ game: GAME, board: 'bankroll', heroId: me.id, hero: me.display, value: d.hi }).catch(() => {}); if (d.wins) Hub.postScore({ game: GAME, board: 'wins', heroId: me.id, hero: me.display, value: d.wins }).catch(() => {}); }
+      if (kind === 'cup') { if (d.human) Hub.postScore({ game: GAME, board: 'cups', heroId: me.id, hero: me.display, value: d.n }).catch(() => {}); Hub.postActivity({ game: GAME, kind: 'boss', text: String(d.text).slice(0, 200) }).catch(() => {}); }
       if (kind === 'matchwon') Hub.postActivity({ game: GAME, kind: 'boss', text: String(d.text).slice(0, 200) }).catch(() => {});
       if (kind === 'broke') Hub.postActivity({ game: GAME, kind: 'death', text: 'lost it all and needed a clubhouse loan.' }).catch(() => {});
       if (kind === 'sync') for (const r of d.rounds) score(r.board, r.total).catch(() => {});   // rounds finished while offline

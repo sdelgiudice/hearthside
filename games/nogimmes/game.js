@@ -14,7 +14,7 @@ const LOCAL_KEY = 'nogimmes-save';
 /* mm = my side of each match · led = ledger of settled matches {id: [chips, won, when]} · loans, earned, chipsHi = bankroll (see match.js) */
 let save = { v: 2, best: {}, cb: {}, run: null, runAt: 0, plays: 0, mute: false, mm: {}, led: {}, loans: 0, earned: 0, chipsHi: 500, turns: 0,
   look: null, own: {}, rv: {}, tr: {}, music: true,
-  card: null, st: { aces: 0, water: 0, close: 0, over: 0, under: 0 }, fav: [] };   // card = who wears the Champion's Cardigan (as last seen) · st = what the announcer remembers · fav = saved highlights   // look/own = the pro shop (drip.js) · rv = rivals beaten · tr = fewest tries per trick shot
+  card: null, st: { aces: 0, water: 0, close: 0, over: 0, under: 0 }, fav: [], cups: [] };   // card = who wears the Champion's Cardigan (as last seen) · st = what the announcer remembers · fav = saved highlights   // look/own = the pro shop (drip.js) · rv = rivals beaten · tr = fewest tries per trick shot
 function writeSave() {
   if (S.mode !== 'menu' && !S.live && !S.trick) save.run = snapshot(); save.runAt = Date.now();   // a live match is not resumable from here: the hub holds your seat
   if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {}
@@ -195,12 +195,13 @@ let screen = { k: 'main' };
 function menu(html, sub) { if (screen.k !== 'h2h') Live.unwatch(); if (screen.k !== 'locker') document.body.classList.remove('peek'); $('menuBody').innerHTML = html; $('startSub').innerHTML = sub; $('ovStart').classList.add('on'); $('ovStart').scrollTop = 0; }
 function showMenu() {
   screen = { k: 'main' }; const r = save.run; let h = '';
-  if (r) { const hh = HOLES[holeIndex(r.hole)]; h += `<div class="row"><button class="primary big" data-a="resume">Continue<small>${esc(worldOf(hh.world).short)} · ${r.match ? 'match, hole ' + hh.n : r.course ? 'round, hole ' + (r.idx + 1) : esc(hh.name)}</small></button></div>`; }
+  if (r) { const hh = HOLES[holeIndex(r.hole)]; h += `<div class="row"><button class="primary big" data-a="resume">Continue<small>${esc(worldOf(hh.world).short)} · ${r.match ? (save.mm[r.match] && save.mm[r.match].cup ? 'cup' : 'match') + ', hole ' + hh.n : r.course ? 'round, hole ' + (r.idx + 1) : esc(hh.name)}</small></button></div>`; }
   h += '<div class="row">' + Object.keys(TOURS).map((k, i) => { const ws = WORLDS.filter(w => w.tour === k), n = ws.reduce((a, w) => a + worldStars(w.id), 0); return `<button class="big${!r && !i ? ' primary' : ''}" data-a="tour" data-v="${k}">${TOURS[k].name}<small>${TOURS[k].blurb}</small><small>★ ${n} of ${ws.length * 27}</small></button>`; }).join('') + '</div>';
   const tc = turnCount(); save.turns = tc;
   h += `<div class="row"><button class="big${tc ? ' lit' : ''}" data-a="h2h">Head to Head<small>Play the family or computer golfers for chips.</small><small>${chips().toLocaleString()} chips${tc ? ` · your turn in ${tc}` : ''}</small></button></div>`;
   h += `<div class="row"><button class="big" data-a="tricks">Trick Shots<small>One putt. Make it count.</small><small>★ ${TRICKS().reduce((a, x) => a + trickStars(x), 0)} of ${TRICKS().length * 3}</small></button><button class="big" data-a="locker">Pro Shop<small>Deck out your ball.</small><small>Spend your chips</small></button></div>`;
   if (save.fav.length) h += `<div class="row"><button data-a="favs">Highlights (${save.fav.length})</button></div>`;
+  if (save.cups.length) h += `<p class="dim">🏆 ${save.cups.length} Family Cup${save.cups.length === 1 ? '' : 's'} in your cabinet.</p>`;
   if (save.card && save.card.name) h += `<p class="dim">The Champion's Cardigan is on ${save.card.id === meId().id ? 'you. Wear it loudly' : esc(save.card.name) + '. Beat them to take it'}.</p>`;
   h += '<div class="row"><button class="fb" data-a="fb">Send feedback</button><button class="onl" data-a="hub">Back to hub</button></div>';
   menu(h, '<i>Every last one has to drop.</i>');
@@ -388,10 +389,10 @@ function frame(t) {
   if (window.ONLINE) { const s = await ONLINE.boot(); if (s) save = Object.assign(save, s); }
   else { try { save = Object.assign(save, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) {} }
   if (!save.best || typeof save.best !== 'object') save.best = {};          // the starter game kept a number here
-  if (!Array.isArray(save.fav)) save.fav = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
+  if (!Array.isArray(save.fav)) save.fav = []; if (!Array.isArray(save.cups)) save.cups = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
   for (const k of ['cb', 'mm', 'led', 'own', 'rv', 'tr']) if (!save[k] || typeof save[k] !== 'object') save[k] = {};
   const r = save.run;                                                       // drop a half-finished hole this version can't resume
-  if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && holesOf(save.mm[r.match].course || (mview(r.match) || { base: {} }).base.course)[save.mm[r.match].sc.length] === HOLES[holeIndex(r.hole)]) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
+  if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && (mview(r.match) || { H: [] }).H[save.mm[r.match].sc.length] === HOLES[holeIndex(r.hole)]) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
   Snd.mute(!!save.mute); Snd.musicOn(save.music !== false); Snd.music('menu'); fixLook(); View.setLook(myLook());
   if (window.ONLINE) ONLINE.event('sync', { rounds: WORLDS.filter(w => save.cb[w.id] != null).map(w => ({ board: w.board, total: save.cb[w.id] })) });
   /* a hole on screen behind the menu */
