@@ -380,7 +380,12 @@
       'Plain grey on the outside, but every scale sparkles purple when it turns.'),
     F('crystal_cavern_wyrm', 'Crystal Cavern Wyrm', 'cave', [0, 2], ['evening'], ['fog', 'rain'], 5, [240, 400], 5, 10, 10500, 3,
       ['eel', '#8ae8f2', '#f2d8ff', '#b07af2', 'scales', true],
-      'Old as the cave itself, it only stirs on misty evenings, and the crystals hum as it passes.')
+      'Old as the cave itself, it only stirs on misty evenings, and the crystals hum as it passes.'),
+    // The Big One: never rolls like other fish. It circles off the pier only when family are on the island together,
+    // and it takes two or more people reeling at once to land (game.js BIG_ID, social.js).
+    F('the_big_one', 'The Big One', 'pier', [0, 1, 2, 3], 'any', null, 5, [380, 620], 6, 6, 15000, 0,
+      ['shark', '#5f7f9a', '#f2efe2', '#3f5f7a', 'mottled'],
+      'Every islander has a story about it and no two agree, except on one thing: nobody ever landed it alone.')
   ];
 
   // Self-check: lists every water x season x day-part with fewer than 3 catchable

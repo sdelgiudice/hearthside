@@ -7,7 +7,7 @@
       what they ask for. Each heart tells a bit of their story and unlocks a perk (daily present, tips, visits).
    3. Photo mode: a free camera round you, poses, a framed snapshot you can save or share, a small album.
    Save: save.quest {w, n, claimed}, save.stars, save.friend {id: points}, save.friendDay {id: day},
-         save.story {id: hearts told}. The album lives on this device only (localStorage). */
+         save.story {id: hearts told}, save.bigKey, save.bigHelps. The album lives on this device only (localStorage). */
 (function () {
   const $ = id => document.getElementById(id);
   let X, G, save;
@@ -158,6 +158,43 @@
   function albumHTML() { const a = album(); return `<div class="row"><div class="grow"><b>📷 Take a photo</b><small>Pose anywhere on the island, then save or share the picture.</small></div><button class="btn p" data-photo>Camera</button></div>
     <div class="sec">Your album</div>${a.length ? `<div class="album">${a.map(u => `<img src="${u}" alt="">`).join('')}</div><p class="small dim">The album keeps your last ${a.length === 8 ? 'eight' : 'few'} photos on this device. Save the ones you love to your phone.</p>` : '<p class="dim">No photos yet.</p>'}`; }
 
+  /* ================= 4. the Big One ================= */
+  /* A giant that circles off the end of the pier on some parts of the day, but only while family are on the island
+     with you. Anyone can hook it; it only comes in while at least one other person within HELP_R holds "Help reel!".
+     Who judges: the person who hooked it. Their device counts helpers (other players' state.hb) and decides the catch;
+     it then tells everyone once ('big' message) and helpers reward themselves. Each device keeps its own copy of the
+     shadow, and hides it while someone nearby is already reeling theirs. save.bigKey = the day part I last finished one,
+     save.bigHelps = times I helped land it. */
+  const BIG_ODDS = .09;   // share of day parts it shows up in: about one or two sightings a real day (there are 16 day parts in one)
+  const HELP_R = 26; let bigS = null, bigTold = '', helpedT = -99, landedAt = 0;
+  const bigKey = c => c.day * 4 + X.PARTS.indexOf(c.part), bigOn = c => X.hash32(bigKey(c) * 53 + 17) < BIG_ODDS;
+  function reelers() { const out = []; for (const p of X.peerViews.values()) { const st = (X.NET.peers().get(p.id) || {}).state; if (st && st.bg && p.area === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R) out.push(p); } return out; }
+  function bigHelp() { let n = 0; for (const [id, p] of X.NET.peers()) { const st = p.state; if (st && st.hb && st.a === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R + 4) n++; } return n; }
+  function bigSpot() { const P = X.Wd.SPOTS.boat, t = G.t * .12; for (const dz of [11, 9, 13, 7]) { const x = P.x + .6 + Math.cos(t) * 5, z = P.z + dz + Math.sin(t * 1.3) * 2.5, w = X.Wd.waterAt(x, z); if (w && w.depth > .45) return { x, z, w }; } return null; }
+  function bigUpdate() {
+    const c = G.clock, NET = X.NET; if (!c || !NET) return; const key = bigKey(c), busy = reelers();
+    const want = G.area === 'island' && NET.count() > 0 && bigOn(c) && save.bigKey !== key && save.bigWeek !== X.weekIdx() && !busy.length;   // and each player can land only one a real week
+    if (bigS && !G.shadows.includes(bigS)) bigS = null;   // it was caught, lost or tidied away
+    if (bigS && !want && !(G.fish && G.fish.target === bigS)) { X.removeShadow(bigS); bigS = null; }
+    if (!bigS && want && Math.hypot(G.px - X.Wd.SPOTS.boat.x, G.pz - X.Wd.SPOTS.boat.z) < 70) { const sp = bigSpot(); if (sp) { bigS = X.makeShadow(sp.x, sp.z, sp.w, X.BYID[X.BIG_ID]); bigS.gold = false; bigS.life = 1e9; bigS.m.scale.multiplyScalar(1.9); G.shadows.push(bigS); } }
+    if (want && bigTold !== 'on' + key) { bigTold = 'on' + key; X.AU.sfx('rare'); X.toast('🐋 Something enormous is circling off the end of the pier… it will take two of you!', 5200); }
+    // helping someone else
+    G.helpBig = !!(busy.length && G.holding && !G.fish && !X.uiOpen()); if (G.helpBig) helpedT = G.t;
+    if (busy.length && bigTold !== 'help' + key) { bigTold = 'help' + key; X.toast(`🐋 ${X.esc(busy[0].name || 'Someone')} hooked the Big One! Hold Help reel!`, 4200); }
+  }
+  function bigLanded(cm) {
+    save.bigKey = bigKey(G.clock); save.bigWeek = X.weekIdx(); X.writeSave(); const n = bigHelp(); X.NET.event('big', { cm: Math.round(cm) });
+    if (window.ONLINE) ONLINE.event('bigone', { cm: Math.round(cm), n });
+  }
+  function bigNews(kind, p, d, name) {
+    if (kind === 'status') { if (d === 'elsewhere') X.say('Nibble Nook', 'You\u2019re also playing on another device, so family can\u2019t see you from this one.', [{ t: 'Play here', p: true, go: () => X.NET.takeOver() }, { t: 'OK' }]); return; }
+    if (kind !== 'big' || !d || !isFinite(d.cm) || Date.now() - landedAt < 20000) return; landedAt = Date.now();
+    save.bigKey = bigKey(G.clock);
+    if (G.t - helpedT < 12) { save.bigHelps = (save.bigHelps || 0) + 1; save.shells += 600; X.AU.sfx('rare'); X.buzz && X.buzz([30, 60, 30]); X.toast(`🐋 You helped ${X.esc(name)} land the Big One! ${Math.round(d.cm)} cm. 🐚 600 for your strong arms.`, 6000); }
+    else X.toast(`🐋 ${X.esc(name)} landed the Big One! ${Math.round(d.cm)} cm.`, 5000);
+    X.writeSave();
+  }
+
   window.NNSocial = {
     meet, tip, hearts, heartStr, openPhoto, closePhoto, quest: () => quest(mine().w),
     init(x) {
@@ -172,6 +209,11 @@
       // friendships
       X.hooks.interact.push(() => guest && G.interior && guest.scene === G.scene && Math.hypot(G.px - guest.g.position.x, G.pz - guest.g.position.z) < 2.2 ? { label: 'Talk', go: guestTalk } : null);
       X.hooks.update.push(() => { save = X.save; if (G.clock) guestCheck(); });
+      // the Big One
+      X.bigHelp = bigHelp; X.on('bigLanded', bigLanded); X.on('net', bigNews);
+      X.hooks.update.push(() => { save = X.save; bigUpdate(); });
+      X.hooks.interact.unshift(() => !G.fish && G.area === 'island' && reelers().length ? { label: 'Help reel!', go() {} } : null);
+      X.hooks.marks.push(m => { if (bigS) m.push({ x: bigS.x, z: bigS.z, i: '🐋', n: 'The Big One' }); });
       // photo mode
       bar = document.createElement('div'); bar.id = 'photobar';
       bar.innerHTML = `<button class="btn" data-pose="0">🧍 Stand</button><button class="btn" data-pose="1">🐟 Hold a fish</button><button class="round shutter" id="phSnap" aria-label="Take the photo">📷</button><button class="btn" id="phX">Done</button>`;

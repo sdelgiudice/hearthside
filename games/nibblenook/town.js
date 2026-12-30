@@ -60,7 +60,7 @@
     const lg = legend(); if (lg && lg.seasons.includes(c.season) && (lg.parts === 'any' || lg.parts.includes(c.part)) && (!lg.weather || lg.weather.includes(c.weather))) { ev.legend = lg.id; labels.push(`👑 The ${lg.name} stirs…`); }
     ev.label = labels.join('  ·  '); return ev;
   }
-  function legend() { const l = X.FISH.filter(f => f.rarity === 5); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
+  function legend() { const l = X.FISH.filter(f => f.rarity === 5 && f.id !== X.BIG_ID); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
   function derbyPoints(f, cm) { return Math.round(((cm - f.size[0]) / (f.size[1] - f.size[0]) * 60 + 40) * (1 + (f.rarity - 1) * .2)); }
 
   /* ---------- the family aquarium ---------- */

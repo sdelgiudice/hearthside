@@ -7,6 +7,7 @@
   const $ = id => document.getElementById(id);
   const FISH = window.NN_FISH || [], INFO = window.NN_FISHINFO || { waters: {}, seasons: ['Spring', 'Summer', 'Autumn', 'Winter'], rarities: [], parts: [] };
   const BYID = {}; for (const f of FISH) BYID[f.id] = f;
+  const BIG_ID = 'the_big_one';   // only social.js puts this one in the water
   const FINDS = {}; for (const f of window.NN_FINDS || []) FINDS[f.id] = f;
   const Wd = window.NNWorld, A = window.NNActors, NET = window.NNNet;
   const AU = window.NNAudio || { unlock() {}, setScene() {}, sfx() {}, reel() {}, music() {}, sound() {}, state: () => ({ music: false, sound: false }) };
@@ -76,7 +77,7 @@
     for (const [id, j] of Object.entries(other.finds)) { const m = out.finds[id]; out.finds[id] = m ? { n: Math.max(m.n, j.n), first: Math.min(m.first, j.first) } : j; }
     for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(out.decor[id] || 0, n);
     for (const [id, j] of Object.entries(out.journal)) { const o = other.journal[id]; if (o && o.gold) j.gold = Math.max(j.gold || 0, o.gold); }
-    out.stars = Math.max(a.stars || 0, b.stars || 0); out.friend = Object.assign({}, a.friend || {}); for (const [k, v] of Object.entries(b.friend || {})) out.friend[k] = Math.max(out.friend[k] || 0, v);
+    out.stars = Math.max(a.stars || 0, b.stars || 0); out.bigHelps = Math.max(a.bigHelps || 0, b.bigHelps || 0); out.bigWeek = Math.max(a.bigWeek || 0, b.bigWeek || 0) || undefined; out.friend = Object.assign({}, a.friend || {}); for (const [k, v] of Object.entries(b.friend || {})) out.friend[k] = Math.max(out.friend[k] || 0, v);
     out.story = Object.assign({}, a.story || {}); for (const [k, v] of Object.entries(b.story || {})) out.story[k] = Math.max(out.story[k] || 0, v);
     { const qa = a.quest, qb = b.quest; out.quest = !qa ? qb : !qb ? qa : qa.w !== qb.w ? (qa.w > qb.w ? qa : qb) : { w: qa.w, n: Math.max(qa.n || 0, qb.n || 0), claimed: !!(qa.claimed || qb.claimed) }; if (!out.quest) delete out.quest; }
     out.famClaim = Math.max(a.famClaim || 0, b.famClaim || 0); out.potN = Math.max(a.potN || 0, b.potN || 0);
@@ -323,9 +324,9 @@
 
   /* ================= fish availability & shadows ================= */
   function available(water, c, rod) {
-    return FISH.filter(f => f.water === water && f.seasons.includes(c.season) && (f.parts === 'any' || f.parts.includes(c.part)) && (!f.weather || f.weather.includes(c.weather)) && f.rod <= rod);
+    return FISH.filter(f => f.id !== BIG_ID && f.water === water && f.seasons.includes(c.season) && (f.parts === 'any' || f.parts.includes(c.part)) && (!f.weather || f.weather.includes(c.weather)) && f.rod <= rod);
   }
-  const isOut = f => f.seasons.includes(G.clock.season) && (f.parts === 'any' || f.parts.includes(G.clock.part)) && (!f.weather || f.weather.includes(G.clock.weather)) && f.rod <= save.rod;
+  const isOut = f => f.id !== BIG_ID && f.seasons.includes(G.clock.season) && (f.parts === 'any' || f.parts.includes(G.clock.part)) && (!f.weather || f.weather.includes(G.clock.weather)) && f.rod <= save.rod;
   function buddyNear() { for (const p of peerViews.values()) if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 14) return true; return false; }
   function rollFish(water) {
     const list = available(water, G.clock, save.rod); if (!list.length) return null;
@@ -516,7 +517,7 @@
     if (F.state === 'wait') {
       F.wait += dt; F.idle += dt;
       // only a real fish close to the bobber can notice it
-      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && s.water === F.water && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < 3.4); F.near = near.length;
+      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && (s.water === F.water || s.f.id === BIG_ID) && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < (s.f.id === BIG_ID ? 4.6 : 3.4));   // the Big One roams between the pier's waters and is easier to reach F.near = near.length;
       if (near.length && F.wait > .5 && Math.random() < dt * .9) { const s = near[Math.floor(Math.random() * near.length)]; s.state = 'approach'; F.target = s; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 3); }
     } else if (F.state === 'approach') {
       const s = F.target, dx = F.tg.x - s.x, dz = F.tg.z - s.z, d = Math.hypot(dx, dz);
@@ -540,8 +541,9 @@
   function reelUpdate(dt) {
     const F = G.fish, rod = RODS[save.rod], fight = F.fight;
     F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : 1 + Math.random() * 1.6; if (F.pull) buzz(15); }
-    const hold = G.holding;
-    if (hold) { F.tension += (.32 + F.pull * fight * .075) * dt / Math.sqrt(rod.power); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1); }
+    const hold = G.holding, big = !!(F.target && F.target.f.id === BIG_ID), team = big ? (X.bigHelp ? X.bigHelp() : 0) : 0;   // the Big One only comes in while family reel with you
+    if (big) { F.alone = team ? 0 : (F.alone || 0) + dt; G.bigMsg = team ? `Heave! ${team + 1} of you are reeling!` : 'It\u2019s too strong alone! Family nearby can hold Help reel!'; if (F.alone > 80) { lost('The Big One slipped away. It takes two of you!'); return; } }
+    if (hold) { F.tension += (.32 + F.pull * fight * .075) * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
     else { F.tension -= .5 * dt; F.tension += F.pull * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05); }
     F.tension = clamp(F.tension, 0, 1.05);
     const hot = F.tension > F.hi; $('rMark').classList.toggle('hot', hot);
@@ -551,14 +553,16 @@
     const s = F.target, k = clamp(F.dist, 0, 1.3), tx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), tz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k);
     const jx = Math.sin(G.t * 9) * .15 * (F.pull ? 1 : .3);
     const w = Wd.waterAt(tx, tz); bobber.position.set(tx + jx, F.wy - .05, tz); if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5, ux = tx - G.px, uz = tz - G.pz, ul = Math.hypot(ux, uz) || 1; s.x = tx + jx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux); }
+    if (big && F.tension >= 1) { F.tension = .7; F.dist = Math.min(1.2, F.dist + .1); buzz([40, 30, 40]); toast('Whoa! Ease off when it pulls, or it takes line back.', 2200); }   // the Big One never snaps the line, it just wins some back
     if (F.tension >= 1) { lineSnap(); return; }
+    if (big) F.dist = Math.min(F.dist, 1.2);
     if (F.dist >= 1.3) { lost('It swam away with the bait.'); return; }
     if (F.dist <= 0) landed();
   }
   function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when it pulls hard.'); }
   function lost(msg) { const F = G.fish; if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
   function landed() {
-    const F = G.fish, s = F.target, f = s.f, cm = rollSize(f); removeShadow(s); stopFishing(true);
+    const F = G.fish, s = F.target, f = s.f, cm = rollSize(f); removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
     AU.sfx(f.rarity >= 3 || s.gold ? 'rare' : 'catch'); buzz([20, 40, 60]); catchFish(f, cm, s.gold);
   }
 
@@ -794,7 +798,7 @@
 
   /* ---------- weekly tourney ---------- */
   function weekIdx() { return Math.floor((Date.now() - 345600000) / 604800000); }
-  function tourneyFish(w) { const pool = FISH.filter(f => f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
+  function tourneyFish(w) { const pool = FISH.filter(f => f.id !== BIG_ID && f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
   function tourneyCatch(f, cm) {
     const w = weekIdx(), tf = tourneyFish(w); if (!tf || tf.id !== f.id) return;
     const t = save.tourney; if (t.week !== w) { t.week = w; t.best = 0; }
@@ -906,13 +910,14 @@
     }
     for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); peerViews.delete(id); }
     const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
-    NET.send({ a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0,
+    NET.send({ a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
       b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null });
   }
   function netEvents(kind, id, d) {
     const p = peerViews.get(id) || (NET.peers().has(id) ? peerView(id) : null); const name = (NET.peers().get(id) || {}).name || 'Someone';
     if (kind === 'join') toast(`${name} arrived on the island!`);
     if (kind === 'leave') toast(`${name} headed home.`);
+    if (kind === 'status') { X.emit('net', kind, null, d, ''); return; }
     if (!p) return;
     if (kind === 'say' && d && SAYS.includes(d.text)) { bubbleOn(p.g, d.text); if (p.area === G.area) AU.sfx('pop'); }
     if (kind === 'show' && d && BYID[d.f]) { showOff(p.g, BYID[d.f], !!d.g); if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 25) toast(`${name} caught a ${d.g ? '✨ golden ' : ''}${BYID[d.f].name} (${d.cm} cm)!`); }
@@ -937,6 +942,7 @@
     const F = G.fish; let lab = 'Cast', dim = false, hint = '';
     if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : 'Reel in'; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) lab = it.label; else if (G.interior) { lab = '·'; dim = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1) hint = ''; } }
+    if (F && F.state === 'reel' && F.target && F.target.f.id === BIG_ID && G.bigMsg) hint = G.bigMsg;
     if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
     else if (!F && !hint && TOUCH && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = 'Tap the water to cast there';
@@ -998,7 +1004,7 @@
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { toast, say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
-      hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager,
+      hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager, makeShadow, removeShadow, BIG_ID,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });

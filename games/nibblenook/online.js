@@ -65,6 +65,7 @@
       if (kind === 'questN') score(d.board, id, this.myName(), d.n);
       if (kind === 'quest') post('act', `helped finish the family quest: ${d.text}!`);
       if (kind === 'bestie') post('level', `became best friends with ${d.who}. 💛`);
+      if (kind === 'bigone') post('boss', d.n ? `landed THE BIG ONE (${d.cm} cm) with the family\u2019s help! 🐋` : `landed THE BIG ONE (${d.cm} cm)! 🐋`);
       if (kind === 'set') post('loot', `collected ${d.who}\u2019s whole ${d.set} gift set!`);
       if (kind === 'famLevel') post('act', `helped the family aquarium reach ${d.n} species. New on the island: ${d.what}!`);
       if (kind === 'derby') score(d.board, id, this.myName(), d.pts, { meta: { f: d.fish.id } });
