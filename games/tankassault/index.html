@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0c0907">
+<title>Tank Assault</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612301338">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="safe"></div>
+
+<!-- battle: top strip -->
+<div id="hud" hidden>
+  <div id="hudL"><b id="hWave"></b><span id="hLine"><i></i></span><b id="hCash"></b></div>
+  <div id="hWind"></div>
+  <div id="hudR"><button id="bView" aria-label="Change view">⤢</button><button id="bFast" aria-label="Fast forward">▸▸</button><button id="bPause" aria-label="Pause">II</button></div>
+</div>
+<div id="banner"></div>
+<div id="hint" hidden></div>
+
+<!-- battle: bottom controls -->
+<div id="bar" hidden>
+  <div class="grp" id="grpTanks"><div id="chips"></div><button id="bSupply">Supply</button></div>
+  <div class="grp" id="grpAim">
+    <div class="nud" id="nudAng"><button data-n="ang" data-d="-1" aria-label="Lower the gun">▼</button><span><small>Angle</small><b id="vAng">45°</b></span><button data-n="ang" data-d="1" aria-label="Raise the gun">▲</button></div>
+    <div class="nud" id="nudPow"><button data-n="pow" data-d="-1" aria-label="Less power">−</button><span><small>Power</small><b id="vPow">60</b><i class="pbar"><u id="powFill"></u></i></span><button data-n="pow" data-d="1" aria-label="More power">+</button></div>
+    <div class="grp" id="grpGo"><button id="bShell">STD</button><button id="bEnd">End turn</button><button id="bFire" class="primary">Fire</button></div>
+  </div>
+</div>
+
+<!-- supply sheet -->
+<div class="sheet" id="shSupply"><div class="sheetIn">
+  <div class="sheetHead"><h2>Supply</h2><b id="supCash"></b><button id="bSupClose">Close</button></div>
+  <h3>Deploy a tank</h3><div class="tiles" id="supDeploy"></div>
+  <h3>Repair</h3><div class="tiles" id="supRepair"></div>
+  <h3>Special shells</h3><div class="tiles" id="supShells"></div>
+</div></div>
+
+<!-- main menu -->
+<div class="ov on" id="ovMenu"><div class="card">
+  <div class="title"><small>Hold the line</small><h1>Tank Assault</h1></div>
+  <p class="dim" id="menuSub">Loading…</p>
+  <div class="col">
+    <button class="primary" id="bContinue" hidden>Continue battle</button>
+    <button id="bCampaign">Campaign</button>
+    <button id="bWeekly">Weekly battle</button>
+    <button id="bGarage">Garage</button>
+    <div class="row"><button id="bHelp1">How to play</button><button id="bSet1">Settings</button></div>
+    <button class="onl" id="bFb1" hidden>Send feedback</button>
+    <button class="onl" id="bHub1">Back to hub</button>
+  </div>
+</div></div>
+
+<!-- campaign -->
+<div class="ov" id="ovMap"><div class="panel">
+  <div class="phead"><button class="back" data-go="menu">‹ Menu</button><h2>Campaign</h2><b class="parts" id="mapParts"></b></div>
+  <div class="scroll" id="mapList"></div>
+</div></div>
+
+<!-- mission briefing -->
+<div class="ov" id="ovBrief"><div class="panel">
+  <div class="phead"><button class="back" id="bBriefBack">‹ Back</button><h2 id="brName"></h2><span></span></div>
+  <div class="scroll">
+    <p id="brBlurb"></p>
+    <h3>You will face</h3><div class="foes" id="brFoes"></div>
+    <div id="brDiffWrap"><h3>Difficulty</h3><div class="seg" id="brDiff"></div></div>
+    <p class="dim" id="brInfo"></p>
+    <button class="primary big" id="bStart">Start battle</button>
+  </div>
+</div></div>
+
+<!-- garage -->
+<div class="ov" id="ovGarage"><div class="panel">
+  <div class="phead"><button class="back" data-go="menu">‹ Menu</button><h2>Garage</h2><b class="parts" id="garParts"></b></div>
+  <div class="scroll" id="garList"></div>
+</div></div>
+
+<!-- pause -->
+<div class="ov" id="ovPause"><div class="card">
+  <h1>Paused</h1><p class="dim" id="savedNote">Saved</p>
+  <div class="col">
+    <button class="primary" id="bResume">Resume</button>
+    <div class="row"><button id="bHelp2">How to play</button><button id="bSet2">Settings</button></div>
+    <button id="bRestart">Restart battle</button>
+    <button id="bMenu">Main menu</button>
+    <button class="onl" id="bFb2" hidden>Send feedback</button>
+    <button class="onl" id="bHub2">Back to hub</button>
+  </div>
+</div></div>
+
+<!-- settings -->
+<div class="ov" id="ovSet"><div class="card">
+  <h2>Settings</h2>
+  <div class="col">
+    <button id="tSfx"></button><button id="tMusic"></button><button id="tFast"></button>
+    <button class="primary" id="bSetClose">Done</button>
+  </div>
+</div></div>
+
+<!-- how to play -->
+<div class="ov" id="ovHelp"><div class="panel">
+  <div class="phead"><button class="back" id="bHelpClose">‹ Back</button><h2>How to play</h2><span></span></div>
+  <div class="scroll help">
+    <p><b>Hold the line.</b> Enemy waves roll in from the right. If they reach your command post, the line weakens. Lose it all and the battle is lost.</p>
+    <p><b>Dig in.</b> Tap <i>Supply</i>, choose a tank, then tap a dugout to place it. Cash comes from destroying enemies and surviving waves.</p>
+    <p><b>Aim.</b> Set the <i>Angle</i> with ▲ and ▼ and the <i>Power</i> with − and +. Hold a button to keep it moving. You can also tap the battlefield to point the gun there, or drag to pull back like a slingshot. The dotted line shows where the shot will go. Then tap <i>Fire</i>.</p>
+    <p><b>Help.</b> On Easy you see the whole path and the landing spot, and the game tells you how to adjust after a miss. Normal shows half the path. Hard shows only the start.</p>
+    <p><b>Rounds.</b> Every tank fires once per round. When you are done, tap <i>End turn</i>: the enemy advances and shoots back. Wind changes each round.</p>
+    <p><b>Look around.</b> Use two fingers to slide and pinch the view, or tap the ⤢ button. On a laptop, scroll to zoom and slide.</p>
+    <p><b>Laptop keys.</b> Arrow keys aim (hold Shift for bigger steps), Space fires or ends the turn, Tab picks the next tank, S opens Supply, 1 to 4 choose a shell, Esc or P pauses.</p>
+    <p><b>Garage.</b> Your tanks are real ones, from the Renault FT of 1917 to the Churchill of 1941. Battles earn parts. Spend them on upgrades: each tank has two paths, and only one path can go all the way. After the first boss you can refit each tank into its wartime successor.</p>
+  </div>
+</div></div>
+
+<!-- battle over -->
+<div class="ov" id="ovEnd"><div class="card">
+  <h1 id="endTitle"></h1><div id="endStars"></div>
+  <p id="endLine"></p><p class="dim" id="endSub"></p><p id="endUnlock"></p>
+  <div class="col">
+    <button class="primary" id="bNext">Next battle</button>
+    <button id="bRetry">Play again</button>
+    <button id="bEndGarage">Garage</button>
+    <button id="bEndMenu">Main menu</button>
+  </div>
+</div></div>
+<div id="toast"></div>
+
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612301338"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="../../api.js?v=202612301338"></script>
+<script src="online.js?v=202612301338"></script>
+<!-- The game -->
+<script src="data.js?v=202612301338"></script>
+<script src="sim.js?v=202612301338"></script>
+<script src="render.js?v=202612301338"></script>
+<script src="tanks.js?v=202612301338"></script>
+<script src="audio.js?v=202612301338"></script>
+<script src="game.js?v=202612301338"></script>
+</body>
+</html>
