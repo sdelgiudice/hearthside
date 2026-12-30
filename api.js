@@ -87,7 +87,7 @@ function live(){
     async dailyGames(){return q(sb.from('daily_games').select('*').order('pos').order('id'))},
     async saveDailyGame(id,g){await q(id?sb.from('daily_games').update(g).eq('id',id):sb.from('daily_games').insert(g))},
     async removeDailyGame(id){await q(sb.from('daily_games').delete().eq('id',id))},
-    async dailyResults(since){return q(sb.from('daily_results').select('*').gte('day',since).order('created_at',{ascending:false}).limit(1000))},
+    async dailyResults(since,game){let x=sb.from('daily_results').select('*').gte('day',since);if(game)x=x.eq('game_id',game);return q(x.order('day',{ascending:false}).order('id',{ascending:false}).limit(1000))},
     async postDaily(r){const{error}=await sb.from('daily_results').insert(Object.assign({user_id:me.id},r));if(error)err(error.code==='23505'?'You already posted that one.':error.message)},
     async removeDaily(id){await q(sb.from('daily_results').delete().eq('id',id))},
     /* live play (schema.sql, "Live play"): the pipe Hub.room is built on. Private channels, so only members get in. */
@@ -186,7 +186,7 @@ function mock(){
     async dailyGames(){const d=db();if(!d.dgames){d.dgames=[['Wordle','https://www.nytimes.com/games/wordle/index.html','number',0,1,true],['Connections','https://www.nytimes.com/games/connections','groups',0,0,true],['Krillion','https://krillion.io','number',1,0,false]].map((g,i)=>({id:d.seq++,name:g[0],url:g[1],match:g[0].toLowerCase(),rule:g[2],line:g[3],nth:g[4],low:g[5],pos:i+1,hidden:false}));put(d)}return delay(d.dgames.slice().sort((a,b)=>a.pos-b.pos))},
     async saveDailyGame(id,g){const d=db();if(id)Object.assign(d.dgames.find(x=>x.id===id),g);else d.dgames.push(Object.assign({id:d.seq++,hidden:false},g));put(d)},
     async removeDailyGame(id){const d=db();d.dgames=d.dgames.filter(x=>x.id!==id);d.daily=(d.daily||[]).filter(x=>x.game_id!==id);put(d)},
-    async dailyResults(since){return delay((db().daily||[]).filter(r=>r.day>=since))},
+    async dailyResults(since,game){return delay((db().daily||[]).filter(r=>r.day>=since&&(!game||r.game_id===game)))},
     async postDaily(r){const d=db();d.daily=d.daily||[];if(d.daily.some(x=>x.user_id===me.id&&x.game_id===r.game_id&&x.puzzle===r.puzzle))err('You already posted that one.');d.daily.push(Object.assign({id:d.seq++,user_id:me.id,created_at:new Date().toISOString()},r));put(d)},
     async removeDaily(id){const d=db();d.daily=d.daily.filter(x=>x.id!==id);put(d)},
     async _ready(){return Date.now()},
@@ -211,6 +211,29 @@ B.isOnline=p=>p&&Date.now()-new Date(p.last_seen).getTime()<ONLINE_MS;
 B.configured=LIVE;
 B.name=CFG.name||'Hearthside';
 window.Hub=B;
+
+/* ---------------- "Send feedback" for a game's menu: await Hub.openFeedback('<id>') ----------------
+   One form for every game, drawn in its own shadow box so no game's styles or keys touch it. Resolves true if something was sent. */
+let fbBox=null;
+B.openFeedback=game=>fbBox||(fbBox=(async()=>{
+  // a menu can be up before the game has finished signing in
+  if(!B.me())await Promise.race([Promise.resolve(B.init()).catch(()=>{}),new Promise(r=>setTimeout(r,4000))]);
+  return new Promise(done=>{const host=document.createElement('div'),back=document.activeElement,mine=B.me&&B.me(),can=mine&&!mine.pending&&B.sendFeedback;host.style.cssText='position:fixed;inset:0;z-index:2147483000';
+  const r=host.attachShadow({mode:'open'});r.innerHTML=`<style>
+   *{box-sizing:border-box}.bg{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));background:rgba(20,8,2,.72);font:16px/1.4 Fredoka,system-ui,sans-serif;color:#2a1a10;user-select:text;-webkit-user-select:text;touch-action:auto}
+   form{width:min(420px,100%);background:#fbf3df;border-radius:8px;padding:18px 20px;box-shadow:0 14px 40px rgba(0,0,0,.5);margin:auto}h2{margin:0 0 10px;font:400 25px/1.1 Shrikhand,Georgia,serif;color:#b5312a}
+   .k{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;border:0;padding:0}.k label{position:relative}.k input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.k span{display:block;padding:10px 14px;border-radius:10px;box-shadow:inset 0 0 0 2px #dcc7a0}.k input:checked+span{background:linear-gradient(#ffd766,#f29a3a);box-shadow:0 3px 0 #9c4b14;font-weight:600}.k input:focus-visible+span,button:focus-visible,textarea:focus-visible{outline:3px solid #2b5fa8;outline-offset:2px}
+   textarea{width:100%;font:16px/1.4 inherit;font-family:inherit;color:inherit;background:#fffdf6;border:2px solid #dcc7a0;border-radius:10px;padding:10px 12px;resize:vertical}small{display:block;font-size:14px;color:#6d5442;margin:8px 0}.e{color:#b5312a;min-height:22px}.b{display:flex;gap:10px}
+   button{font:600 16px/1.2 inherit;font-family:inherit;color:inherit;min-height:44px;padding:10px 18px;border:0;border-radius:10px;cursor:pointer;background:linear-gradient(#ffd766,#f29a3a);box-shadow:0 3px 0 #9c4b14}button.x{background:none;box-shadow:inset 0 0 0 2px #dcc7a0}button:disabled{opacity:.5}</style>
+   <div class="bg"><form role="dialog" aria-modal="true" aria-labelledby="t"><h2 id="t">Send feedback</h2>${can?`<fieldset class="k" aria-label="Kind"><label><input type="radio" name="k" value="idea"><span>An idea</span></label><label><input type="radio" name="k" value="bug"><span>Something's broken</span></label></fieldset>
+   <textarea rows="5" maxlength="1000" aria-label="Your feedback" placeholder="What happened, or what would make it better?"></textarea><small>Whoever runs this hub sees it, with your name and kind of device. It may be shared with Claude, the AI that helps build the games.</small><div class="e" role="alert"></div><div class="b"><button>Send it</button><button type="button" class="x">Cancel</button></div>`:`<p>Open this game from Hearthside while you're signed in and online to send feedback.</p><div class="b"><button type="button" class="x">Close</button></div>`}</form></div>`;
+  const f=r.querySelector('form'),e=r.querySelector('.e'),t=r.querySelector('textarea'),close=sent=>{fbBox=null;host.remove();removeEventListener('keydown',esc,true);try{back&&back.focus&&back.focus()}catch(x){}done(!!sent)};
+  const esc=v=>{if(v.key==='Escape'){v.preventDefault();v.stopImmediatePropagation();close()}else if(v.key==='Tab'){const L=[...r.querySelectorAll('input,textarea,button')],a=r.activeElement;if(v.shiftKey?a===L[0]:a===L[L.length-1]){v.preventDefault();L[v.shiftKey?L.length-1:0].focus()}}};
+  addEventListener('keydown',esc,true);for(const k of['keydown','keyup','keypress','pointerdown','pointerup','pointermove','mousedown','mouseup','mousemove','click','dblclick','wheel','touchstart','touchmove','touchend','contextmenu','paste'])host.addEventListener(k,v=>v.stopPropagation(),{passive:true});
+  r.querySelector('.x').onclick=()=>close();
+  f.onsubmit=async v=>{v.preventDefault();if(!can)return close();const k=r.querySelector('input:checked'),b=f.querySelector('button');if(!k)return e.textContent='Is it an idea, or something broken?';if(t.value.trim().length<3)return e.textContent='Say a little more about it.';b.disabled=true;e.textContent='';
+    try{await B.sendFeedback({game,kind:k.value,text:t.value});f.innerHTML='<h2>Sent. Thank you!</h2>';setTimeout(()=>close(true),1100)}catch(x){e.textContent=x&&x.user?x.message:"That didn't send. Check your connection and try again.";b.disabled=false}};
+  document.body.appendChild(host);(r.querySelector('input')||r.querySelector('button')).focus()})})());
 
 /* ---------------- Live play: Hub.room, matches and who's-here ----------------
    One system for every game (docs/ADDING_A_GAME.md, "Live play"). Each backend supplies _wire(topic, key, on): a pipe with

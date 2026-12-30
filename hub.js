@@ -274,7 +274,7 @@ function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)re
     await refresh('friends');shell();render()}catch(err){fail(err)}}}
 
 function stopLive(){if(unsub)unsub();if(unroom)unroom();if(unlive)unlive();unsub=unroom=unlive=null;S.matches=[];dz.busy=0;clearInterval(hb)}
-function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
+function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();Promise.all([refresh('members'),tab==='home'&&tickDaily()]).then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
   if(S.room)unroom=Hub.watchRoom(async()=>{await refreshRoom();if(tab==='home')render()});
   /* matches waiting for players, and a nudge the moment someone opens or leaves the hub */
   let here='',told=new Set(),nudge=0;unlive=Hub.watchMatches(L=>{const me=Hub.me();if(!me)return;const h=(L.here||[]).slice().sort().join();if(h!==here){here=h;clearTimeout(nudge);nudge=setTimeout(()=>Hub.me()&&refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()}),1500)}
