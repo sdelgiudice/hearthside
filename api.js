@@ -20,13 +20,15 @@ const DEVICE=()=>{const u=navigator.userAgent,ipad=/iPad/.test(u)||/Macintosh/.t
 let dialing=null;const redial=RT=>dialing||(dialing=(async()=>{try{await Promise.race([RT.disconnect(),new Promise(r=>setTimeout(r,1500))])}catch(e){}RT.connect();setTimeout(()=>{dialing=null},3000)})());
 function live(){
   const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'hub-auth'}});
-  let me=null;
+  let me=null,net=false;
   const q=async p=>{const{data,error}=await p;if(error)err(error.message);return data};
-  async function loadMe(){const{data:{session}}=await sb.auth.getSession();if(!session){me=null;return null}
-    const{data}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();me=data||{id:session.user.id,pending:true};return me}
+  async function loadMe(){const{data:{session},error:e1}=await sb.auth.getSession();net=!!e1&&(!e1.status||e1.status>=500);if(!session){me=null;return null}
+    const{data,error:e2}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();net=!!e2;me=data||{id:session.user.id,pending:true};return me}
   return{
     mode:'live',
     async init(){return loadMe()},
+    /* true when the last look at who's signed in failed because the server couldn't be reached */
+    netDown:()=>net,
     me:()=>me,
     async signUp(username,password,code,display){username=cleanUser(username);if((password||'').length<6)err('Passwords need at least 6 characters.');
       const ok=await q(sb.rpc('invite_ok',{p_code:code}));if(!ok)err('That invite code is not valid or has already been used.');
@@ -34,7 +36,7 @@ function live(){
       const{data:{session}}=await sb.auth.getSession();if(!session){const r=await sb.auth.signInWithPassword({email:EMAIL(username),password});if(r.error)err('Account made, but sign-in failed. In Supabase, turn off "Confirm email" (see the setup guide).')}
       await q(sb.rpc('claim_invite',{p_code:code,p_username:username,p_display:(display||username).slice(0,16)}));return loadMe()},
     async finishSignUp(username,code,display){await q(sb.rpc('claim_invite',{p_code:code,p_username:cleanUser(username),p_display:(display||username).slice(0,16)}));return loadMe()},
-    async signIn(username,password){username=cleanUser(username);const{error}=await sb.auth.signInWithPassword({email:EMAIL(username),password});if(error)err('Wrong username or password.');return loadMe()},
+    async signIn(username,password){username=cleanUser(username);const{error}=await sb.auth.signInWithPassword({email:EMAIL(username),password});if(error)err(error.status===429?'Too many tries. Wait a minute, then try again.':error.status>=400&&error.status<500?'Wrong username or password.':'Could not reach the server. Check your connection and try again.');return loadMe()},
     async signOut(){await sb.auth.signOut();me=null},
     async changePassword(pw){if((pw||'').length<6)err('Passwords need at least 6 characters.');const{error}=await sb.auth.updateUser({password:pw});if(error)err(error.message)},
     async updateProfile(p){await q(sb.from('profiles').update(p).eq('id',me.id));Object.assign(me,p)},

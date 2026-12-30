@@ -21,10 +21,12 @@ function fail(e){console.error(e);toast(`<span class="bad">${esc(e&&e.user?e.mes
 
 /* ---------------- auth ---------------- */
 let authMode='in';
-function renderAuth(msg){document.documentElement.classList.remove('shelled');
+/* the phone couldn't reach us: nobody has been signed out, so don't show a sign-in form that can't work */
+function renderDown(){document.documentElement.classList.remove('shelled');$('#app').innerHTML=`<div id="auth"><div class="logo"><h1 class="lamp" aria-label="${esc(Hub.name)}">${ART.lamp()}</h1></div><div class="card"><h2>Can't connect right now</h2><p>Nothing is lost, and you haven't been signed out. Check your signal or Wi-Fi, then try again.</p><button class="primary" style="width:100%" id="again">Try again</button></div></div>`;
+  $('#again').onclick=()=>location.reload();addEventListener('online',()=>location.reload(),{once:true})}
+function renderAuth(msg){if(Hub.mode==='down')return renderDown();document.documentElement.classList.remove('shelled');
   const test=Hub.mode==='test';
   $('#app').innerHTML=`<div id="auth"><div class="logo"><h1 class="lamp" aria-label="${esc(Hub.name)}">${ART.lamp()}</h1></div>
-  ${Hub.mode==='down'?`<div class="banner bad">Can't reach the game server right now. Check your connection and reload.</div>`:''}
   ${test?`<div class="banner"><b>Test mode.</b> No server is set up yet, so accounts live only on this device. Use invite code <b>TEST-0000</b> for the first account.</div>`:''}
   <div class="card"><div class="tabs2"><button data-m="in" class="${authMode==='in'?'on':''}">Sign in</button><button data-m="up" class="${authMode==='up'?'on':''}">Join with invite</button></div>
   <form id="af" autocomplete="on">
@@ -37,7 +39,7 @@ function renderAuth(msg){document.documentElement.classList.remove('shelled');
   $('#auth').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b){authMode=b.dataset.m;renderAuth()}});
   $('#af').addEventListener('submit',async e=>{e.preventDefault();const btn=e.submitter||$('#af button[type=submit]');btn.disabled=true;$('#aerr').textContent='';
     try{const u=$('#u').value,pw=$('#pw').value;if(authMode==='up'){await Hub.signUp(u,pw,$('#code').value,$('#dn').value.trim()||u);await Hub.postActivity({game:'hub',kind:'join',text:`joined ${Hub.name}. Say hello!`}).catch(()=>{})}else await Hub.signIn(u,pw);start()}
-    catch(err){$('#aerr').textContent=err.user?err.message:'Could not reach the server.';btn.disabled=false;console.error(err)}})}
+    catch(err){$('#aerr').textContent=err.user?err.message:'Something went wrong. Close Hearthside, open it and try again.';btn.disabled=false;console.error(err)}})}
 function renderPending(){document.documentElement.classList.remove('shelled');$('#app').innerHTML=`<div id="auth"><div class="logo"><div class="lamp">${ART.lamp()}</div></div><h1>Almost there</h1><div class="card"><p>Your account exists but hasn't used an invite yet.</p>
   <form id="pf"><label for="u">Username</label><input id="u" autocapitalize="none" maxlength="16" required><label for="code">Invite code</label><input id="code" required><div class="err" id="aerr"></div><button class="primary" style="width:100%">Finish</button></form>
   <p class="small"><a href="#" id="so">Sign out</a></p></div></div>`;
@@ -290,7 +292,7 @@ function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch
     else await refresh();if(tab!=='me'&&tab!=='boards'&&!typing())render()})}
 
 addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(Hub.me()&&TABS.some(x=>x[0]===t)&&t!==tab){go(t)}});
-async function start(){const me=Hub.me();if(!me)return renderAuth();if(me.pending)return renderPending();localStorage.setItem('hub-uid',me.id);
+async function start(){const me=Hub.me();if((!me||me.pending)&&Hub.netDown&&Hub.netDown())return renderDown();if(!me)return renderAuth();if(me.pending)return renderPending();localStorage.setItem('hub-uid',me.id);
   tab=(location.hash||'').slice(1)||tab;if(!TABS.some(t=>t[0]===tab))tab='home';
   await refresh();shell();render();startLive()}
 ART.paint();addEventListener('resize',fit);
