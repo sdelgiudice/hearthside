@@ -14,7 +14,9 @@ const DRIP = {
 const DSLOT = { bc: ['col', 'Ball color'], ba: ['col', 'Trim color'], bp: ['bp', 'Pattern'], bt: ['bt', 'Trail'], hat: ['hat', 'Topper'], fx: ['fx', 'When it drops'], ar: ['ar', 'Aim arrow'] };
 const LOOK0 = { bc: 'white', ba: 'red', bp: 'stripe', bt: 'none', hat: 'none', fx: 'pop', ar: 'classic' };
 /* someone else's look (live matches): untrusted, so every value must be one we know */
-function cleanLook(o) { const L = {}; for (const s in DSLOT) L[s] = o && typeof o[s] === 'string' && o[s] in DRIP[DSLOT[s][0]] ? o[s] : LOOK0[s]; return L; }
+/* the look actually worn: whoever holds the Champion's Cardigan wears it over their own pattern, like it or not */
+function myLook() { const L = Object.assign({}, save.look); if (save.card && save.card.id === meId().id) L.bp = 'cardigan'; return L; }
+function cleanLook(o) { const L = {}; for (const s in DSLOT) L[s] = o && typeof o[s] === 'string' && o[s] in DRIP[DSLOT[s][0]] ? o[s] : LOOK0[s]; if (o && o.bp === 'cardigan') L.bp = 'cardigan'; return L; }
 function owns(kind, v) { const c = DRIP[kind][v]; if (c === 0) return true; if (typeof c === 'string') return c === 'all' ? WORLDS.every(w => save.rv[w.id]) : !!save.rv[c]; return !!save.own[kind + ':' + v]; }
 function spent() { let n = 0; for (const k in save.own) { const i = k.indexOf(':'), c = DRIP[k.slice(0, i)] && DRIP[k.slice(0, i)][k.slice(i + 1)]; if (typeof c === 'number') n += c; } return n; }
 function fixLook() { const L = save.look = Object.assign({}, LOOK0, save.look); for (const s in DSLOT) if (!(L[s] in DRIP[DSLOT[s][0]]) || !owns(DSLOT[s][0], L[s])) L[s] = LOOK0[s]; return L; }
@@ -29,5 +31,5 @@ function showLocker() {
 function dripAct(v) {
   const i = v.indexOf(':'), s = v.slice(0, i), val = v.slice(i + 1), kind = DSLOT[s] && DSLOT[s][0]; if (!kind || !(val in DRIP[kind])) return;
   if (!owns(kind, val)) { const cost = DRIP[kind][val]; if (typeof cost !== 'number' || cost > chips()) return; save.own[kind + ':' + val] = 1; Snd.good(0); }
-  save.look[s] = val; View.setLook(save.look); writeSave(); showLocker();
+  save.look[s] = val; View.setLook(myLook()); writeSave(); showLocker();
 }

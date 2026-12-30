@@ -46,6 +46,28 @@ function wins() { let n = 0; for (const k in save.led) n += save.led[k][1] ? 1 :
 function chipsChanged() { const c = chips(); if (!(save.chipsHi >= c)) save.chipsHi = c; if (window.ONLINE) ONLINE.event('chips', { hi: save.chipsHi, wins: wins() }); }
 const meId = () => window.ONLINE && ONLINE.me && ONLINE.me() || { id: 'me', name: 'You' };
 
+/* ---- the grudge book: my record against each opponent, worked out from the ledger of settled matches ---- */
+function grudges() {
+  const R = {}, L = Object.keys(save.led).map(k => save.led[k]).filter(x => Array.isArray(x[3])).sort((a, b) => a[2] - b[2]);
+  for (const x of L) for (const q of x[3]) { const r = R[q[0]] = R[q[0]] || { id: q[0], name: q[1], bot: !!q[3], w: 0, l: 0, t: 0, chips: 0, best: 0, worst: 0, run: 0 }; r.name = q[1]; const d = q[2];
+    if (d > 0) { r.w++; r.run = r.run > 0 ? r.run + 1 : 1; if (d > r.best) r.best = d; } else if (d < 0) { r.l++; r.run = r.run < 0 ? r.run - 1 : -1; if (-d > r.worst) r.worst = -d; } else { r.t++; r.run = 0; } r.chips += x[3].length === 1 ? x[0] : 0; }
+  return Object.values(R).sort((a, b) => a.bot - b.bot || (b.w + b.l + b.t) - (a.w + a.l + a.t));
+}
+function showGrudge() {
+  screen = { k: 'grudge' }; const G = grudges();
+  let h = '<div class="col">' + (G.length ? G.map(r => `<div class="gr"><b>${esc(r.name)}</b><span>${r.w}–${r.l}${r.t ? '–' + r.t : ''}</span><small>${r.chips ? (r.chips > 0 ? 'up ' : 'down ') + Math.abs(r.chips) + ' chips head to head · ' : ''}${r.best ? 'best win by ' + r.best + ' · ' : ''}${r.worst ? 'worst loss by ' + r.worst + ' · ' : ''}${r.run > 1 ? 'won the last ' + r.run : r.run < -1 ? 'lost the last ' + -r.run : r.run === 1 ? 'won the last one' : r.run === -1 ? 'lost the last one' : 'all square lately'}</small></div>`).join('') : '<p class="dim">No finished matches yet. Go and start a feud.</p>') + '</div>';
+  menu(h + '<div class="row"><button data-a="h2h">Back</button></div>', '<b>Grudge book</b> · wins–losses against everyone you have played');
+}
+/* ---- the Champion's Cardigan: one for the whole group. Beat the wearer in a match and it is yours. The wearer is the
+   newest row on the 'cardigan' board; a claim is a new row with the time as its value. ---- */
+async function cardiganCheck(beaten) {
+  if (!window.ONLINE || !ONLINE.cardigan) return; try { const me = meId(), holder = await ONLINE.cardigan();
+    if (holder && holder.id === me.id) { save.card = holder; return; }
+    if (!holder || beaten.includes(holder.id)) { await ONLINE.claimCardigan(holder ? holder.name : ''); save.card = { id: me.id, name: me.name, ts: Date.now() / 1000 }; View.setLook(myLook()); writeSave(); sayText("The Champion's Cardigan is yours. It is hideous. Wear it loudly."); }
+    else save.card = holder; } catch (e) {}
+}
+async function cardiganSeen() { if (!window.ONLINE || !ONLINE.cardigan) return; try { const h = await ONLINE.cardigan(), was = save.card && save.card.id; save.card = h; if ((h && h.id) !== was) { View.setLook(myLook()); writeSave(); } } catch (e) {} }
+
 /* ---- reading matches ---- */
 let otherRows = {}, family = null, fetchedAt = 0;                 // otherRows[matchId][playerId] = that player's cleaned row
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
@@ -68,6 +90,7 @@ async function fetchMatches() {
   if (!window.ONLINE || !ONLINE.matchRows) return;
   try { const rows = await ONLINE.matchRows(), R = {}; for (const r of rows) { const m = clean(r.meta, r.uid); if (m) (R[m.id] = R[m.id] || {})[r.uid] = m; } otherRows = R; fetchedAt = Date.now(); } catch (e) {}
   if (!family) try { family = await ONLINE.members(); } catch (e) {}
+  cardiganSeen();
   for (const id in save.mm) if (save.mm[id].dirty) pushMatch(id);
 }
 /* One match as this device sees it: players still in, everyone's scores and putts, who has gone quiet. */
@@ -92,7 +115,8 @@ function settle(v) {
 }
 function closeOut(v) {                                         // a finished match pays into (or out of) my bankroll, once
   const r = settle(v); if (!r.done || !v.mine || v.mine.out || save.led[v.id]) return r;
-  const net = r.net[v.me], sole = r.win.length === 1 && r.win[0] === v.me, human = v.P.some(p => p.bot == null && p.id !== v.me); save.led[v.id] = [net, sole && human ? 1 : 0, Date.now()];   // only wins over people count as match wins
+  const net = r.net[v.me], sole = r.win.length === 1 && r.win[0] === v.me, human = v.P.some(p => p.bot == null && p.id !== v.me); save.led[v.id] = [net, sole && human ? 1 : 0, Date.now(), v.P.filter(p => p.id !== v.me).map(p => [p.id, p.name, r.tot[p.id] - r.tot[v.me], p.bot != null ? 1 : 0])];
+  if (sole && human) cardiganCheck(v.P.filter(p => p.bot == null && p.id !== v.me).map(p => p.id));   // only wins over people count as match wins
   if (sole && v.mine.rival && !save.rv[v.mine.rival]) { save.rv[v.mine.rival] = 1; if (window.ONLINE) ONLINE.event('matchwon', { text: `beat ${BOTS[RIVAL[v.mine.rival]].name}, the rival at ${worldOf(v.mine.rival).name}.` }); }
   chipsChanged(); writeSave();
   if (sole && window.ONLINE && v.P.some(p => p.bot == null && p.id !== v.me)) { const others = v.P.filter(p => p.id !== v.me), second = Math.min.apply(null, others.map(p => r.tot[p.id])), d = second - r.tot[v.me];
@@ -149,7 +173,7 @@ function showH2H() {
   if (c < 100) h += `<div class="row"><button data-a="loan">Take a clubhouse loan (+${LOAN} chips)</button></div><p class="dim">Or earn chips back: par or better on any tour hole pays while you are under 100.</p>`;
   h += '<div class="col">' + (L.length ? L.map(({ v, s }) => `<button class="big wide${s.turn ? ' lit' : ''}" data-a="mopen" data-v="${v.id}">${esc(worldOf(v.base.course).short)} · ${esc(namesOf(v, v.P.filter(p => p.id !== v.me)) || 'nobody')}<small>${esc(s.t)}</small></button>`).join('') : '<p class="dim">No matches yet.</p>') + '</div>';
   if (Live.available()) { h += '<p class="dim">Live: everyone on their own phone, taking turns, with side bets and trash talk.</p><div class="row"><button class="big" data-a="lnew">Start a live match<small>Others join from the Hearthside room or here</small></button>' + Live.joinable().map(j => `<button class="big lit" data-a="ljoin" data-v="${j.code}"${j.full ? ' disabled' : ''}>Join ${esc(j.host)}<small>${j.players} of ${j.seats} players${j.full ? ' · full' : ''}</small></button>`).join('') + '</div>'; Live.watch(() => { if (screen.k === 'h2h' && !S.live) showH2H(); }); }
-  h += '<div class="row"><button data-a="main">Back</button></div>';
+  h += '<div class="row"><button data-a="grudge">Grudge book</button><button data-a="main">Back</button></div>';
   menu(h, `<b>Head to Head</b> · bankroll ${c.toLocaleString()} chips` + (save.loans ? ` · ${save.loans} loan${save.loans === 1 ? '' : 's'}` : ''));
   if (Date.now() - fetchedAt > 8000) fetchMatches().then(() => { allMatches().forEach(closeOut); if (screen.k === 'h2h') showH2H(); });
 }
@@ -191,4 +215,7 @@ function rivalAct(w) {                                         // carry on the r
   for (const id in save.mm) { const x = save.mm[id]; if (x.rival === w && x.sc.length < 9) return startMatchHole(id); }
   startMatchHole(createMatch({ course: w, opp: [], bots: [RIVAL[w]], ante: 0, bet: 0, rival: w }));
 }
-function startMatchHole(mid) { const v = mview(mid); if (!v || !canPlay(v)) return showMatch(mid); const k = v.mine.sc.length; S.round = null; S.match = { id: mid, k }; startHole(holeIndex(holesOf(v.base.course)[k].id)); }
+function startMatchHole(mid) {
+  const v = mview(mid); if (!v || !canPlay(v)) return showMatch(mid); const k = v.mine.sc.length; S.round = null; S.match = { id: mid, k }; startHole(holeIndex(holesOf(v.base.course)[k].id));
+  if (k === 0) { const G = grudges(), r = v.P.map(p => G.find(x => x.id === p.id)).find(x => x && x.w + x.l > 0); if (r) sayText(`You are ${r.w} and ${r.l} against ${r.name}. Just saying.`); }   // the announcer remembers
+}

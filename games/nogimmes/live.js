@@ -20,12 +20,12 @@ const Live = (() => {
   const now = () => Date.now(), me = () => room && room.id, seat = id => Math.max(0, G.P.findIndex(p => p.id === id)), nameOf = id => { const p = G.P.find(p => p.id === id); return p ? p.name : '?'; };
   const act = () => G.P.filter(p => !G.out[p.id]), def = () => holesOf(G.course)[G.k], tot = id => (G.sc[id] || []).reduce((a, b) => a + b, 0);
   const odds = d => { const p = d < .8 ? .85 : d < 1.6 ? .6 : d < 3 ? .35 : d < 6 ? .15 : .06; return { s: Math.max(1, Math.round(10 * (1 - p) / p)), m: Math.max(1, Math.round(10 * p / (1 - p))) }; };
-  const lookOf = id => { if (id === me()) return save.look; const p = room.players().find(p => p.id === id); return cleanLook(p && p.info && p.info.look); };
+  const lookOf = id => { if (id === me()) return myLook(); const p = room.players().find(p => p.id === id); return cleanLook(p && p.info && p.info.look); };
   const available = () => !!(window.Hub && Hub.openMatch && window.ONLINE);
 
   /* ---------- joining and leaving ---------- */
   function open(code) {
-    if (!available()) return false; const o = { seats: 4, title: 'No Gimmes', rate: 3, info: { look: save.look } };
+    if (!available()) return false; const o = { seats: 4, title: 'No Gimmes', rate: 3, info: { look: myLook() } };
     room = code ? Hub.joinMatch('nogimmes', code, o) : Hub.openMatch('nogimmes', o); if (!room) return false;
     unwatch(); screen = { k: 'live' }; G = null; sims = {}; roll = lastRes = queued = null; holeKey = ''; wrote = ''; lastSeen = -1; S.live = true; S.round = S.match = null; S.mode = 'watch'; S.paused = false; S.ghosts = [];
     for (const o of ['ovStart', 'ovPause', 'ovDone']) $(o).classList.remove('on'); document.body.classList.add('play', 'live', 'inround'); Snd.birds(true);
@@ -36,12 +36,13 @@ const Live = (() => {
   }
   function leave() {
     if (!room) return; if (G && G.ph !== 'lobby' && G.ph !== 'done') ledger(true);
-    try { room.leave(); } catch (e) {} Snd.music('menu'); room = null; G = null; S.live = false; document.body.classList.remove('live'); $('ovLive').classList.remove('on'); View.setLook(save.look); View.ghosts([]);
+    try { room.leave(); } catch (e) {} Snd.music('menu'); room = null; G = null; S.live = false; document.body.classList.remove('live'); $('ovLive').classList.remove('on'); View.setLook(myLook()); View.ghosts([]);
   }
   function ledger(quit) {                                       // my chips from this match go into the bankroll, once
     if (!G || !G.id || wrote === G.id || save.led['L' + G.id] || !(me() in G.net)) return; wrote = G.id;
     const net = Math.round(G.net[me()] - (quit ? G.bet : 0)), won = !quit && G.win && G.win.length === 1 && G.win[0] === me();
-    save.led['L' + G.id] = [net, won ? 1 : 0, now()]; chipsChanged(); writeSave();
+    const opp = G.P.filter(p => p.id !== me()).map(p => [p.id, p.name, tot(p.id) - tot(me()), 0]);
+    save.led['L' + G.id] = [net, won ? 1 : 0, now(), quit ? [] : opp]; chipsChanged(); writeSave(); if (won) cardiganCheck(opp.map(x => x[0]));
     if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => tot(p.id))) - tot(me()); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} by ${d} stroke${d === 1 ? '' : 's'} live at ${worldOf(G.course).name}` + (net > 0 ? ` and took ${net} chips.` : '.') }); }
   }
 
@@ -66,7 +67,7 @@ const Live = (() => {
     const h = S.hole; sims = {};
     for (const p of G.P) { const b = G.balls[p.id]; if (G.out[p.id]) continue; if (b[3] === 1) sims[p.id] = Sim.create(h, b[0], b[1]); else if (b[3] === 0 && G.turn === p.id && G.ph === 'play') sims[p.id] = Sim.create(h, h.tee.x, h.tee.z); }
     const mine = G.ph === 'play' && G.turn === me(); S.sim = sims[G.turn] || Sim.create(h, h.cup.x, h.cup.z); S.sim.clock = S.clock;
-    S.mode = mine ? 'aim' : 'watch'; S.drag = null; S.power = 0; S.kb = false; View.resetBall(); View.setLook(G.turn && G.ph === 'play' ? lookOf(G.turn) : save.look); View.setBall(S.sim.b, 0);
+    S.mode = mine ? 'aim' : 'watch'; S.drag = null; S.power = 0; S.kb = false; View.resetBall(); View.setLook(G.turn && G.ph === 'play' ? lookOf(G.turn) : myLook()); View.setBall(S.sim.b, 0);
     if (G.ph === 'play' && G.n !== lastSeen) { lastSeen = G.n; View.cam.yaw = View.aimYawToCup(S.sim.b); S.over = false; if (mine) { Snd.ui(); say('yourturn'); } announce(); }
     if (G.ph === 'done') ledger(false);
     if (queued && queued.n === G.n) { const q = queued; queued = null; startRoll(q); }

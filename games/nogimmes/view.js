@@ -176,6 +176,13 @@ const View = (() => {
   function paintBall(L, cv) {
     const g = (cv || ballCv).getContext('2d'), W = 256, H = 128, a = COL[L.ba] || COL.red; g.fillStyle = COL[L.bc] || COL.white; g.fillRect(0, 0, W, H); g.fillStyle = a; g.strokeStyle = a;
     const p = L.bp;
+    if (p === 'cardigan') {                                    // the Champion's Cardigan: deliberately hideous knitwear
+      g.fillStyle = '#b8962e'; g.fillRect(0, 0, W, H); const cs = ['#7a1f2b', '#1f7a6e', '#e9dfc0', '#d9602a'];
+      for (let r = 0; r < 4; r++) { g.strokeStyle = cs[r]; g.lineWidth = 9; g.beginPath(); for (let x = -16; x <= W + 16; x += 16) g.lineTo(x, 14 + r * 32 + ((x / 16) % 2 ? 12 : 0)); g.stroke(); }
+      g.fillStyle = '#7a1f2b'; for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(i * 32 + 16, 50); g.lineTo(i * 32 + 26, 64); g.lineTo(i * 32 + 16, 78); g.lineTo(i * 32 + 6, 64); g.fill(); }
+      g.fillStyle = '#3a2414'; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(128, 16 + i * 32, 5, 0, 7); g.fill(); } g.fillStyle = 'rgba(0,0,0,.08)'; for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
+      if (!cv) ballTex.needsUpdate = true; return;
+    }
     if (p === 'stripe') g.fillRect(0, 50, W, 28);
     else if (p === 'dots') for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) { g.beginPath(); g.arc(16 + i * 32 + (j % 2) * 16, 24 + j * 40, 9, 0, 7); g.fill(); }
     else if (p === 'checker') for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) g.fillRect(i * 32, j * 32, 32, 32);
@@ -255,6 +262,7 @@ const View = (() => {
     let px = b.x - d.x * D, pz = b.z - d.z * D, py = Sim.heightAt(hole, b.x, b.z) + hgt, tx = b.x + d.x * ahead, tz = b.z + d.z * ahead, ty = Sim.heightAt(hole, b.x, b.z) + .2;
     if (cam.over > 0) { const B = hole.bounds, cx = (B[0] + B[2]) / 2, cz = (B[1] + B[3]) / 2, bw = B[2] - B[0], bd = B[3] - B[1], f = camera.fov * Math.PI / 360, hh = Math.max(bd / 2 / Math.tan(f), bw / 2 / Math.tan(f) / camera.aspect) * 1.12 + 1;
       const o = cam.over; px += (cx - px) * o; pz += (cz + .01 * hh + 3 - pz) * o; py += (hh - py) * o; tx += (cx - tx) * o; tz += (cz - tz) * o; ty += (0 - ty) * o; }
+    if (cam.cine) { const c = hole.cup, ex = b.x - c.x, ez = b.z - c.z, el = Math.hypot(ex, ez) || 1; px = c.x - ex / el * 1.7 + ez / el * 1.0; pz = c.z - ez / el * 1.7 - ex / el * 1.0; py = Sim.heightAt(hole, c.x, c.z) + .8; tx = (b.x + c.x) / 2; tz = (b.z + c.z) / 2; ty = b.y; }   // replays: low, by the cup, watching it come
     const k = cam.init ? Math.min(1, dt * (rolling ? 5 : 8)) : 1;
     cam.px += (px - cam.px) * k; cam.py += (py - cam.py) * k; cam.pz += (pz - cam.pz) * k; cam.tx += (tx - cam.tx) * k; cam.ty += (ty - cam.ty) * k; cam.tz += (tz - cam.tz) * k; cam.init = true;
     camera.position.set(cam.px, cam.py, cam.pz); camera.lookAt(cam.tx, cam.ty, cam.tz);

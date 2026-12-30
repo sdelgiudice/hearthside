@@ -13,7 +13,8 @@ const LOCAL_KEY = 'nogimmes-save';
 /* best = fewest strokes per hole · cb = best 9-hole total per course · run = the hole or round in progress, so leaving never loses it */
 /* mm = my side of each match · led = ledger of settled matches {id: [chips, won, when]} · loans, earned, chipsHi = bankroll (see match.js) */
 let save = { v: 2, best: {}, cb: {}, run: null, runAt: 0, plays: 0, mute: false, mm: {}, led: {}, loans: 0, earned: 0, chipsHi: 500, turns: 0,
-  look: null, own: {}, rv: {}, tr: {}, music: true };   // look/own = the pro shop (drip.js) · rv = rivals beaten · tr = fewest tries per trick shot
+  look: null, own: {}, rv: {}, tr: {}, music: true,
+  card: null, st: { aces: 0, water: 0, close: 0, over: 0, under: 0 }, fav: [] };   // card = who wears the Champion's Cardigan (as last seen) · st = what the announcer remembers · fav = saved highlights   // look/own = the pro shop (drip.js) · rv = rivals beaten · tr = fewest tries per trick shot
 function writeSave() {
   if (S.mode !== 'menu' && !S.live && !S.trick) save.run = snapshot(); save.runAt = Date.now();   // a live match is not resumable from here: the hub holds your seat
   if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {}
@@ -100,7 +101,7 @@ function putt(dx, dz, power) {
   if (S.mode !== 'aim' || S.paused) return;
   const shot = { dx: Math.round(dx * 10000), dz: Math.round(dz * 10000), sp: Math.round(Sim.VMAX * Math.pow(Math.max(.03, power), .85) * 1000), t: S.clock };
   if (S.trick) { S.trick.tries++; S.cnt = {}; }
-  S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.strokes++; Sim.shoot(S.sim, shot); S.shots.push(shot.dx, shot.dz, shot.sp, shot.t); S.ghosts.forEach(ghostShoot); S.mode = 'roll'; S.acc = 0; S.power = 0; S.drag = null; View.setAim(S.sim.b, 0, 0, 0);
+  S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.lastShot = { h: S.hole.id, x: S.sim.b.x, z: S.sim.b.z, s: [shot.dx, shot.dz, shot.sp, shot.t] }; S.strokes++; Sim.shoot(S.sim, shot); S.shots.push(shot.dx, shot.dz, shot.sp, shot.t); S.ghosts.forEach(ghostShoot); S.mode = 'roll'; S.acc = 0; S.power = 0; S.drag = null; View.setAim(S.sim.b, 0, 0, 0);
   Snd.putt(power); $('hint').classList.remove('on'); hud();
 }
 function events() {
@@ -115,6 +116,18 @@ function events() {
   }
   S.sim.ev.length = 0;
 }
+/* Replays: a putt is only a few numbers, so replaying one means playing it out again, slowly, from down by the cup. */
+function replay(R, after) {
+  const def = HOLES[holeIndex(R.h)]; if (!def || def.id !== R.h) return after();
+  if (!S.hole || S.hole.id !== R.h) { S.hole = Sim.prep(def); S.hi = holeIndex(R.h); View.loadHole(S.hole); }
+  S.rep = { after, prev: S.mode, keep: S.sim, t: 0, in: false }; S.sim = Sim.create(S.hole, R.x, R.z); Sim.shoot(S.sim, { dx: R.s[0], dz: R.s[1], sp: R.s[2], t: R.s[3] });
+  S.mode = 'replay'; S.acc = 0; S.paused = false; View.resetBall(); View.setBall(S.sim.b, 0); View.cam.cine = 1; $('repTag').classList.add('on');
+}
+function endReplay() { const r = S.rep; if (!r) return; S.rep = null; View.cam.cine = 0; $('repTag').classList.remove('on'); S.mode = r.prev; if (r.keep) S.sim = r.keep; r.after(); }
+function showHighlights() {
+  screen = { k: 'fav' }; let h = '<div class="col">' + (save.fav.length ? save.fav.map((f, n) => `<button class="big wide" data-a="fav" data-v="${n}">${esc(f.n || 'Highlight')}<small>${new Date(f.ts || 0).toLocaleDateString()}</small></button>`).join('') : '<p class="dim">Nothing saved yet. After a good one, tap "Save highlight".</p>') + '</div>';
+  menu(h + '<div class="row"><button data-a="main">Back</button></div>', '<b>Highlights</b> · your saved putts, in slow motion');
+}
 function trickEnd() {                                          // a trick shot: one putt, in the cup, doing what was asked. Otherwise back to the tee.
   const h = S.hole, r = S.sim.result, ok = r === 'holed' && needMet(h.need, S.cnt || {}); S.clock = S.sim.clock;
   if (ok) { S.mode = 'done'; const t = S.trick.tries; if (!(save.tr[h.id] <= t)) save.tr[h.id] = t; writeSave(); View.dropBall(); say('trickyes'); Snd.good(2); Snd.clap(10); cheer(); setTimeout(showTrickDone, 1300); return; }
@@ -122,7 +135,7 @@ function trickEnd() {                                          // a trick shot: 
   S.sim = Sim.create(h, h.tee.x, h.tee.z); S.sim.clock = S.clock; View.resetBall(); S.mode = 'aim'; S.last = { x: h.tee.x, z: h.tee.z }; View.cam.yaw = View.aimYawToCup(S.sim.b); hud();
 }
 function showTrickDone() {
-  if (S.mode !== 'done' || !S.trick) return; const h = S.hole, t = S.trick.tries, nx = HOLES[S.hi + 1];
+  if (S.mode !== 'done' || !S.trick) return; $('bReplay').hidden = $('bFav').hidden = false; $('bFav').textContent = 'Save highlight'; $('bFav').disabled = false; const h = S.hole, t = S.trick.tries, nx = HOLES[S.hi + 1];
   $('doneT').textContent = t === 1 ? 'First try!' : 'Nailed it!'; $('doneS').textContent = `${h.name} · ${t} ${t === 1 ? 'try' : 'tries'} · ${starStr(trickStars(h))}`; $('doneCard').innerHTML = '';
   const next = nx && nx.world === 'trick'; $('bNext').hidden = !next; if (next) $('bNext').textContent = 'Next: ' + nx.name; $('bAgain').hidden = false; $('bAgain').textContent = 'Again'; $('bAgain').classList.toggle('primary', !next); $('bCourse').hidden = false; $('bCourse').textContent = 'Trick shots'; $('bCourse').classList.remove('primary');
   $('ovDone').classList.add('on');
@@ -138,11 +151,13 @@ function putEnd() {
     else if (chips() < 100 && !o.picked && o.score <= hole.par) { o.earned = o.score < hole.par ? 25 : 10; save.earned = (save.earned || 0) + o.earned; chipsChanged(); }
     writeSave();
     const d = o.score - hole.par;
-    if (o.picked) { say('pickup'); Snd.groan(); } else { View.dropBall(); cheer(); if (o.score === 1) { say('ace'); Snd.good(2); Snd.clap(14); } else if (d < 0) { say('birdie'); Snd.good(1); Snd.clap(9); } else if (d === 0) { say('par'); Snd.clap(5); } else say(d === 1 ? 'bogey' : 'worse'); }
-    setTimeout(showDone, o.picked ? 900 : 1300, o); return;
+    if (o.picked) { say('pickup'); Snd.groan(); } else { View.dropBall(); cheer(); if (o.score === 1) { save.st.aces++; save.st.close = 0; if (save.st.aces > 1) sayText(`Career ace number ${save.st.aces}. They will mention it. Constantly.`); else say('ace'); Snd.good(2); Snd.clap(14); } else if (d < 0) { say('birdie'); Snd.good(1); Snd.clap(9); } else if (d === 0) { say('par'); Snd.clap(5); } else say(d === 1 ? 'bogey' : 'worse');
+      const st = save.st; if (d > 0) { st.under = 0; if (++st.over >= 3) sayText(`${st.over} holes over par in a row. The slump is official.`); } else if (d < 0) { st.over = 0; if (++st.under >= 3) sayText(`${st.under} holes under par running. Who are you, and what have you done with them?`); } else st.over = st.under = 0; }
+    const big = !o.picked && S.lastShot && (o.score === 1 || Math.hypot(hole.cup.x - S.lastShot.x, hole.cup.z - S.lastShot.z) > 5.5);   // a long one or an ace earns a slow-motion replay
+    setTimeout(() => { if (S.mode !== 'done') return; if (big) replay(S.lastShot, () => showDone(o)); else showDone(o); }, o.picked ? 900 : 1300); return;
   }
-  if (o.pen) { say(o.pen); S.strokes = o.strokes; S.sim = Sim.create(hole, o.x, o.z); S.sim.clock = S.clock; View.resetBall(); }
-  else { const dc = Math.hypot(hole.cup.x - b.x, hole.cup.z - b.z); if (dc < .75) { say('close'); Snd.groan(); } else if (S.sim.t < 240 * .5 && dc > 3) say('weak'); }
+  if (o.pen) { say(o.pen); if (o.pen !== 'oob' && ++save.st.water % 5 === 0) sayText(`That is ball number ${save.st.water} lost to a hazard, lifetime. We keep count.`); S.strokes = o.strokes; S.sim = Sim.create(hole, o.x, o.z); S.sim.clock = S.clock; View.resetBall(); }
+  else { const dc = Math.hypot(hole.cup.x - b.x, hole.cup.z - b.z); if (dc < .75) { if (++save.st.close >= 3) sayText(`That is ${save.st.close} agonizing misses without a one-putt. It is becoming a thing.`); else say('close'); Snd.groan(); } else if (S.sim.t < 240 * .5 && dc > 3) say('weak'); }
   S.mode = 'aim'; S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.sim.b.lip = false; View.cam.yaw = View.aimYawToCup(S.sim.b); hud(); writeSave();
 }
 const NAMES = { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double bogey', 3: 'Triple bogey' };
@@ -151,7 +166,7 @@ function card(course, scores, label, cur) {
   t += H.map((h, i) => scores[i] == null ? '<td></td>' : `<td class="${scores[i] < h.par ? 'under' : scores[i] > h.par ? 'over' : ''}">${scores[i]}</td>`).join('') + `<td><b>${scores.reduce((a, b) => a + (b || 0), 0) || ''}</b></td></tr></table>`; return t;
 }
 function showDone(o) {
-  if (S.mode !== 'done') return; const h = S.hole, d = o.score - h.par, best = save.best[h.id], R = S.round, H = holesOf(h.world), over = R && R.idx >= 9;
+  if (S.mode !== 'done') return; const rp = !!S.lastShot && !o.picked; $('bReplay').hidden = $('bFav').hidden = !rp; $('bFav').textContent = 'Save highlight'; $('bFav').disabled = false; const h = S.hole, d = o.score - h.par, best = save.best[h.id], R = S.round, H = holesOf(h.world), over = R && R.idx >= 9;
   $('doneT').textContent = over ? 'Round complete' : o.picked ? 'Picked up' : o.score === 1 ? 'Hole in one!' : NAMES[d] || '+' + d;
   let sub = `${h.n}. ${h.name} · ${o.score} stroke${o.score === 1 ? '' : 's'} · par ${h.par}`;
   if (!R) sub += ` · ${starStr(stars(h))}` + (o.gain ? ' new!' : '') + (best != null && best < o.score ? ` · your best ${best}` : '');
@@ -185,6 +200,8 @@ function showMenu() {
   const tc = turnCount(); save.turns = tc;
   h += `<div class="row"><button class="big${tc ? ' lit' : ''}" data-a="h2h">Head to Head<small>Play the family or computer golfers for chips.</small><small>${chips().toLocaleString()} chips${tc ? ` · your turn in ${tc}` : ''}</small></button></div>`;
   h += `<div class="row"><button class="big" data-a="tricks">Trick Shots<small>One putt. Make it count.</small><small>★ ${TRICKS().reduce((a, x) => a + trickStars(x), 0)} of ${TRICKS().length * 3}</small></button><button class="big" data-a="locker">Pro Shop<small>Deck out your ball.</small><small>Spend your chips</small></button></div>`;
+  if (save.fav.length) h += `<div class="row"><button data-a="favs">Highlights (${save.fav.length})</button></div>`;
+  if (save.card && save.card.name) h += `<p class="dim">The Champion's Cardigan is on ${save.card.id === meId().id ? 'you. Wear it loudly' : esc(save.card.name) + '. Beat them to take it'}.</p>`;
   h += '<div class="row"><button class="fb" data-a="fb">Send feedback</button><button class="onl" data-a="hub">Back to hub</button></div>';
   menu(h, '<i>Every last one has to drop.</i>');
   if (window.ONLINE && Date.now() - fetchedAt > 20000) fetchMatches().then(() => { if (screen.k === 'main' && turnCount() !== tc) showMenu(); });
@@ -209,7 +226,7 @@ function showCourse(id) {
 $('menuBody').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v; Snd.unlock(); Snd.ui();
   if (a === 'resume') resume(); else if (a === 'tour') showTour(v); else if (a === 'course') showCourse(v); else if (a === 'main') showMenu();
-  else if (a === 'round') startRound(v); else if (a === 'hole') startSingle(holeIndex(v)); else if (a === 'hub') { writeSave(); if (window.ONLINE) ONLINE.exit(); } else if (a === 'fb') feedback(); else if (a === 'tricks') showTricks(); else if (a === 'trick') startTrick(holeIndex(v)); else if (a === 'locker') showLocker(); else if (a === 'dset') dripAct(v); else if (a === 'rival') rivalAct(v); else matchAct(a, v);
+  else if (a === 'round') startRound(v); else if (a === 'hole') startSingle(holeIndex(v)); else if (a === 'hub') { writeSave(); if (window.ONLINE) ONLINE.exit(); } else if (a === 'fb') feedback(); else if (a === 'favs') showHighlights(); else if (a === 'fav') { const f = save.fav[+v]; if (f) { $('ovStart').classList.remove('on'); S.mode = 'menu'; replay(f, () => { S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.resetBall(); showHighlights(); }); } } else if (a === 'grudge') showGrudge(); else if (a === 'tricks') showTricks(); else if (a === 'trick') startTrick(holeIndex(v)); else if (a === 'locker') showLocker(); else if (a === 'dset') dripAct(v); else if (a === 'rival') rivalAct(v); else matchAct(a, v);
 });
 /* "Send feedback": the hub draws the whole form. Only offered when the hub has it. */
 let fbOpen = false;
@@ -263,6 +280,7 @@ const LINES = {
   trickmiss: ['No. Back to the tee.', 'Not that. Again.', 'Close does not count. Again.', 'The tee missed you.'],
   weak: ['Timid. The ball barely noticed.', 'A cautious little nudge there.', 'Hit it. It will not bite.', 'Never up, never in.']
 };
+function sayText(t) { const c = $('cap'); c.textContent = t; c.classList.add('on'); S.capT = 5; }
 function say(k) { const L = LINES[k]; if (!L) return; const c = $('cap'); c.textContent = L[Math.random() * L.length | 0]; c.classList.add('on'); S.capT = 4.2; }
 
 /* ---------- input: pull back and release ---------- */
@@ -278,7 +296,7 @@ function aimFromDrag() {
   const p = Math.min(1, (len - CANCEL_R) / max); if (Math.abs(p - S.power) > .08) Snd.tick(p); S.ax = ax / L; S.az = az / L; S.power = p;
 }
 cv.addEventListener('pointerdown', e => {
-  Snd.unlock();
+  Snd.unlock(); if (S.mode === 'replay') return endReplay();
   if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX }); try { cv.setPointerCapture(e.pointerId); } catch (_) {} if (touches.size >= 2) { S.drag = null; S.power = 0; look = { x: avgX() }; return; } }
   if (look || S.mode !== 'aim' || S.paused || S.drag || e.button > 0) return;
   S.kb = false; S.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, cancel: false }; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
@@ -317,6 +335,9 @@ $('bAgain').onclick = () => S.trick ? startTrick(S.hi) : S.round ? startRound(S.
 $('bNext').onclick = () => { if (S.trick) return startTrick(S.hi + 1); if (S.match) return startMatchHole(S.match.id); if (S.round) startHole(holeIndex(holesOf(S.round.course)[S.round.idx].id)); else startSingle(S.hi + 1); };
 $('bCourse').onclick = () => { const w = S.hole.world, mt = S.match, tk = S.trick; leavePlay(); tk ? showTricks() : mt ? showMatch(mt.id) : showCourse(w); };
 $('bFb').onclick = feedback;
+$('bReplay').onclick = () => { if (!S.lastShot || S.mode !== 'done') return; $('ovDone').classList.remove('on'); replay(S.lastShot, () => $('ovDone').classList.add('on')); };
+$('bFav').onclick = () => { if (!S.lastShot) return; save.fav.unshift(Object.assign({ n: `${S.hole.name} · ${$('doneT').textContent}`, ts: Date.now() }, S.lastShot)); save.fav.length = Math.min(save.fav.length, 12); writeSave(); $('bFav').textContent = 'Saved'; $('bFav').disabled = true; };
+$('repTag').onclick = endReplay;
 for (const id of ['ovLive', 'liveCtl', 'hkList']) $(id).addEventListener('click', Live.click);
 $('bSound').onclick = () => { save.mute = !save.mute; Snd.mute(save.mute); $('bSound').textContent = save.mute ? 'Sound: off' : 'Sound: on'; writeSave(); };
 for (const b of ['bHub2', 'bHub3']) $(b).onclick = () => { writeSave(); if (window.ONLINE) ONLINE.exit(); };
@@ -333,6 +354,9 @@ function update(dt) {
     if (t) View.cam.yaw += t * dt * 1.15;
     const pw = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0); if (pw) S.kbPower = Math.max(.03, Math.min(1, S.kbPower + pw * dt * .55 * slow));
     if (S.drag) View.setAim(S.sim.b, S.ax, S.az, S.power); else if (S.kb) { const f = View.dirOf(View.cam.yaw); View.setAim(S.sim.b, f.x, f.z, S.kbPower); } else View.setAim(S.sim.b, 0, 0, 0);
+  } else if (S.mode === 'replay') {
+    const r = S.rep, b = S.sim.b; if (!b.rest) { S.acc += dt * .45; let n = 0; while (S.acc >= Sim.DT && n++ < 40 && !b.rest) { Sim.step(S.sim); S.acc -= Sim.DT; for (const e of S.sim.ev) { if (e.k === 'wall' || e.k === 'bonk') Snd.wall(e.v); else if (e.k === 'lip') Snd.lip(); } S.sim.ev.length = 0; } }
+    else { if (!r.in && S.sim.result === 'holed') { r.in = true; View.dropBall(); Snd.cup(); cheer(); } if ((r.t += dt) > 1.3) endReplay(); }
   } else if (S.mode === 'roll' && !S.live) {
     S.acc += dt; let n = 0; while (S.acc >= Sim.DT && n++ < 60 && !S.sim.b.rest) { Sim.step(S.sim); S.acc -= Sim.DT; if (S.sim.ev.length) events(); for (const gh of S.ghosts) if (!gh.gone && !gh.sim.b.rest) { Sim.step(gh.sim); if (gh.sim.b.rest) ghostRest(gh); } }
     if (S.sim.b.rest) putEnd();
@@ -352,7 +376,7 @@ function cheer() { const c = S.hole.cup; View.burst(c.x, Sim.heightAt(S.hole, c.
 let last = performance.now();
 function frame(t) {
   const dt = Math.min(.05, (t - last) / 1000); last = t;
-  if (S.hole) { if (S.mode !== 'menu' && (!S.paused || S.live)) update(dt); View.setBall(S.sim.b, dt); View.ghosts(S.mode === 'menu' ? [] : S.live ? Live.balls() : S.ghosts); View.frame(S.paused ? 0 : dt, S.sim.b, S.mode === 'roll', S.mode === 'roll' ? S.sim.clock : S.clock); overlay(); }
+  if (S.hole) { if ((S.mode !== 'menu' || S.rep) && (!S.paused || S.live)) update(dt); View.setBall(S.sim.b, dt); View.ghosts(S.mode === 'menu' ? [] : S.live ? Live.balls() : S.ghosts); View.frame(S.paused ? 0 : dt, S.sim.b, S.mode === 'roll', S.mode === 'roll' || S.mode === 'replay' ? S.sim.clock : S.clock); overlay(); }
   requestAnimationFrame(frame);
 }
 
@@ -364,10 +388,11 @@ function frame(t) {
   if (window.ONLINE) { const s = await ONLINE.boot(); if (s) save = Object.assign(save, s); }
   else { try { save = Object.assign(save, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) {} }
   if (!save.best || typeof save.best !== 'object') save.best = {};          // the starter game kept a number here
+  if (!Array.isArray(save.fav)) save.fav = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
   for (const k of ['cb', 'mm', 'led', 'own', 'rv', 'tr']) if (!save[k] || typeof save[k] !== 'object') save[k] = {};
   const r = save.run;                                                       // drop a half-finished hole this version can't resume
   if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && !save.mm[r.match].out && holesOf(save.mm[r.match].course || (mview(r.match) || { base: {} }).base.course)[save.mm[r.match].sc.length] === HOLES[holeIndex(r.hole)]) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < 9))) save.run = null;
-  Snd.mute(!!save.mute); Snd.musicOn(save.music !== false); Snd.music('menu'); View.setLook(fixLook());
+  Snd.mute(!!save.mute); Snd.musicOn(save.music !== false); Snd.music('menu'); fixLook(); View.setLook(myLook());
   if (window.ONLINE) ONLINE.event('sync', { rounds: WORLDS.filter(w => save.cb[w.id] != null).map(w => ({ board: w.board, total: save.cb[w.id] })) });
   /* a hole on screen behind the menu */
   const i = save.run ? holeIndex(save.run.hole) : 0; S.hole = Sim.prep(HOLES[i]); S.hi = i; View.loadHole(S.hole); S.sim = Sim.create(S.hole, S.hole.tee.x, S.hole.tee.z); View.cam.yaw = View.aimYawToCup(S.sim.b); S.over = false;

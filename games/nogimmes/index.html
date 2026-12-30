@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=202612301411">
+<link rel="stylesheet" href="style.css?v=202612301429">
 </head>
 <body>
 <canvas id="cv"></canvas><canvas id="fx"></canvas>
@@ -21,6 +21,7 @@
 <div id="pow" class="ingame"><i id="powFill"></i></div>
 <div id="hint" class="ingame"></div>
 <div id="bCancel">Cancel</div>
+<button id="repTag">Replay · tap to skip</button>
 <div id="cap" class="ingame"></div>
 
 <div class="ov on" id="ovStart"><div class="card">
@@ -36,23 +37,23 @@
 </div></div>
 <div class="ov" id="ovDone"><div class="card">
   <h1 id="doneT"></h1><p id="doneS"></p><div id="doneCard"></div>
-  <div class="row"><button class="primary" id="bNext">Next hole</button><button id="bAgain">Play again</button><button id="bCourse">Course</button><button id="bMenu2">Main menu</button><button class="onl" id="bHub3">Back to hub</button></div>
+  <div class="row"><button class="primary" id="bNext">Next hole</button><button id="bReplay">Replay</button><button id="bFav">Save highlight</button><button id="bAgain">Play again</button><button id="bCourse">Course</button><button id="bMenu2">Main menu</button><button class="onl" id="bHub3">Back to hub</button></div>
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612301411"></script>
+<script src="../../config.js?v=202612301429"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="../../api.js?v=202612301411"></script>
-<script src="online.js?v=202612301411"></script>
+<script src="../../api.js?v=202612301429"></script>
+<script src="online.js?v=202612301429"></script>
 <!-- The game -->
-<script src="lib/three.min.js?v=202612301411"></script>
-<script src="sim.js?v=202612301411"></script>
-<script src="holes.js?v=202612301411"></script>
-<script src="view.js?v=202612301411"></script>
-<script src="audio.js?v=202612301411"></script>
-<script src="match.js?v=202612301411"></script>
-<script src="drip.js?v=202612301411"></script>
-<script src="live.js?v=202612301411"></script>
-<script src="game.js?v=202612301411"></script>
+<script src="lib/three.min.js?v=202612301429"></script>
+<script src="sim.js?v=202612301429"></script>
+<script src="holes.js?v=202612301429"></script>
+<script src="view.js?v=202612301429"></script>
+<script src="audio.js?v=202612301429"></script>
+<script src="match.js?v=202612301429"></script>
+<script src="drip.js?v=202612301429"></script>
+<script src="live.js?v=202612301429"></script>
+<script src="game.js?v=202612301429"></script>
 </body>
 </html>

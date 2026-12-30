@@ -23,7 +23,8 @@
     /* fewest strokes per hole and per course from either copy; the hole in progress and settings from whichever device played last */
     return { v: 2, run: r.run || null, runAt: r.runAt || 0, best: low('best'), cb: low('cb'), plays: Math.max(a.plays || 0, b.plays || 0), mute: !!r.mute, mm, led,
       loans: Math.max(a.loans || 0, b.loans || 0), earned: Math.max(a.earned || 0, b.earned || 0), chipsHi: Math.max(a.chipsHi || 500, b.chipsHi || 500), turns: r.turns || 0,
-      look: r.look || a.look || b.look || null, music: r.music !== false, own: Object.assign({}, b.own, a.own), rv: Object.assign({}, b.rv, a.rv), tr: low('tr') };   // things bought, rivals beaten: from both · fewest tries per trick
+      look: r.look || a.look || b.look || null, music: r.music !== false, own: Object.assign({}, b.own, a.own), rv: Object.assign({}, b.rv, a.rv), tr: low('tr'),
+      card: r.card || null, st: r.st || a.st || b.st || null, fav: [].concat(a.fav || [], b.fav || []).filter((f, i, A) => f && A.findIndex(x => x.ts === f.ts) === i).sort((x, y) => y.ts - x.ts).slice(0, 12) };   // things bought, rivals beaten: from both · fewest tries per trick
   }
 
   async function push() {
@@ -67,6 +68,9 @@
     async members() { return (await Hub.members()).map(p => ({ id: p.id, name: p.display })); },
     async matchRows() { const id = Hub.me().id; return (await Hub.board(GAME, 'm', false, 400)).filter(r => r.user_id !== id && r.meta).map(r => ({ uid: r.user_id, meta: r.meta })); },
     postMatch(m) { const me = Hub.me(); return Hub.postScore({ game: GAME, board: 'm', heroId: 's' + m.slot, hero: me.display, value: Math.floor(Date.now() / 1000), meta: Object.assign({ force: true }, m) }); },
+    /* the Champion's Cardigan: whoever posted to the 'cardigan' board most recently is wearing it */
+    async cardigan() { const r = (await Hub.board(GAME, 'cardigan', false, 1))[0]; return r ? { id: r.user_id, name: String(r.profiles && r.profiles.display || r.hero || '?').slice(0, 16), ts: +r.value || 0 } : null; },
+    async claimCardigan(from) { const me = Hub.me(); await Hub.postScore({ game: GAME, board: 'cardigan', heroId: me.id, hero: me.display, value: Math.floor(Date.now() / 1000) }); Hub.postActivity({ game: GAME, kind: 'loot', text: `took the Champion's Cardigan${from ? ' off ' + String(from).slice(0, 16) : ''}. It is hideous. It is theirs now.` }).catch(() => {}); },
     setStatus(s) { status = s; if (ready) beat(); },
     /* Called by the hub's "Update available → Refresh" button: save now, then wait for the cloud write.
        If your game holds unsaved progress in memory, call your own save function here first. */
