@@ -408,11 +408,13 @@ B.openFeedback=game=>fbBox||(fbBox=(async()=>{
    Before reloading, games get a chance to save: window.ONLINE.beforeReload() (or .flush()), max 4 s. */
 (function(){
   const BASE=(document.currentScript&&document.currentScript.src)?new URL('.',document.currentScript.src).href:new URL('.',location.href).href;
+  /* the hub page knows its own version, so a saved old copy notices at once (offered once per version, so it can't nag) */
+  const own=window.HUB_PAGE&&(/[?&]v=(\d+)/.exec((document.currentScript||{}).src||'')||[])[1]||null;
   let seen=null,shown=false,dismissed=null,busy=false;
   async function check(){
     if(busy||shown||document.hidden)return;busy=true;
     try{const r=await fetch(BASE+'version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;
-      if(!v)return;if(seen==null){seen=v;return}if(v!==seen&&v!==dismissed)show(v)}catch(e){}finally{busy=false}}
+      if(!v)return;if(seen==null){seen=v;let told='';try{told=sessionStorage.getItem('hub-old')}catch(e){}if(own&&own<v&&told!==v){try{sessionStorage.setItem('hub-old',v)}catch(e){}show(v)}return}if(v!==seen&&v!==dismissed)show(v)}catch(e){}finally{busy=false}}
   function show(v){shown=true;
     const d=document.createElement('div');d.id='hubUpdate';d.setAttribute('role','status');
     d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(56px + env(safe-area-inset-top,0px));z-index:9999;display:flex;align-items:center;gap:10px;'+
