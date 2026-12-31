@@ -3,6 +3,9 @@
    No drawing, no input, no clock. One plain JSON state `S`, so a match can be saved, resumed, simulated and (later) played live.
    PD.newMatch(opts) -> S       PD.pick(S, side, uid, steps?)       PD.choose(S, side, uid, steps?)
    `steps` (optional array) collects {msg, hi, S} snapshots for the screen to play back.
+   opts.mods (journey matches) bends the rules for side 1, the rival: fix (a Place rule that is always on), pre (cards already on their table),
+   lead (points ahead each round), star (their abilities always first), boost (their cards arrive with +n), noflip, stayAll,
+   feed (your cards printed 5+ give theirs +2), hands ([yours, theirs] starting cards).
    Order: both cards are revealed together, then Arrive abilities happen, the side in S.first going first. S.first swaps each round. */
 (function (root) {
   const { BY } = root.PD;
@@ -14,20 +17,23 @@
   function newMatch(o) {
     const S = { v: 1, seed: (o.seed != null ? o.seed : Math.floor(Math.random() * 2 ** 31)) | 0, uid: 1, round: 1, turn: 1, first: 0,
       need: o.rounds === 1 ? 1 : 2, maxRounds: o.rounds === 1 ? 1 : 3, plain: !!o.plain, place: null, picks: [null, null], now: [null, null],
-      todo: [], choice: null, over: false, winner: null, history: [], p: [] };
+      todo: [], choice: null, over: false, winner: null, history: [], p: [], m: o.mods || null };
+    const M = S.m || {};
     for (let s = 0; s < 2; s++) {
       const ids = o.decks[s].slice(), order = o.stack && o.stack[s];
       let deck = shuffle(S, ids).map(id => mk(S, id));
       if (order) { const top = []; for (const id of order) { const k = deck.findIndex(c => c.id === id); if (k >= 0) top.push(deck.splice(k, 1)[0]); } deck = top.concat(deck); }   // lessons: fixed opening cards
-      S.p.push({ deck, hand: deck.splice(0, 5), row: [], wins: 0, total: 0, next: 0 });
+      S.p.push({ deck, hand: deck.splice(0, M.hands ? M.hands[s] : 5), row: [], wins: 0, total: 0, next: 0 });
     }
-    S.first = o.first != null ? o.first : (rnd(S) < .5 ? 0 : 1);
+    for (const id of M.pre || []) S.p[1].row.push({ u: S.uid++, id, n: BY[id].n, b: 0, up: true, r: 1, st: M.stayAll ? 1 : 0 });
+    S.first = M.star ? 1 : o.first != null ? o.first : (rnd(S) < .5 ? 0 : 1);
     return S;
   }
 
   /* ---------- numbers ---------- */
   const raw = c => Math.max(0, c.n + c.b);
-  function placeRule(S) { return S.place ? BY[S.place.id].place : null; }
+  function placeRule(S) { return S.m && S.m.fix ? S.m.fix : S.place ? BY[S.place.id].place : null; }
+  const hasStay = c => (!!BY[c.id].stay || !!c.st) && !c.cut;
   function parts(S, side, c) {     // why a card is worth what it's worth: [[label, amount], ...]
     const d = BY[c.id], out = [['Its number', c.n]]; if (!c.up) return [['Flipped', 0]]; if (S.plain) return out;
     if (c.b) out.push(['Extra from abilities', c.b]);
@@ -37,6 +43,7 @@
     const r = placeRule(S);
     if (r === 'big-2' && d.n >= 5) out.push(['The Labyrinth', -2]);
     if (r === 'small+2' && d.n <= 2) out.push(['The Crossroads', 2]);
+    if (r === 'stay+2' && hasStay(c)) out.push(['Standing Stones', 2]);
     return out;
   }
   function val(S, side, c) {
@@ -46,12 +53,12 @@
       if (d.aura === 'theirFlipped2') { for (const x of S.p[1 - side].row) if (!x.up) v += 2; }
       else if (d.aura !== 'guard') { let k = 0; for (const x of S.p[side].row) if (x !== c && x.up && BY[x.id].fam === 'norse') k++; v += d.aura === 'pack2' ? 2 * k : k ? 2 : 0; }
     }
-    if (S.place) { const r = placeRule(S); if (r === 'big-2' && d.n >= 5) v -= 2; else if (r === 'small+2' && d.n <= 2) v += 2; }
+    const r = placeRule(S); if (r) { if (r === 'big-2' && d.n >= 5) v -= 2; else if (r === 'small+2' && d.n <= 2) v += 2; else if (r === 'stay+2' && hasStay(c)) v += 2; }
     return Math.max(0, v);
   }
-  const score = (S, side) => { let t = 0; for (const c of S.p[side].row) t += val(S, side, c); return t; };
-  function steadfast(S, side, c) { return !S.plain && (!!BY[c.id].steadfast || S.p[side].row.some(x => x !== c && x.up && BY[x.id].aura === 'guard')); }
-  const stays = c => !!BY[c.id].stay && !c.cut && c.up;
+  const score = (S, side) => { let t = side === 1 && S.m && S.m.lead || 0; for (const c of S.p[side].row) t += val(S, side, c); return t; };
+  function steadfast(S, side, c) { return !S.plain && (!!BY[c.id].steadfast || (side === 1 && !!S.m && !!S.m.noflip) || S.p[side].row.some(x => x !== c && x.up && BY[x.id].aura === 'guard')); }
+  const stays = c => hasStay(c) && c.up;
 
   /* ---------- playback ---------- */
   const clone = S => ({ ...S, picks: S.picks.slice(), now: S.now.slice(), todo: S.todo.slice(), place: S.place && { ...S.place }, choice: S.choice && { ...S.choice }, history: S.history.slice(),
@@ -92,6 +99,15 @@
     more3(S, s, c, st) { if (S.p[s].hand.length > S.p[1 - s].hand.length) { c.b += 4; step(S, st, 'up', `${own(s, c)}: the bigger hand, +4.`, [c.u]); } },
     spook(S, s, c, st) { const q = S.p[1 - s]; if (q.hand.length) { q.deck.push(q.hand.splice(Math.floor(rnd(S) * q.hand.length), 1)[0]); step(S, st, 'down', `${own(s, c)} spooks a card from ${s ? 'your' : 'their'} hand.`, [c.u]); } },
     top3(S, s, c, st) { const t = highest(S, s, c); if (t) { t.b += 3; step(S, st, 'up', `${own(s, c)}: ${BY[t.id].name} gets +3.`, [t.u]); } },
+    flipOpp3(S, s, c, st, o) { if (o && o.up && val(S, 1 - s, o) <= 3) flip(S, 1 - s, o, own(s, c), st); },
+    tableUp(S, s, c, st) { let k = 0; for (const x of S.p[1 - s].row) if (x.up) k++; if (k) { c.b += k; step(S, st, 'up', `${own(s, c)} circles ${k} card${k > 1 ? 's' : ''}: +${k}.`, [c.u]); } },
+    copyTop(S, s, c, st) { let v = 0, t = null; for (const q of [0, 1]) for (const x of S.p[q].row) if (x !== c && x.up) { const w = val(S, q, x); if (w > v) { v = w; t = x; } } if (t && v > c.n) { c.n = v; c.b = Math.max(0, c.b); step(S, st, 'up', `${own(s, c)} copies ${BY[t.id].name}: ${v}.`, [c.u, t.u]); } },
+    spookDraw(S, s, c, st) { ACT.spook(S, s, c, st); if (draw(S, s, 1)) step(S, st, 'draw', `${own(s, c)}: draw a card.`, [c.u]); },
+    behind5(S, s, c, st) { if (score(S, s) < score(S, 1 - s)) { c.b += 5; step(S, st, 'up', `${own(s, c)} shines brightest when behind: +5.`, [c.u]); } },
+    flipMine(S, s, c, st) { let t = null, v = 99; for (const x of S.p[s].row) if (x !== c && x.up) { const w = val(S, s, x); if (w < v) { v = w; t = x; } } if (t) flip(S, s, t, own(s, c), st); },
+    packDraw(S, s, c, st) { const k = S.p[s].row.filter(x => x !== c && x.up && BY[x.id].fam === 'norse').length, n = draw(S, s, k); if (n) step(S, st, 'draw', `${own(s, c)}: draw ${n} card${n > 1 ? 's' : ''}.`, [c.u]); },
+    mimic(S, s, c, st, o) { const a = o && o.up && BY[o.id].arrive; if (a && a !== 'echo' && a !== 'mimic') { step(S, st, 'echo', `${own(s, c)} borrows the trick of ${low(1 - s, o)}.`, [c.u, o.u]); return ACT[a](S, s, c, st, o); } },
+    drawNext2(S, s, c, st) { draw(S, s, 1); S.p[s].next += 2; step(S, st, 'draw', `${own(s, c)}: draw a card, and the next card gets +2.`, [c.u]); },
     lucky(S, s, c, st) { const k = 1 + Math.floor(rnd(S) * 7); c.n = k; step(S, st, 'up', `${own(s, c)} opens: ${k}!`, [c.u]); }
   };
 
@@ -101,12 +117,14 @@
     const hi = [];
     for (let s = 0; s < 2; s++) {
       const p = S.p[s], i = p.hand.findIndex(c => c.u === S.picks[s]), h = p.hand.splice(i, 1)[0];
-      const c = { u: h.u, id: h.id, n: BY[h.id].n, b: p.next, up: true, r: S.round }; p.next = 0;
+      const c = { u: h.u, id: h.id, n: BY[h.id].n, b: p.next + (s === 1 && S.m && S.m.boost || 0), up: true, r: S.round }; p.next = 0; if (s === 1 && S.m && S.m.stayAll) c.st = 1;
       p.row.push(c); S.now[s] = c.u; hi.push(c.u);
     }
     S.picks = [null, null];
     S.todo = S.plain ? ['end'] : ['a' + S.first, 'a' + (1 - S.first), 'end'];
-    step(S, st, 'reveal', 'Reveal!', hi); run(S, st); return true;
+    step(S, st, 'reveal', 'Reveal!', hi);
+    if (!S.plain && S.m && S.m.feed) { const a = S.p[0].row.at(-1), b = S.p[1].row.at(-1); if (BY[a.id].n >= 5) { b.b += 2; step(S, st, 'up', `Your big card feeds ${low(1, b)}: +2.`, [b.u]); } }
+    run(S, st); return true;
   }
   function choose(S, side, u, st) {
     if (!S.choice || S.choice.side !== side) return false; const p = S.p[side], i = p.hand.findIndex(c => c.u === u); if (i < 0) return false;
@@ -119,7 +137,7 @@
       else {
         const s = +t[1], c = S.p[s].row.find(x => x.u === S.now[s]), o = S.p[1 - s].row.find(x => x.u === S.now[1 - s]), d = c && BY[c.id];
         if (!c || !c.up) continue;
-        if (d.place) { S.place = { u: c.u, id: c.id, side: s }; step(S, st, 'place', `${d.name}: ${d.text.replace('Place. ', '')}`, [c.u]); }
+        if (d.place) { if (S.m && S.m.fix) step(S, st, 'hold', `The rule of this land holds. ${d.name} changes nothing.`, [c.u]); else { S.place = { u: c.u, id: c.id, side: s }; step(S, st, 'place', `${d.name}: ${d.text.replace('Place. ', '')}`, [c.u]); } }
         if (d.arrive) ACT[d.arrive](S, s, c, st, o);
       }
     }
@@ -139,8 +157,9 @@
       const keep = []; for (const c of p.row) { if (stays(c)) keep.push(c); else if (c.up && BY[c.id].home) p.hand.push({ u: c.u, id: c.id }); }
       p.row = keep;
     }
-    S.place = null; S.now = [null, null]; S.round++; S.turn = 1; S.first = 1 - S.first;
+    S.place = null; S.now = [null, null]; S.round++; S.turn = 1; S.first = S.m && S.m.star ? 1 : 1 - S.first;
     for (const p of S.p) { for (const c of p.row) if (BY[c.id].grow) c.b += BY[c.id].grow; const k = p.row.reduce((n, c) => n + (BY[c.id].tend || 0), 0); if (k) for (const c of p.row) c.b += k; }
+    for (let s = 0; s < 2; s++) { const k = S.p[s].row.reduce((n, c) => n + (c.up && BY[c.id].wilt || 0), 0); if (k) for (const x of S.p[1 - s].row) if (x.up) x.b = Math.max(-x.n, x.b - k) + 0; }
     draw(S, 0, 1); draw(S, 1, 1);
     step(S, st, 'newround', `Round ${S.round}`, S.p.flatMap(p => p.row.map(c => c.u)));
   }

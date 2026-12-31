@@ -57,7 +57,20 @@
     { id: 'fairyring', fam: 'any', name: 'Fairy Ring', n: 3, w: 4, place: 'noflip', text: 'Place. No card can be flipped.' },
     { id: 'crossroads', fam: 'any', name: 'The Crossroads', n: 2, w: 4, place: 'small+2', text: 'Place. Cards printed 2 or less get +2.' },
     { id: 'apple', fam: 'any', name: 'Golden Apple', n: 1, w: 4, arrive: 'top3', text: 'Arrive: your highest other card gets +3.' },
-    { id: 'box', fam: 'any', name: "Pandora's Box", n: 0, w: 4, arrive: 'lucky', text: 'Arrive: gets a surprise number from 1 to 7.' }
+    { id: 'box', fam: 'any', name: "Pandora's Box", n: 0, w: 4, arrive: 'lucky', text: 'Arrive: gets a surprise number from 1 to 7.' },
+    // ---- won on the journey. from = the only one you can win it from: a guardian (g_…) or a friend's rare prize ----
+    { id: 'sphinx', fam: 'greek', name: 'Sphinx', n: 4, w: 6, steadfast: true, arrive: 'flipOpp3', from: 'g_sphinx', text: 'Steadfast. Arrive: flip the card opposite if its number is 3 or less.' },
+    { id: 'serpent', fam: 'norse', name: 'World Serpent', n: 4, w: 6, arrive: 'tableUp', from: 'g_serpent', text: 'Arrive: +1 for each face-up card on their side.' },
+    { id: 'balor', fam: 'celtic', name: 'Balor', n: 5, w: 7, stay: true, arrive: 'opp-2', from: 'g_balor', text: 'Stay. Arrive: the card opposite gets -2.' },
+    { id: 'orochi', fam: 'japan', name: 'Orochi', n: 3, w: 6, arrive: 'copyTop', from: 'g_orochi', text: 'Arrive: copy the highest number on the table, if higher.' },
+    { id: 'tiger', fam: 'anansi', name: 'Brother Tiger', n: 4, w: 6, arrive: 'spookDraw', from: 'g_tiger', text: 'Arrive: a random card from their hand goes under their deck, and you draw a card.' },
+    { id: 'hope', fam: 'any', name: 'Hope', n: 2, w: 5, steadfast: true, arrive: 'behind5', from: 'g_hope', text: 'Steadfast. Arrive: +5 if your total is lower than theirs.' },
+    { id: 'cyclops', fam: 'greek', name: 'Cyclops', n: 8, w: 6, arrive: 'flipMine', from: 'thea', text: 'Arrive: flip your own lowest other card.' },
+    { id: 'sleipnir', fam: 'norse', name: 'Sleipnir', n: 3, w: 5, arrive: 'packDraw', from: 'sigrun', text: 'Arrive: draw a card for each other Norse card you have out.' },
+    { id: 'wisp', fam: 'celtic', name: "Will-o'-the-Wisp", n: 2, w: 5, stay: true, wilt: 1, from: 'rowan', text: 'Stay. Each new round, their cards that stayed get -1.' },
+    { id: 'nekomata', fam: 'japan', name: 'Nekomata', n: 3, w: 5, arrive: 'mimic', from: 'hoshi', text: 'Arrive: repeat the Arrive of the card opposite.' },
+    { id: 'chick', fam: 'anansi', name: 'Chickcharney', n: 2, w: 5, arrive: 'drawNext2', from: 'kofi', text: 'Arrive: draw a card. The next card you play gets +2.' },
+    { id: 'stones', fam: 'any', name: 'Standing Stones', n: 2, w: 3, place: 'stay+2', from: 'wren', text: 'Place. Cards with Stay get +2.' }
   ];
   const BY = {}; C.forEach(c => BY[c.id] = c);
   const WORDS = {

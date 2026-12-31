@@ -2,20 +2,22 @@
 GAMES.push({
   id: 'pandorasdeck',
   name: "Pandora's Deck",
-  tagline: 'Pick a card in secret, reveal together, and outwit six rivals with creatures from world myth.',
+  tagline: 'Pandora opened the box. Travel land by land and win the creatures of myth back, one card at a time.',
   url: 'games/pandorasdeck/index.html',
   colors: ['#1f5357', '#0a1a1d'],
   classes: {},
   diffs: ['Relaxed', 'Fair', 'Clever'],
   boards: [
     { id: 'wins', n: 'Matches won', fmt: v => Number(v).toLocaleString() },
-    { id: 'cards', n: 'Different cards collected', fmt: v => `${v} of 40` }
+    { id: 'journey', n: 'Journey stops cleared', fmt: v => `${v} of 26` },
+    { id: 'cards', n: 'Different cards collected', fmt: v => `${v} of 52` }
   ],
   summary(save) {
     if (!save) return null;
     if ((save.learned || 0) < 6 && !save.skipped) return `Lesson ${(save.learned || 0) + 1} of 6`;
     const w = Object.values(save.wins || {}).reduce((a, b) => a + b, 0), c = Object.values(save.coll || {}).filter(n => n > 0).length;
-    return `${w} win${w === 1 ? '' : 's'} · ${c} of 40 cards`;
+    const j = Object.keys(save.camp || {}).length;
+    return j ? `Journey ${j} of 26 · ${c} of 52 cards` : `${w} win${w === 1 ? '' : 's'} · ${c} of 52 cards`;
   }
 });
 /* cover: start (made by tools/make_cover.js, do not edit by hand) */

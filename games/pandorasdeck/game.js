@@ -1,22 +1,32 @@
 'use strict';
 /* ============ Pandora's Deck: screens and input ============
    The rules live in rules.js; this file draws the match state, plays back what happened, and runs menus, lessons and decks. */
-const $ = id => document.getElementById(id), { BY, CARDS, FAMS, RIVALS, WORDS, LIMIT } = PD;
+const $ = id => document.getElementById(id), { BY, CARDS, FAMS, RIVALS, WORDS, LIMIT, LANDS, FOES, LORE } = PD;
 const esc = s => String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const LEVELS = ['Relaxed', 'Fair', 'Clever'], rivalOf = id => RIVALS.find(r => r.id === id);
+const LEVELS = ['Relaxed', 'Fair', 'Clever'], rivalOf = id => RIVALS.find(r => r.id === id) || FOES[id];
+const lc = n => n.replace(/^The /, 'the ');
+const faceOf = r => r.card ? PD.art(r.card).replace('viewBox="0 0 100 124"', 'viewBox="12 6 76 76"') : PD.face(r.id);   // journey opponents are cards: their portrait is the card's picture
 
 /* ---------- save ---------- */
 const LOCAL_KEY = 'pandorasdeck-save';
-let save = { v: 1, learned: 0, skipped: false, started: false, coll: {}, decks: [], gone: [], active: null, wins: {}, clever: {}, seen: {}, level: 0, mute: false, run: null, runAt: 0 };
+let save = { v: 1, learned: 0, skipped: false, started: false, coll: {}, decks: [], gone: [], active: null, wins: {}, clever: {}, camp: {}, seen: {}, level: 0, mute: false, run: null, runAt: 0 };
 function writeSave() {
   if (G.S) { save.run = G.S.over ? null : { S: G.S, mode: G.mode }; save.runAt = Date.now(); }
   if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {}
 }
 const status = s => { if (window.ONLINE) ONLINE.setStatus("Pandora's Deck · " + s); };
-const free = () => save.skipped || save.learned >= 3;              // decks and free matches are open
+const free = () => save.skipped || save.learned >= 3 || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]preview=all\b/.test(location.search);              // decks and free matches are open
 const met = r => save.skipped || RIVALS.indexOf(r) < save.learned;
 const activeDeck = () => save.decks.find(d => d.id === save.active) || save.decks[0];
+/* the journey: lessons first, then each land opens when the guardian before it is beaten */
+/* Preview: on this computer only, adding ?preview=all to the address opens every land so the owner can look around. It never works on the family site. */
+const PREVIEW = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]preview=all\b/.test(location.search);
+const openingDone = () => PREVIEW || save.skipped || save.learned >= 6;
+const landOpen = k => PREVIEW || (k === 0 ? openingDone() : !!save.camp[LANDS[k - 1].boss.id]);
+const stopOpen = f => PREVIEW || (landOpen(f.k) && (f.j === 0 || !!save.camp[LANDS[f.k].all[f.j - 1].id]));
+const nextStop = () => { for (const l of LANDS) for (const f of l.all) if (!save.camp[f.id]) return stopOpen(f) ? f : null; return null; };
+const known = c => !!save.coll[c.id] || Object.values(FOES).some(f => f.card === c.id && save.camp[f.id]);
 const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
 function giveStarter() {
   if (save.started) return; save.started = true;
@@ -42,7 +52,7 @@ const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.600 7 .8-5.200 4.800 1
 function card(id, o = {}) {
   if (o.back || o.up === false) return `<button class="c back${o.cls || ''}" ${o.u ? `data-u="${o.u}"` : 'tabindex="-1"'} aria-label="${o.up === false ? esc(BY[id].name) + ', flipped' : 'Face-down card'}"><img alt="" src="${img('back', PD.BACK)}"></button>`;
   const d = BY[id], v = o.v != null ? o.v : d.n, k = [];
-  if (!o.plain) { if (d.stay && !o.cut) k.push(KW.stay); if (d.steadfast || o.guard) k.push(KW.steadfast); }
+  if (!o.plain) { if ((d.stay || o.stay) && !o.cut) k.push(KW.stay); if (d.steadfast || o.guard) k.push(KW.steadfast); }
   return `<button class="c f-${d.fam}${o.cls || ''}" ${o.u ? `data-u="${o.u}"` : ''} ${o.id ? `data-id="${id}"` : ''} aria-label="${esc(d.name)}, ${v}"><img alt="" src="${img(id, PD.art(id))}"><span class="nm">${esc(d.name)}</span><b class="n${v > d.n ? ' hi' : v < d.n ? ' lo' : ''}">${v}</b>${k.length ? `<span class="kw">${k.join('')}</span>` : ''}</button>`;
 }
 const words = d => { const t = d.text, out = []; for (const w of ['Arrive', 'Stay', 'Steadfast', 'Place']) if (t.includes(w)) out.push(w); if (/flip/i.test(t)) out.push('flip'); if (t.includes('opposite')) out.push('opposite'); return out; };
@@ -79,14 +89,14 @@ const lesson = () => G.mode && G.mode.kind === 'lesson' ? rivalOf(G.mode.who).le
 function startMatch(mode) {
   const r = rivalOf(mode.who), L = mode.kind === 'lesson' ? r.lesson : null;
   G.mode = mode; G.tips = {};
-  G.S = L ? PD.newMatch({ decks: [L.mine, L.theirs], stack: [L.my, L.their], first: L.first, plain: L.plain, rounds: L.rounds }) : PD.newMatch({ decks: [activeDeck().cards, r.deck] });
+  G.S = L ? PD.newMatch({ decks: [L.mine, L.theirs], stack: [L.my, L.their], first: L.first, plain: L.plain, rounds: L.rounds }) : PD.newMatch({ decks: [activeDeck().cards, r.deck], mods: mode.kind === 'stop' ? r.mods : null });
   enterTable(`${r.name}: “${r.hi}”`);
 }
 function resumeMatch() { G.mode = save.run.mode; G.S = save.run.S; G.tips = {}; enterTable('Welcome back.'); }
 function enterTable(msg) {
   closeOv(); $('screen').innerHTML = ''; $('screen').hidden = true; $('table').hidden = false; layout();
   Object.assign(G, { view: G.S, sel: null, busy: false, paused: false, msg, fx: null }); G.run++;
-  status((G.mode.kind === 'lesson' ? 'lesson with ' : 'playing ') + rivalOf(G.mode.who).name); writeSave(); draw(); beginTurn();
+  status((G.mode.kind === 'lesson' ? 'lesson with ' : G.mode.kind === 'stop' ? 'on the journey, facing ' : 'playing ') + rivalOf(G.mode.who).name); writeSave(); draw(); beginTurn();
 }
 async function beginTurn() {       // the rival commits in secret first, then you choose
   const S = G.S, run = G.run; G.busy = true; G.sel = null; draw();
@@ -118,37 +128,51 @@ function linger(t) { return new Promise(r => { const go = () => { clearTimeout(k
 let resumeWait = null;
 
 function finish() {
-  const S = G.S, r = rivalOf(G.mode.who), L = lesson(), won = S.winner === 0, i = RIVALS.indexOf(r); let prize = null, grad = false, opened = false;
+  const S = G.S, r = rivalOf(G.mode.who), L = lesson(), stop = G.mode.kind === 'stop', won = S.winner === 0, i = RIVALS.indexOf(r), land = stop && LANDS[r.k];
+  let prize = null, rare = false, grad = false, opened = false, firstStop = false;
   G.busy = true; const first = L && i === save.learned && won;
+  const lacks = c => (save.coll[c] || 0) < 2, any = a => a.length ? a[Math.floor(Math.random() * a.length)] : null, found = () => CARDS.filter(c => save.coll[c.id]).length;
   if (won) {
-    if (!L || first) {
-      const pool = r.deck.filter(c => (save.coll[c] || 0) < 2), all = pool.length ? pool : CARDS.map(c => c.id).filter(c => (save.coll[c] || 0) < 2);
-      if (all.length) { prize = all[Math.floor(Math.random() * all.length)]; }
+    if (stop) { firstStop = !save.camp[r.id]; save.camp[r.id] = (save.camp[r.id] || 0) + 1; if (firstStop) prize = r.boss && lacks(r.card) ? r.card : any(r.deck.filter(lacks)); }   // a journey stop pays once; after that the rival is in free play
+    else if (!L || first) {
+      const rc = !L && G.mode.level > 0 && CARDS.find(c => c.from === r.id);                    // a friend's rare prize: Fair or Clever only
+      if (rc && lacks(rc.id) && Math.random() < (G.mode.level === 2 ? .5 : .25)) { prize = rc.id; rare = true; }
+      else prize = any(r.deck.filter(lacks)) || any(CARDS.filter(c => !c.from && lacks(c.id)).map(c => c.id));
     }
     if (first) { save.learned++; if (save.learned === 3) { opened = !save.started; giveStarter(); } if (save.learned === 6) grad = true; }
-    const before = CARDS.filter(c => save.coll[c.id]).length;
+    const before = found();
     if (prize) save.coll[prize] = Math.min(2, (save.coll[prize] || 0) + 1);
     if (!L) {
-      save.wins[r.id] = (save.wins[r.id] || 0) + 1; const fc = G.mode.level === 2 && !save.clever[r.id]; if (G.mode.level === 2) save.clever[r.id] = (save.clever[r.id] || 0) + 1;
-      const cards = CARDS.filter(c => save.coll[c.id]).length;
-      if (window.ONLINE) ONLINE.event('win', { wins: Object.values(save.wins).reduce((a, b) => a + b, 0), cards, level: G.mode.level, rival: r.name, firstClever: fc, complete: cards === 40 && before < 40 });
+      save.wins[r.id] = (save.wins[r.id] || 0) + 1; const fc = !stop && G.mode.level === 2 && !save.clever[r.id]; if (!stop && G.mode.level === 2) save.clever[r.id] = (save.clever[r.id] || 0) + 1;
+      const cards = found();
+      if (window.ONLINE) ONLINE.event('win', { wins: Object.values(save.wins).reduce((a, b) => a + b, 0), cards, of: CARDS.length, level: G.mode.level, rival: lc(r.name), firstClever: fc, complete: cards === CARDS.length && before < CARDS.length,
+        stops: Object.keys(save.camp).length, guardian: firstStop && r.boss ? { name: lc(r.name), land: land.name, last: !LANDS[r.k + 1] } : null });
     }
     if (grad && window.ONLINE) ONLINE.event('graduate');
   }
   writeSave(); (won ? SND.win : SND.lose)();
   const tot = S.history.map(h => h[1] + ' to ' + h[0]).join(', '), draw_ = S.winner == null, next = RIVALS[i + 1];
   const say = won ? r.win : draw_ ? 'Well, well. A perfect tie.' : r.lose;
+  const onward = stop && won ? land.all[r.j + 1] || (LANDS[r.k + 1] && LANDS[r.k + 1].all[0]) : null, newLand = firstStop && r.boss && LANDS[r.k + 1];
   const btns = [];
   if (L) {
     if (won && next && i + 1 === save.learned) btns.push(`<button class="primary" data-k="next">Next: ${esc(next.title)}</button>`);
-    if (won && !btns.length && free()) btns.push('<button class="primary" data-k="map">Play the rivals</button>'); if (!won) btns.push('<button class="primary" data-k="again">Try again</button>'); if (!won && i === save.learned) btns.push('<button data-k="skip1">Move on anyway</button>');
+    if (won && !btns.length && openingDone()) btns.push('<button class="primary" data-k="jr">Begin the journey</button>'); else if (won && !btns.length && free()) btns.push('<button class="primary" data-k="map">Play the rivals</button>');
+    if (!won) btns.push('<button class="primary" data-k="again">Try again</button>'); if (!won && i === save.learned) btns.push('<button data-k="skip1">Move on anyway</button>');
+  } else if (stop) {
+    if (won) { if (onward) btns.push(`<button class="primary" data-k="nx">Next: ${esc(onward.name)}</button>`); btns.push(`<button class="${onward ? '' : 'primary'}" data-k="jr">Back to the map</button>`); }
+    else btns.push('<button class="primary" data-k="again">Try again</button>', '<button data-k="map">Win cards in free play</button>', '<button data-k="jr">Back to the map</button>');
   } else btns.push('<button class="primary" data-k="again">Play again</button>', '<button data-k="map">Choose a rival</button>');
-  if (prize && free()) btns.push('<button data-k="decks">My decks</button>'); btns.push('<button data-k="menu">Main menu</button>');
-  overlay(`<div class="pfb">${PD.face(r.id)}</div><h1>${won ? 'You win!' : draw_ ? 'A draw' : r.name + ' wins'}</h1><p>“${esc(say)}”</p><p style="color:var(--dim)">${esc(r.name)} and you: ${tot}</p>
-    ${prize ? `<div class="prize big">${card(prize, { id: 1 })}</div><p><b>${esc(BY[prize].name)}</b> flies out of Pandora's box. It's yours!</p>` : won && !L ? '<p>You own every card there is. Pandora is speechless.</p>' : ''}
-    ${opened ? '<p>You also have your own <b>starter deck</b> now. You can change it whenever you like.</p>' : ''}${grad ? '<p><b>That was the last lesson.</b> Every rival now plays with their own deck. Good luck!</p>' : ''}
+  if ((prize || (stop && !won)) && free()) btns.push('<button data-k="decks">My decks</button>'); btns.push('<button data-k="menu">Main menu</button>');
+  const got = prize ? `<div class="prize big">${card(prize, { id: 1 })}</div><p>${rare ? `<b>A rare card!</b> ${esc(r.name)} only parts with <b>${esc(BY[prize].name)}</b> for the best players.` : stop && r.boss && prize === r.card ? `${esc(r.name)} hands over a card nobody else has: <b>${esc(BY[prize].name)}</b>.` : `<b>${esc(BY[prize].name)}</b> flies out of Pandora's box. It's yours!`}</p>` : won && !L && !stop ? '<p>You have every card they can give. Pandora is speechless.</p>' : '';
+  const tale = !stop ? '' : won ? (newLand ? `<p><b>${esc(newLand.name)}</b> opens on the map.</p>` : firstStop && r.boss ? '<p><b>You reached the bottom of the box.</b> Every creature is home, and Hope travels in your deck. Pandora promises to keep the lid shut this time.</p>' : firstStop ? `<p style="color:var(--dim)">${esc(r.name)} will now play you in free play, where every win earns a card.</p>` : '<p style="color:var(--dim)">You had already won here. Cards are won in free play.</p>')
+    : `<p class="rule"><b>Pandora:</b> ${esc(r.hint || 'Stuck? Win a few cards from rivals you have already beaten in free play, then come back with a stronger deck.')}</p>`;
+  overlay(`<div class="pfb">${faceOf(r)}</div><h1>${won ? 'You win!' : draw_ ? 'A draw' : r.name + ' wins'}</h1><p>“${esc(say)}”</p><p style="color:var(--dim)">${esc(r.name)} and you: ${tot}</p>
+    ${got}${tale}
+    ${opened ? '<p>You also have your own <b>starter deck</b> now. You can change it whenever you like.</p>' : ''}${grad ? '<p><b>That was the last lesson.</b> The journey begins: the creatures of myth are waiting, land by land.</p>' : ''}
     <div class="btns">${btns.join('')}</div>`, {
-    next: () => startMatch({ kind: 'lesson', who: next.id }), again: () => startMatch(G.mode), map: () => leaveTo(mapScreen), decks: () => leaveTo(deckScreen), menu: () => leaveTo(menu),
+    next: () => startMatch({ kind: 'lesson', who: next.id }), again: () => startMatch(G.mode), map: () => leaveTo(mapScreen), decks: () => leaveTo(deckScreen), menu: () => leaveTo(menu), jr: () => leaveTo(journeyScreen),
+    nx: () => leaveTo(() => { journeyScreen(); stopIntro(onward); }),
     skip1: () => { save.learned++; if (save.learned >= 3) giveStarter(); writeSave(); leaveTo(mapScreen); } });
   for (const c of $('ov').querySelectorAll('.prize .c')) c.onclick = () => {};
 }
@@ -167,16 +191,16 @@ function draw() {
   const S = G.view; if (!S) return; const r = rivalOf(G.mode.who), hi = new Set(G.fx ? G.fx.hi : []), sc = [PD.score(S, 0), PD.score(S, 1)], me = window.Hub && Hub.me && Hub.me();
   const pips = s => `<span class="pips" aria-label="${S.p[s].wins} rounds won">${Array.from({ length: S.need }, (_, i) => `<i class="${i < S.p[s].wins ? 'w' : ''}"></i>`).join('')}</span>`;
   const star = s => S.plain ? '' : `<span class="star ${S.first === s ? 'on' : ''}" title="Abilities happen first this round">${STAR}</span>`;
-  $('rival').innerHTML = `<span class="pf">${PD.face(r.id)}</span><div class="tx"><span class="nmx">${esc(r.name)}</span><small>${S.p[1].hand.length} cards in hand</small></div>${star(1)}${pips(1)}<button class="sc ${sc[1] < sc[0] ? 'behind' : ''}" data-side="1" aria-label="${esc(r.name)} has ${sc[1]}. Tap for details">${sc[1]}</button>`;
+  $('rival').innerHTML = `<span class="pf">${faceOf(r)}</span><div class="tx"><span class="nmx">${esc(r.name)}</span><small>${S.p[1].hand.length} cards in hand</small></div>${star(1)}${pips(1)}<button class="sc ${sc[1] < sc[0] ? 'behind' : ''}" data-side="1" aria-label="${esc(r.name)} has ${sc[1]}. Tap for details">${sc[1]}</button>`;
   $('me').innerHTML = `<div class="tx"><span class="nmx">${esc(me ? me.display : 'You')}</span><small>${S.p[0].deck.length} cards left in deck</small></div>${star(0)}${pips(0)}<button class="sc ${sc[0] < sc[1] ? 'behind' : ''}" data-side="0" aria-label="You have ${sc[0]}. Tap for details">${sc[0]}</button>`;
   for (const s of [0, 1]) {
-    const el = $(s ? 'rrow' : 'mrow'), row = S.p[s].row; let h = row.map(c => card(c.id, { u: c.u, up: c.up, v: PD.val(S, s, c), plain: S.plain, cut: c.cut, guard: PD.steadfast(S, s, c), cls: (hi.has(c.u) ? ` a-${G.fx.kind}` : '') + (S.now[s] === c.u ? ' now' : '') + (G.sel === c.u ? ' sel' : '') })).join('');
+    const el = $(s ? 'rrow' : 'mrow'), row = S.p[s].row; let h = row.map(c => card(c.id, { u: c.u, up: c.up, v: PD.val(S, s, c), plain: S.plain, cut: c.cut, stay: c.st, guard: PD.steadfast(S, s, c), cls: (hi.has(c.u) ? ` a-${G.fx.kind}` : '') + (S.now[s] === c.u ? ' now' : '') + (G.sel === c.u ? ' sel' : '') })).join('');
     const resolving = S.todo.length || S.choice || (G.fx && G.fx.kind === 'round') || S.over, waiting = s && S.picks[1] != null;
     if (waiting) h += card('minotaur', { back: 1 }); else if (!resolving) h += '<span class="slot"></span>';
     el.innerHTML = h; squeeze(el, G.bw, 7);
   }
-  const pl = S.place && BY[S.place.id];
-  $('mid').innerHTML = `<span class="t" aria-label="Turn ${S.turn} of 3">${[1, 2, 3].map(i => `<i class="${i <= S.turn ? 'on' : ''}"></i>`).join('')}</span><span>${pl ? `<b>${esc(pl.name)}:</b> ${esc(pl.text.replace('Place. ', ''))}` : S.maxRounds > 1 ? `Round ${S.round} of 3` : 'One round'}</span>`;
+  const pl = (S.m && S.m.fix && CARDS.find(c => c.place === S.m.fix)) || (S.place && BY[S.place.id]), rl = G.mode.kind === 'stop' && r.short;
+  $('mid').innerHTML = `<span class="t" aria-label="Turn ${S.turn} of 3">${[1, 2, 3].map(i => `<i class="${i <= S.turn ? 'on' : ''}"></i>`).join('')}</span><span>${pl ? `<b>${esc(pl.name)}:</b> ${esc(pl.text.replace('Place. ', ''))}` : (S.maxRounds > 1 ? `Round ${S.round} of 3` : 'One round') + (rl ? ` · <b>${esc(rl)}</b>` : '')}</span>`;
   const H = $('hand'); H.classList.toggle('off', G.busy); H.innerHTML = S.p[0].hand.map(c => card(c.id, { u: c.u, plain: S.plain, v: BY[c.id].n + (S.plain ? 0 : S.p[0].next), cls: G.sel === c.u ? ' sel' : '' })).join(''); squeeze(H, G.hw, 6);
   info(S);
 }
@@ -190,19 +214,24 @@ function info(S) {
 }
 function zoom(id, f) {
   const S = G.view, d = BY[id], plain = f && S.plain, w = plain ? [] : words(d);
-  overlay(`<div class="big">${card(id, { v: f && f.row ? PD.val(S, f.s, f.c) : null, plain })}</div><h1 style="font-size:27px">${esc(d.name)}</h1><p style="color:var(--dim)">${FAMS[d.fam].name} · ${FAMS[d.fam].style}</p><p>${plain ? `Worth ${d.n}.` : d.text ? rich(d.text) : 'No ability, just a big number.'}</p>
+  overlay(`<div class="big">${card(id, { v: f && f.row ? PD.val(S, f.s, f.c) : null, plain })}</div><h1 style="font-size:27px">${esc(d.name)}</h1><p style="color:var(--dim)">${FAMS[d.fam].name} · ${FAMS[d.fam].style}</p><p>${plain ? `Worth ${d.n}.` : d.text ? rich(d.text) : 'No ability, just a big number.'}</p>${!f && known(d) ? `<p class="lore">${esc(LORE[id][0])}. ${esc(LORE[id][1])}</p>` : ''}
     ${f && f.row ? `<table>${PD.parts(S, f.s, f.c).map(p => `<tr><td>${esc(p[0])}</td><td>${p[1] > 0 && p[0] !== 'Its number' ? '+' : ''}${p[1]}</td></tr>`).join('')}</table>` : ''}
     ${w.length ? `<dl>${w.map(k => `<div><dt>${k === 'flip' ? 'Flipped' : k[0].toUpperCase() + k.slice(1)}</dt><dd>${esc(WORDS[k])}</dd></div>`).join('')}</dl>` : ''}<div class="btns"><button class="primary" data-k="x">Close</button></div>`, { x: closeOv });
 }
+function ruleCard() {
+  const r = rivalOf(G.mode.who); if (G.mode.kind !== 'stop' || !r.twist) return;
+  overlay(`<div class="pfb">${faceOf(r)}</div><h1 style="font-size:27px">${esc(r.name)}</h1><p class="rule">${esc(r.twist)}</p><div class="btns"><button class="primary" data-k="x">Close</button></div>`, { x: closeOv });
+}
 function tally(s) {
   const S = G.view, row = S.p[s].row;
-  overlay(`<h1 style="font-size:27px">${s ? esc(rivalOf(G.mode.who).name) + "'s total" : 'Your total'}</h1>${row.length ? `<table>${row.map(c => `<tr><td>${esc(BY[c.id].name)}${c.up ? '' : ' (flipped)'}</td><td>${PD.val(S, s, c)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${PD.score(S, s)}</b></td></tr></table>` : '<p>No cards on the table yet.</p>'}<p style="color:var(--dim)">Tap a card on the table, then Details, to see how its number was made.</p><div class="btns"><button class="primary" data-k="x">Close</button></div>`, { x: closeOv });
+  overlay(`<h1 style="font-size:27px">${s ? esc(rivalOf(G.mode.who).name) + "'s total" : 'Your total'}</h1>${row.length ? `<table>${row.map(c => `<tr><td>${esc(BY[c.id].name)}${c.up ? '' : ' (flipped)'}</td><td>${PD.val(S, s, c)}</td></tr>`).join('')}${s === 1 && S.m && S.m.lead ? `<tr><td>Head start</td><td>${S.m.lead}</td></tr>` : ''}<tr><td><b>Total</b></td><td><b>${PD.score(S, s)}</b></td></tr></table>` : '<p>No cards on the table yet.</p>'}<p style="color:var(--dim)">Tap a card on the table, then Details, to see how its number was made.</p><div class="btns"><button class="primary" data-k="x">Close</button></div>`, { x: closeOv });
 }
 
 /* ---------- input ---------- */
 $('table').addEventListener('click', e => {
   if (e.target.closest('#bPause')) return pause(true); if (G.paused) return;
   const sc = e.target.closest('.sc'); if (sc) return tally(+sc.dataset.side);
+  if (e.target.closest('#rival .pf, #rival .tx')) return ruleCard();
   if (e.target.closest('#bPlay')) return playCard();
   if (e.target.closest('[data-zoom]')) { const f = find(G.sel); if (f) zoom(f.c.id, f); return; }
   const c = e.target.closest('.c[data-u]');
@@ -230,28 +259,28 @@ function feedback() { if (window.Hub && Hub.openFeedback) Hub.openFeedback('pand
 function toHub() { writeSave(); if (window.ONLINE) ONLINE.exit(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { writeSave(); if (!$('table').hidden && $('coach').hidden && !$('ov').classList.contains('on')) pause(true); } });
 addEventListener('pagehide', () => writeSave());
-addEventListener('resize', () => { layout(); draw(); if (coachPlace) coachPlace(); });
+addEventListener('resize', () => { layout(); draw(); fitMap(); if (coachPlace) coachPlace(); });
 
 /* ================= menus ================= */
 function screen(html, on = {}) { const s = $('screen'); s.innerHTML = html; s.scrollTop = 0; for (const k in on) for (const b of s.querySelectorAll('[data-k="' + k + '"]')) b.onclick = () => { SND.tap(); on[k](b); }; }
 function menu() {
-  status('at the main menu'); const fan = ['wolf', 'greenman', 'medusa', 'anansi', 'kitsune'], n = save.learned, fresh = !n && !save.skipped && !save.run;
+  status('at the main menu'); const fan = ['wolf', 'greenman', 'medusa', 'anansi', 'kitsune'], n = save.learned, fresh = !n && !save.skipped && !save.run && !PREVIEW, opening = n < 6 && !save.skipped && !PREVIEW, nx = nextStop();
   screen(`<div class="menu"><div class="fan">${fan.map((i, k) => `<div style="position:absolute;inset:0;transform:rotate(${(k - 2) * 9}deg);transform-origin:50% 190%">${card(i)}</div>`).join('')}</div><h1>Pandora's<br>Deck</h1>
-    <div class="side"><div class="btns">${save.run ? `<button class="primary" data-k="cont">Continue against ${esc(rivalOf(save.run.mode.who).name)}</button>` : ''}
-    <button class="${save.run ? '' : 'primary'}" data-k="play">${fresh ? 'Learn to play' : n < 6 && !save.skipped ? `Lesson ${n + 1}: ${esc(RIVALS[n].title)}` : 'Play'}</button>
-    ${fresh ? '' : '<button data-k="map">Rivals and lessons</button>'}${free() ? '<button data-k="decks">My decks and cards</button>' : ''}</div>
-    <div class="sml"><button class="quiet" data-k="how">How to play</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : ''}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
-    { cont: resumeMatch, map: mapScreen, decks: deckScreen, how: () => howTo(closeOv), skip: skipAll, fb: feedback, hub: toHub,
-      play: () => n < 6 && !save.skipped ? replaceRun(() => startMatch({ kind: 'lesson', who: RIVALS[n].id })) : mapScreen() });
+    <div class="side"><div class="btns">${save.run ? `<button class="primary" data-k="cont">Continue against ${esc(lc(rivalOf(save.run.mode.who).name))}</button>` : ''}
+    <button class="${save.run ? '' : 'primary'}" data-k="play">${fresh ? 'Learn to play' : opening ? `Lesson ${n + 1}: ${esc(RIVALS[n].title)}` : nx ? `Journey: ${esc(nx.name)}` : 'Play'}</button>
+    ${fresh ? '' : `<button data-k="jr">The journey</button><button data-k="map">${free() ? 'Free play' : 'Lessons'}</button>`}${free() ? '<button data-k="decks">My decks and cards</button>' : ''}</div>
+    <div class="sml"><button class="quiet" data-k="how">How to play</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : '<button class="quiet" data-k="book">Journal</button>'}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
+    { cont: resumeMatch, map: mapScreen, jr: journeyScreen, book: journalScreen, decks: deckScreen, how: () => howTo(closeOv), skip: skipAll, fb: feedback, hub: toHub,
+      play: () => opening ? replaceRun(() => startMatch({ kind: 'lesson', who: RIVALS[n].id })) : nx ? journeyScreen() : mapScreen() });
   for (const c of $('screen').querySelectorAll('.fan .c')) { c.tabIndex = -1; c.style.pointerEvents = 'none'; }
 }
 function replaceRun(go) {
   if (!save.run) return go();
-  overlay(`<h1>Start a new match?</h1><p>You have a match in progress against ${esc(rivalOf(save.run.mode.who).name)}. Starting a new one ends it.</p><div class="btns"><button class="primary" data-k="c">Continue that match</button><button data-k="n">Start the new one</button><button data-k="x">Cancel</button></div>`, { c: resumeMatch, n: () => { closeOv(); go(); }, x: closeOv });
+  overlay(`<h1>Start a new match?</h1><p>You have a match in progress against ${esc(lc(rivalOf(save.run.mode.who).name))}. Starting a new one ends it.</p><div class="btns"><button class="primary" data-k="c">Continue that match</button><button data-k="n">Start the new one</button><button data-k="x">Cancel</button></div>`, { c: resumeMatch, n: () => { closeOv(); go(); }, x: closeOv });
 }
 function skipAll() {
-  overlay(`<h1>Skip the lessons?</h1><p>You get a starter deck and can play every rival right away. The lessons stay available if you want them.</p><div class="btns"><button class="primary" data-k="y">Skip them</button><button data-k="x">Keep the lessons</button></div>`,
-    { y: () => { save.skipped = true; giveStarter(); writeSave(); closeOv(); mapScreen(); }, x: closeOv });
+  overlay(`<h1>Skip the lessons?</h1><p>You get a starter deck and can set out on the journey right away. The lessons stay available if you want them.</p><div class="btns"><button class="primary" data-k="y">Skip them</button><button data-k="x">Keep the lessons</button></div>`,
+    { y: () => { save.skipped = true; giveStarter(); writeSave(); closeOv(); journeyScreen(); }, x: closeOv });
 }
 function howTo(back) {
   overlay(`<h1>How to play</h1><dl><div><dt>Each turn</dt><dd>You both pick a card in secret, then reveal together. You draw one new card every turn.</dd></div><div><dt>Each round</dt><dd>After three turns, the higher total wins the round. Then the table is cleared, but you keep your hand.</dd></div><div><dt>The match</dt><dd>First to win two rounds. A tied round counts for both of you.</dd></div><div><dt>The gold star</dt><dd>That player's abilities happen first this round. It swaps every round.</dd></div>
@@ -259,19 +288,60 @@ function howTo(back) {
 }
 function mapScreen() {
   status('choosing a rival'); const lv = save.level || 0;
-  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>Rivals</h2></div>${free() ? `<div class="seg" role="group" aria-label="Difficulty">${LEVELS.map((l, i) => `<button data-k="lv" data-i="${i}" class="${i === lv ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-    <div class="list">${RIVALS.map((r, i) => { const m = met(r), cur = i === save.learned && !save.skipped, w = save.wins[r.id] || 0, left = [...new Set(r.deck)].filter(c => (save.coll[c] || 0) < 2).length;
-      return `<div class="rv ${m || cur ? '' : 'lock'}"><span class="pf">${PD.face(r.id)}</span><div><h3>${esc(r.name)}</h3><p>${m ? (free() ? `${w} win${w === 1 ? '' : 's'}${save.clever[r.id] ? ', beaten at Clever' : ''}. ${left ? `${left} card${left > 1 ? 's' : ''} left to win` : 'You have all their cards'}` : esc(r.role)) : `Lesson ${i + 1}: ${esc(r.teach)}`}</p></div>
-        <div class="act">${m ? (free() ? `<button class="primary" data-k="vs" data-r="${r.id}">Play</button>` : '') + `<button class="quiet" data-k="les" data-r="${r.id}">Lesson</button>` : cur ? `<button class="primary" data-k="les" data-r="${r.id}">Start</button>` : ''}</div></div>`; }).join('')}</div>
-    ${free() ? `<p style="color:var(--dim)">You're playing with <b style="color:var(--ink)">${esc(activeDeck().name)}</b>. Every win earns a card from that rival's deck.</p>` : '<p style="color:var(--dim)">After lesson 3 you get your own deck and can play these rivals freely.</p>'}</div>`,
-    { back: menu, lv: b => { save.level = +b.dataset.i; writeSave(); mapScreen(); }, les: b => replaceRun(() => startMatch({ kind: 'lesson', who: b.dataset.r })),
-      vs: b => { const e = PD.check(activeDeck().cards); if (e) return overlay(`<h1>Your deck isn't ready</h1><p>${esc(activeDeck().name)}: ${esc(e)}.</p><div class="btns"><button class="primary" data-k="d">Fix it</button><button data-k="x">Close</button></div>`, { d: () => { closeOv(); editDeck(activeDeck()); }, x: closeOv }); replaceRun(() => startMatch({ kind: 'rival', who: b.dataset.r, level: save.level || 0 })); } });
+  const row = (r, i) => { const human = i != null, m = human ? met(r) : true, cur = human && i === save.learned && !save.skipped, w = save.wins[r.id] || 0, left = [...new Set(r.deck)].filter(c => (save.coll[c] || 0) < 2).length, rc = human && CARDS.find(c => c.from === r.id), got = rc && (save.coll[rc.id] || 0);
+    return `<div class="rv ${m || cur ? '' : 'lock'}"><span class="pf">${faceOf(r)}</span><div><h3>${esc(r.name)}</h3><p>${m ? (free() ? `${w} win${w === 1 ? '' : 's'}${save.clever[r.id] ? ', beaten at Clever' : ''}. ${left ? `${left} card${left > 1 ? 's' : ''} left to win` : 'You have all their cards'}${rc ? `<br>Rare card: ${got ? esc(rc.name) : '???'} (Fair or Clever)` : ''}` : esc(r.role)) : `Lesson ${i + 1}: ${esc(r.teach)}`}</p></div>
+      <div class="act">${m ? (free() ? `<button class="primary" data-k="vs" data-r="${r.id}">Play</button>` : '') + (human ? `<button class="quiet" data-k="les" data-r="${r.id}">Lesson</button>` : '') : cur ? `<button class="primary" data-k="les" data-r="${r.id}">Start</button>` : ''}</div></div>`; };
+  const lands = free() ? LANDS.map(l => [l, l.all.filter(f => save.camp[f.id])]).filter(x => x[1].length) : [];
+  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>${free() ? 'Free play' : 'Lessons'}</h2>${free() ? '<button data-k="jr">Journey</button>' : ''}</div>${free() ? `<div class="seg" role="group" aria-label="Difficulty">${LEVELS.map((l, i) => `<button data-k="lv" data-i="${i}" class="${i === lv ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+    ${free() ? '<h3 class="fh">Friends</h3>' : ''}<div class="list">${RIVALS.map(row).join('')}</div>
+    ${lands.map(([l, fs]) => `<h3 class="fh">${esc(l.name)}</h3><div class="list">${fs.map(f => row(f)).join('')}</div>`).join('')}
+    ${free() ? `<p style="color:var(--dim)">You're playing with <b style="color:var(--ink)">${esc(activeDeck().name)}</b>. Every win earns a card from that rival's deck. Each rival you beat on the journey joins this list.</p>` : '<p style="color:var(--dim)">After lesson 3 you get your own deck and can play these rivals freely.</p>'}</div>`,
+    { back: menu, jr: journeyScreen, lv: b => { save.level = +b.dataset.i; writeSave(); mapScreen(); }, les: b => replaceRun(() => startMatch({ kind: 'lesson', who: b.dataset.r })),
+      vs: b => { if (deckProblem()) return; replaceRun(() => startMatch({ kind: 'rival', who: b.dataset.r, level: save.level || 0 })); } });
+}
+function deckProblem() {
+  const e = PD.check(activeDeck().cards); if (!e) return false;
+  overlay(`<h1>Your deck isn't ready</h1><p>${esc(activeDeck().name)}: ${esc(e)}.</p><div class="btns"><button class="primary" data-k="d">Fix it</button><button data-k="x">Close</button></div>`, { d: () => { closeOv(); editDeck(activeDeck()); }, x: closeOv }); return true;
+}
+
+/* ---------- the journey ---------- */
+function journeyScreen() {       // one illustrated map; the stops are buttons laid over the drawing (art-map.js says where)
+  status('on the journey'); const cur = nextStop(), M = PD.MAP, opening = !openingDone(), at = opening ? Math.min(5, save.learned) : 6 + Object.values(FOES).filter(f => save.camp[f.id]).length;
+  const pin = ([x, y]) => `style="left:${(x / M.W * 100).toFixed(2)}%;top:${(y / M.H * 100).toFixed(3)}%"`;
+  const node = (f, i) => { const done = !!save.camp[f.id], open = stopOpen(f); return `<button class="nd ${done ? 'done' : open ? 'cur' : 'lock'}${f.boss ? ' boss' : ''}" ${pin(M.lands[f.k][i])} data-k="stop" data-s="${f.id}" ${open ? '' : 'disabled'} aria-label="${open ? esc(f.name) : 'Locked stop'}${done ? ', beaten' : ''}"><span class="pf">${open ? faceOf(f) : '<i>?</i>'}</span><small>${open ? esc(BY[f.card].name) : ''}</small></button>`; };
+  const les = RIVALS.map((r, i) => { const ok = save.skipped || i <= save.learned; return `<button class="nd ${save.skipped || i < save.learned ? 'done' : ok ? 'cur' : 'lock'}" ${pin(M.lessons[i])} data-k="les" data-r="${r.id}" ${ok ? '' : 'disabled'} aria-label="Lesson with ${esc(r.name)}"><span class="pf">${PD.face(r.id)}</span><small>${esc(r.name)}</small></button>`; }).join('');
+  const title = [['The opening', opening ? `${save.learned} of 6 lessons` : 'Done']].concat(LANDS.map((l, k) => { const n = l.all.filter(f => save.camp[f.id]).length; return [landOpen(k) || k < LANDS.length - 1 ? l.name : '???', !landOpen(k) ? 'Uncharted' : n === l.all.length ? 'Done' : `${n} of ${l.all.length}`]; }));
+  const here = cur ? LANDS[cur.k] : null, line = opening ? 'Six lessons with friends first. Then we set sail.' : here ? here.say : 'Every creature is home. Thank you, traveller.';
+  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>Journey</h2><button data-k="book">Journal</button></div>
+    <div class="mapbox" id="mapbox">${PD.map({ open: LANDS.map((l, k) => landOpen(k)), cur: opening ? -1 : cur ? cur.k : -2, at, title, all: PREVIEW })}${les}${LANDS.map(l => l.all.map(node).join('')).join('')}</div>
+    <div class="guide"><span class="pf">${PD.face('pandora')}</span><p>${esc(line)}</p>${opening ? `<button class="primary" data-k="les" data-r="${RIVALS[Math.min(5, save.learned)].id}">Lesson ${Math.min(6, save.learned + 1)}</button>` : cur ? `<button class="primary" data-k="stop" data-s="${cur.id}">Next stop</button>` : ''}</div></div>`,
+    { back: menu, book: journalScreen, les: b => replaceRun(() => startMatch({ kind: 'lesson', who: b.dataset.r })), stop: b => stopIntro(FOES[b.dataset.s]) });
+  fitMap();
+  const s = $('screen'), box = $('mapbox'), pt = opening ? M.lessons[at] : cur ? M.lands[cur.k][cur.j] : M.lands[5][0], y = k => box.offsetTop + k / M.H * box.offsetHeight - s.clientHeight * .52;
+  box.style.setProperty('--oy', (pt[1] / M.H * 100).toFixed(1) + '%'); s.scrollTop = y(pt[1] - 230); requestAnimationFrame(() => s.scrollTo({ top: y(pt[1]), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }));   // drift down to where you are
+}
+function fitMap() { const b = $('mapbox'); if (!b) return; const u = b.clientWidth / PD.MAP.W; b.style.setProperty('--tk', Math.round(Math.max(36, 46 * u)) + 'px'); b.style.setProperty('--lb', Math.max(10, 10.5 * u).toFixed(1) + 'px'); }
+function stopIntro(f) {
+  const d = activeDeck(), e = PD.check(d.cards), l = LANDS[f.k], done = save.camp[f.id];
+  overlay(`<div class="pfb">${faceOf(f)}</div><h1>${esc(f.name)}</h1><p style="color:var(--dim)">${f.boss ? (LANDS[f.k + 1] ? 'Guardian of ' + esc(l.name) : 'The last one in the box') : `${esc(l.name)}, stop ${f.j + 1} of ${l.all.length}`} · plays ${LEVELS[f.lv]}</p><p>“${esc(f.hi)}”</p>
+    ${f.twist ? `<p class="rule"><b>${f.boss ? "The guardian's rule" : 'Here'}:</b> ${esc(f.twist)}</p>` : ''}
+    <p style="color:var(--dim)">${done ? 'Already beaten. Play again for fun: cards are won in free play.' : f.boss ? `Win to earn <b style="color:var(--ink)">${esc(BY[f.card].name)}</b>, a card nobody else has.` : 'Win to earn one of their cards.'}<br>Your deck: <b style="color:var(--ink)">${esc(d.name)}</b>${e ? ` <span style="color:#ffb39c">(${esc(e)})</span>` : ''}</p>
+    <div class="btns"><button class="primary" data-k="go">Start</button><button data-k="dk">Change my deck</button><button data-k="x">Back</button></div>`,
+    { go: () => { if (deckProblem()) return; replaceRun(() => startMatch({ kind: 'stop', who: f.id, level: f.lv })); }, dk: () => { closeOv(); deckScreen(); }, x: closeOv });
+}
+function journalScreen() {
+  status('reading the journal'); const k = CARDS.filter(known).length;
+  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>Journal</h2><button data-k="jr">Journey</button></div><p style="color:var(--dim)">${k} of ${CARDS.length} pages filled. Each one tells where a creature or curio comes from.</p>
+    ${Object.entries(FAMS).map(([f, F]) => `<h3 class="fh">${F.name}</h3><div class="list">${CARDS.filter(c => c.fam === f).map(c => known(c) ? `<div class="jl">${card(c.id, { id: 1 })}<div><h3>${esc(c.name)}</h3><small>${esc(LORE[c.id][0])}</small><p>${esc(LORE[c.id][1])}</p></div></div>`
+      : `<div class="jl un"><span class="q">?</span><div><h3>Not found yet</h3><p>${c.from ? (c.from[1] === '_' ? 'A guardian keeps this one.' : 'A rare prize from a friend.') : 'Win this card to fill the page.'}</p></div></div>`).join('')}</div>`).join('')}</div>`,
+    { back: menu, jr: journeyScreen });
+  for (const c of $('screen').querySelectorAll('.jl .c')) c.onclick = () => zoom(c.dataset.id);
 }
 
 /* ---------- decks ---------- */
 function deckScreen() {
   status('building a deck'); const own = CARDS.filter(c => save.coll[c.id]).length;
-  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>My decks</h2><button data-k="map">Rivals</button></div><p>You have ${own} of 40 different cards.</p>
+  screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>My decks</h2><button data-k="map">Rivals</button></div><p>You have ${own} of ${CARDS.length} different cards.</p>
     <div class="list">${save.decks.map(d => { const e = PD.check(d.cards), on = d === activeDeck(), f = {}; d.cards.forEach(i => { const k = BY[i].fam; if (k !== 'any') f[k] = (f[k] || 0) + 1; }); const top = Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => FAMS[x[0]].name).join(' and ');
       return `<div class="dk ${on ? 'on' : ''}"><div><h3>${esc(d.name)}</h3><p>${top || 'Empty'} · ${PD.points(d.cards)} of 60 points${e ? ` · <span style="color:#ffb39c">${esc(e)}</span>` : ''}</p></div><div class="btns">${on ? '<button disabled style="opacity:.8">In use</button>' : `<button class="primary" data-k="use" data-d="${d.id}">Use this</button>`}<button data-k="edit" data-d="${d.id}">Change</button>${save.decks.length > 1 ? `<button class="quiet" data-k="del" data-d="${d.id}">Delete</button>` : ''}</div></div>`; }).join('')}</div>
     <div class="top">${save.decks.length < 8 ? '<button data-k="new">New deck</button><button data-k="auto">Build one for me</button>' : ''}</div></div>`,
@@ -307,7 +377,7 @@ window.PDTEST = { G, startMatch, get save() { return save; } };
 (async () => {
   layout(); let s = null;
   if (window.ONLINE) { try { s = await ONLINE.boot(); } catch (e) {} } else try { s = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {}
-  if (s) save = Object.assign(save, s); if (free()) giveStarter();
+  if (s) save = Object.assign(save, s); if (free() || PREVIEW) giveStarter();
   if (save.run && (!save.run.S || !save.run.mode || !rivalOf(save.run.mode.who))) save.run = null;
   menu();
 })();

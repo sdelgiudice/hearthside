@@ -17,7 +17,7 @@
     if (!a || !b) return a || b || null;
     const r = (b.runAt || 0) > (a.runAt || 0) ? b : a, gone = [...new Set([...(a.gone || []), ...(b.gone || [])])], decks = {};
     for (const d of [...(a.decks || []), ...(b.decks || [])]) if (!gone.includes(d.id) && (!decks[d.id] || (d.at || 0) > (decks[d.id].at || 0))) decks[d.id] = d;
-    return { ...a, ...b, learned: Math.max(a.learned || 0, b.learned || 0), skipped: !!(a.skipped || b.skipped), started: !!(a.started || b.started), coll: maxMap(a.coll, b.coll), wins: maxMap(a.wins, b.wins), clever: maxMap(a.clever, b.clever), seen: maxMap(a.seen, b.seen),
+    return { ...a, ...b, learned: Math.max(a.learned || 0, b.learned || 0), skipped: !!(a.skipped || b.skipped), started: !!(a.started || b.started), coll: maxMap(a.coll, b.coll), wins: maxMap(a.wins, b.wins), clever: maxMap(a.clever, b.clever), camp: maxMap(a.camp, b.camp), seen: maxMap(a.seen, b.seen),
       decks: Object.values(decks), gone, active: r.active, level: r.level, mute: r.mute, run: r.run || null, runAt: r.runAt || 0 };
   }
   async function push() {
@@ -48,7 +48,9 @@
         Hub.postScore({ game: GAME, board: 'wins', heroId: me.id, hero: me.display, value: d.wins, diff: d.level }).catch(() => {});
         Hub.postScore({ game: GAME, board: 'cards', heroId: me.id, hero: me.display, value: d.cards }).catch(() => {});
         if (d.firstClever) feed('boss', `beat ${d.rival} at their cleverest in ${NAME}.`);
-        if (d.complete) feed('loot', `collected all 40 cards in ${NAME}!`);
+        if (d.complete) feed('loot', `collected all ${d.of} cards in ${NAME}!`);
+        if (d.stops) Hub.postScore({ game: GAME, board: 'journey', heroId: me.id, hero: me.display, value: d.stops }).catch(() => {});
+        if (d.guardian) feed('boss', d.guardian.last ? `reached the bottom of the box and won Hope in ${NAME}!` : `beat ${d.guardian.name}, guardian of ${d.guardian.land}, in ${NAME}.`);
       }
       if (kind === 'graduate') feed('level', `finished all six lessons in ${NAME}.`);
     },
