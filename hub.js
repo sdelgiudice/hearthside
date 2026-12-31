@@ -73,7 +73,7 @@ function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main')
 const ROOM=`${ART.defs}<div id="floor"></div><div id="cut" aria-hidden="true"></div>
   <h1 id="sign" class="lamp" aria-label="Hearthside">${ART.lamp()}</h1>
   <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="pc" aria-label="House chat"></section><section id="news" aria-label="The Daily"></section><section id="ideas" aria-label="Suggestion box and family call"></section>
-  <section id="pegs" aria-label="Away"></section><section id="snaps" aria-label="Photos"></section>
+  <section id="pegs" aria-label="Away"></section><section id="snaps" aria-label="Newest photos"></section><section id="album" aria-label="Photo album"></section>
   <div id="win" role="img"></div><div id="kin"></div><div id="wall"><div id="cal"></div><div id="posts" aria-label="Posters"></div></div><div id="swagL" aria-hidden="true"></div><div id="swagR" aria-hidden="true"></div><div id="boom" aria-hidden="true">${ART.boom()}</div><div id="bean" aria-hidden="true">${ART.bean()}</div><div id="fl"></div><div id="eggs"></div>`;
 let wide=true,onTV=null;
 const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.test(a.tagName)};
@@ -116,9 +116,11 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
   /* pegs: people who are away, and always one empty peg for someone new */
   const pm=off.length>4?3:off.length,peg=off.slice(0,pm);
   put('#pegs',`<div class="rail"></div><div class="row">${peg.map(p=>`<button class="peg" data-act="who" data-id="${esc(p.id)}" aria-label="${esc(p.display)} is away"><span class="nm" style="font-size:${Math.max(14,nameSize(p.display,18,66))}px">${esc(p.display)}</span>${ART.hung(color(p))}</button>`).join('')}${off.length>pm?`<button class="peg" data-tab2="friends"><span class="nm" style="font-size:18px">+${off.length-pm} more</span>${ART.hung('#8a7a6a')}</button>`:''}<button class="peg" data-act="invite" aria-label="Invite someone new"><span class="nm" style="font-size:18px">invite</span>${ART.spare()}</button></div>`);
-  /* photos pegged to a string, newest first, and one empty spot to add yours */
-  const pics=notes().filter(x=>x.photo),N=pics.slice(0,3),sag=N.length<2?[8,14]:N.length<3?[8,14,8]:[7,13,13,7];
-  put('#snaps',photosOK||N.length?`<svg class="twine" viewBox="0 0 340 30" preserveAspectRatio="none" aria-hidden="true"><path d="M3 4Q170 30 337 4" fill="none" stroke="#f0dcae" stroke-width="2.500" vector-effect="non-scaling-stroke"/></svg><div class="hang">${N.map((x,i)=>`<button class="pol" data-act="note" data-id="${x.id}" style="--y:${sag[i]}px;--r:${[-3,2,-1.500][i]}deg" aria-label="Photo from ${esc(who(x.user_id))}${x.meta.note?': '+esc(x.meta.note):''}">${img(x,'thumb')}<span>${esc(who(x.user_id))}${x.hearts.length?` <i>♥${x.hearts.length}</i>`:''}</span></button>`).join('')}${photosOK?`<button class="pol blank" data-act="write" style="--y:${sag[N.length]}px;--r:2deg"><b>+</b><span>${N.length?'add a photo':'hang the first photo'}</span></button>`:''}</div>${pics.length>3?'<button class="allpics" data-tab2="feed">See all the photos</button>':''}`:'');
+  /* one long string: a spot to add yours, then the 12 newest photos. It slides sideways. Every photo is also in the album. */
+  const pics=notes().filter(x=>x.photo),N=pics.slice(0,12),many=N.length+(photosOK?1:0),span=many>4?4:many,step=wide?86:109,end=many>4?Math.ceil(many/4)*4:many,dip=i=>{const t=(i%span+.5)/span;return Math.round(52*t*(1-t))+1},was=($('#snaps .hang')||{}).scrollLeft||0,wasH=$('#snaps')._h;
+  put('#snaps',many?`<div class="hang" tabindex="-1"><div class="line" style="width:${many*step}px"><svg class="twine" viewBox="0 0 ${many*step} 30" width="${many*step}" height="30" aria-hidden="true"><path d="M0 4${Array.from({length:end/span},()=>`q${span*step/2} 26 ${span*step} 0`).join('')}" fill="none" stroke="#f0dcae" stroke-width="2.500"/>${Array.from({length:end/span+1},(_,i)=>`<circle cx="${Math.min(Math.max(i*span*step,4),many*step-4)}" cy="4" r="3.500" fill="#d9a441"/>`).slice(0,many%span?-1:undefined).join('')}</svg>${photosOK?`<button class="pol blank" data-act="write" style="--y:${dip(0)}px;--r:-2deg"><b>+</b><span>${N.length?'add a photo':'hang the first photo'}</span></button>`:''}${N.map((x,i)=>`<button class="pol" data-act="note" data-id="${x.id}" style="--y:${dip(i+(photosOK?1:0))}px;--r:${[2,-2.5,1.5,-1.5,2.5][i%5]}deg" aria-label="Photo from ${esc(who(x.user_id))}${x.meta.note?': '+esc(x.meta.note):''}">${img(x,'thumb')}<span>${esc(who(x.user_id))}${x.hearts.length?` <i>♥${x.hearts.length}</i>`:''}</span></button>`).join('')}</div></div><button class="tug l" data-act="tug" data-by="-1" aria-label="Newer photos" hidden>‹</button><button class="tug r" data-act="tug" data-by="1" aria-label="Older photos" hidden>›</button>`:'');
+  if($('#snaps')._h!==wasH&&$('#snaps .hang')){const h=$('#snaps .hang');h.scrollLeft=was;h.addEventListener('scroll',tugs,{passive:true});h.addEventListener('wheel',e=>{if(wide&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){e.preventDefault();h.scrollLeft+=e.deltaY}},{passive:false})}tugs();
+  put('#album',pics.length?`<button class="albumb" data-tab2="feed" aria-label="Photo album, ${pics.length} photo${pics.length>1?'s':''}"><span class="bk">${ART.album()}<span class="sticker">Photo album</span></span></button>`:'');
   develop();
   rPc();
   put('#news',paperTile());put('#ideas',boxTile()+callTile());$('#stage').classList.toggle('rings',!!$('#ideas .phone'));$('#stage').classList.toggle('press',!!$('#news button'));put('#cal',calTile());put('#posts',wallPosters());hangArt();const swag=fete.swag&&!(dress.kin&&folks.length>4);put('#swagL',swag?fete.swag(0):'');put('#swagR',swag?fete.swag(1):'');
@@ -160,6 +162,9 @@ function funny(){const M=S.members,F=S.feed,out=[],top=(t,art,why,f,src)=>{const
   if(nu)out.push({t:'Newest Player',art:'fries',p:nu,why:`Joined ${ago(nu.created_at)}. Save them a spot on the couch.`});
   return out}
 
+/* the little arrows at each end of the photo string (laptops) */
+function tugs(){const h=$('#snaps .hang');if(!h)return;$('.tug.l').hidden=h.scrollLeft<8;$('.tug.r').hidden=h.scrollLeft>h.scrollWidth-h.clientWidth-8}
+
 /* ---- the shelf opens when a mouse rests on the spines, a finger slides across them, or a spine is tapped ---- */
 let shelfT=0;
 function shelfOpen(on){const e=$('#shelf');clearTimeout(shelfT);if(e&&e.classList.contains('open')!==on){e.classList.toggle('open',on);e.querySelectorAll('.side').forEach(b=>b.setAttribute('aria-expanded',on))}}
@@ -176,7 +181,7 @@ let photosOK=false;const film=new Map(),PIC=/^data:image\/jpeg;base64,[A-Za-z0-9
 const img=(x,size)=>x.photo?`<img class="${size==='thumb'?'thumb':'print'}" data-photo="${x.photo}" data-size="${size}" alt="Photo from ${esc(who(x.user_id))}"${size==='thumb'?'':` style="aspect-ratio:${x.ratio}"`}>`:'';
 const eye=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){eye.unobserve(v.target);load(v.target)}}),{rootMargin:'300px',scrollMargin:'300px'});
 function develop(){document.querySelectorAll('img[data-photo]:not([src])').forEach(i=>film.has(i.dataset.size+i.dataset.photo)?load(i):eye.observe(i))}
-async function load(i){const k=i.dataset.size+i.dataset.photo;if(!film.has(k)){film.set(k,Hub.photo(+i.dataset.photo,i.dataset.size).catch(()=>null));if(film.size>60)film.delete(film.keys().next().value)}
+async function load(i){const k=i.dataset.size+i.dataset.photo;if(!film.has(k)){film.set(k,Hub.photo(+i.dataset.photo,i.dataset.size).catch(()=>null));const big=[...film.keys()].filter(x=>x.startsWith('img'));if(big.length>20)film.delete(big[0]);if(film.size>500)film.delete(film.keys().next().value)}
   const p=film.get(k),d=await p;if(d&&PIC.test(d))i.src=d;else{if(film.get(k)===p)film.delete(k);i.classList.add('lost')}}
 async function shrink(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();
     const at=(max,q)=>{const s=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)};
@@ -210,6 +215,8 @@ const ACT={...EXTRA,
     open(`<h2>Asked!</h2><p>${esc(p.display)} just got a pop-up with a <b>Join</b> button.</p><p>${drop?`Head in, and you'll see them when they arrive.`:`Go in and open a live match. ${esc(k.how||'')} ${esc(p.display)} is taken to it after tapping Join.`}</p><button class="primary" data-act="play" data-id="${g.id}">Go to ${esc(g.name)}</button> <button class="ghost" data-act="close">Stay here</button>`)},
   scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
   flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
+  tug(d){const h=$('#snaps .hang');h.scrollBy({left:d.by*(h.clientWidth-90),behavior:'smooth'})},
+  turn(d){noteSheet(+d.id);const b=sheet.querySelector(`[data-by="${d.by}"]:not([disabled])`)||sheet.querySelector('.turn button:not([disabled])');if(b)b.focus()},
   write(){open(`<h2>Hang a photo</h2><form data-form="note">${compose()}</form>`)},
   note(d){noteSheet(+d.id)},
   async heart(d){const x=notes().find(n=>n.id===+d.id);if(!x)return;await social('heart','hearted a photo',{to:x.id,on:!x.hearts.includes(Hub.me().id)})},
@@ -228,14 +235,23 @@ const hearth=x=>{const mine=x.hearts.includes(Hub.me().id);return`<button class=
 const thread=x=>`<div class="nhead">${av(prof(x.user_id),'sm')}<b>${esc(who(x.user_id))}</b><small class="dim">${ago(x.created_at)}</small></div>${img(x,'img')}${x.meta.note?`<p class="ntext">${esc(x.meta.note)}</p>`:''}${x.replies.map(r=>`<p class="reply"><b>${esc(who(r.user_id))}</b> ${esc(r.meta.note)}</p>`).join('')}
   <div class="nacts">${hearth(x)}${x.user_id===Hub.me().id?`<button class="link" data-act="unnote" data-id="${x.id}">Take down</button>`:''}</div>
   <form class="row" data-form="reply" data-id="${x.id}"><input maxlength="200" placeholder="Write back" aria-label="Write back"><button class="sm">Send</button></form>`;
-function noteSheet(id){const x=notes().find(n=>n.id===id);if(!x)return sheet.close();open(thread(x));sheet.dataset.note=id}
+function noteSheet(id){const x=notes().find(n=>n.id===id);if(!x)return sheet.close();const P=x.photo?notes().filter(n=>n.photo):[],i=P.indexOf(x),to=(j,t,l)=>`<button class="ghost" data-act="turn" data-by="${j-i}" ${P[j]?`data-id="${P[j].id}"`:'disabled'} aria-label="${l}">${t}</button>`;
+  open((P.length>1?`<div class="turn">${to(i-1,'‹','Newer photo')}<span>${i+1} of ${P.length}</span>${to(i+1,'›','Older photo')}</div>`:'')+thread(x));sheet.dataset.note=id}
+/* in a photo's close-up, swipe or use the arrow keys for the next one */
+let sx=0,sy=0;const turnBy=n=>{const b=sheet.querySelector(`.turn [data-by="${n}"]:not([disabled])`);if(b)b.click()};
+sheet.addEventListener('touchstart',e=>{const t=e.touches[0];sx=e.touches.length===1&&e.target.closest('.print')?t.clientX:0;sy=t.clientY},{passive:true});
+sheet.addEventListener('touchend',e=>{if(!sx)return;const t=e.changedTouches[0],dx=t.clientX-sx;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(t.clientY-sy)*1.5)turnBy(dx<0?1:-1);sx=0},{passive:true});
+sheet.addEventListener('keydown',e=>{if(!typing()&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))turnBy(e.key==='ArrowRight'?1:-1)});
 
 /* Notes, replies, hearts and take-downs are all rows in the activity table; this folds them together.
    A take-down only counts when it comes from the person who wrote the note. */
-function notes(){const W=S.wall,str=v=>typeof v==='string'&&v,gone=new Set(W.filter(r=>r.kind==='unnote'&&r.meta).map(r=>r.user_id+'|'+r.meta.to));
-  return W.filter(r=>r.kind==='note'&&r.meta&&(str(r.meta.note)||r.meta.photo>0)&&!gone.has(r.user_id+'|'+r.id)).map(r=>{const h={};
-    for(const x of W)if(x.kind==='heart'&&x.meta&&x.meta.to===r.id&&!(x.user_id in h))h[x.user_id]=!!x.meta.on;// newest first, so the first one seen is current
-    const n=v=>Number.isFinite(+v)&&+v>0?+v:0;return Object.assign({},r,{photo:n(r.meta.photo),ratio:n(r.meta.w)&&n(r.meta.h)?n(r.meta.w)+'/'+n(r.meta.h):'4/3',hearts:Object.keys(h).filter(k=>h[k]),replies:W.filter(x=>x.kind==='reply'&&x.meta&&x.meta.to===r.id&&str(x.meta.note)).reverse()})})}
+let wallOf=null,noteL=[];
+function notes(){const W=S.wall;if(W===wallOf)return noteL;const str=v=>typeof v==='string'&&v,gone=new Set(),H=new Map(),R=new Map(),at=(M,k,v)=>M.has(k)?M.get(k).push(v):M.set(k,[v]);
+  for(const r of W){if(!r.meta)continue;if(r.kind==='unnote')gone.add(r.user_id+'|'+r.meta.to);else if(r.kind==='heart')at(H,r.meta.to,r);else if(r.kind==='reply'&&str(r.meta.note))at(R,r.meta.to,r)}
+  const n=v=>Number.isFinite(+v)&&+v>0?+v:0;wallOf=W;
+  return noteL=W.filter(r=>r.kind==='note'&&r.meta&&(str(r.meta.note)||r.meta.photo>0)&&!gone.has(r.user_id+'|'+r.id)).map(r=>{const h={};
+    for(const x of H.get(r.id)||[])if(!(x.user_id in h))h[x.user_id]=!!x.meta.on;// newest first, so the first one seen is current
+    return Object.assign({},r,{photo:n(r.meta.photo),ratio:n(r.meta.w)&&n(r.meta.h)?n(r.meta.w)+'/'+n(r.meta.h):'4/3',hearts:Object.keys(h).filter(k=>h[k]),replies:(R.get(r.id)||[]).slice().reverse()})})}
 async function social(kind,text,meta){try{await Hub.postActivity({game:'hub',kind,text,meta});await refresh('wall');render();if(sheet.open&&sheet.dataset.note)noteSheet(+sheet.dataset.note);return true}catch(e){fail(e);return false}}
 
 /* ---------------- boards ---------------- */
@@ -265,10 +281,12 @@ function rFriends(m){const me=Hub.me(),fr=myF(),inc=incoming(),out=outgoing(),fi
 /* ---------------- feed ---------------- */
 function feedList(L){return L.length?`<div class="list feed">${L.map(a=>{const p=a.profiles||prof(a.user_id)||{};const g=GAMES.find(x=>x.id===a.game);
   return`<div class="item k-${esc(a.kind)}">${av(p,'sm')}<div class="body"><b>${esc(p.display||'?')}</b> ${esc(a.text)}${g?` <span class="dim small">· ${esc(g.name)}</span>`:''}</div><span class="time">${ago(a.created_at)}</span></div>`}).join('')}</div>`:`<div class="empty">Nothing yet. Boss kills, legendary finds and Hardcore deaths will show up here.</div>`}
-function rFeed(m){const N=notes(),P=N.filter(x=>x.photo),old=N.filter(x=>!x.photo),draft=m.querySelector('.compose'),wasOpen=(m.querySelector('.oldnotes')||{}).open,cards=L=>L.map(x=>`<article class="card note">${thread(x)}</article>`).join('');
-  m.innerHTML=`<h1>Photos</h1>${photosOK?`<form class="card compose" data-form="note">${compose()}</form>`:''}
-  <div class="notes">${P.length?cards(P):'<div class="empty">No photos on the string yet.</div>'}</div>
-  ${old.length?`<details class="oldnotes"${wasOpen?' open':''}><summary>Notes from the old blackboard (${old.length})</summary><div class="notes">${cards(old)}</div></details>`:''}`;if(draft&&m.querySelector('.compose'))m.querySelector('.compose').replaceWith(draft);// keep a half-finished photo when the page updates
+/* the photo album: every photo, on a page for each month, newest first */
+function rFeed(m){const N=notes(),P=N.filter(x=>x.photo),old=N.filter(x=>!x.photo),M=new Map();for(const x of P){const k=new Date(x.created_at).toLocaleDateString('en-US',{month:'long',year:'numeric'});M.has(k)?M.get(k).push(x):M.set(k,[x])}
+  const html=`<h1>Photo album</h1>${photosOK?'<p><button class="primary" data-act="write">Add a photo</button></p>':''}
+  ${P.length?[...M].map(([k,L])=>`<section class="leaf"><h2>${k}</h2><div class="prints">${L.map(x=>`<button data-act="note" data-id="${x.id}" aria-label="Photo from ${esc(who(x.user_id))}${x.meta.note?': '+esc(x.meta.note):''}"><span class="mount">${img(x,'thumb')}</span><span class="by">${esc(who(x.user_id))}${x.hearts.length?` <i>♥${x.hearts.length}</i>`:''}</span></button>`).join('')}</div></section>`).join(''):'<div class="empty">No photos in the album yet.</div>'}
+  ${old.length?`<details class="oldnotes"><summary>Notes from the old blackboard (${old.length})</summary><div class="notes">${old.map(x=>`<article class="card note">${thread(x)}</article>`).join('')}</div></details>`:''}`,was=m.querySelector('#pages');
+  if(!was||was._h!==html){const o=m.querySelector('.oldnotes[open]');m.innerHTML=`<div id="pages">${html}</div>`;$('#pages')._h=html;if(o&&m.querySelector('.oldnotes'))m.querySelector('.oldnotes').open=true}
   wire(m);develop()}
 
 /* ---------------- profile ---------------- */

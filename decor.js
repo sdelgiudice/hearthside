@@ -69,7 +69,7 @@ function kin(id,people,wide){if(!KIN[id])return'';const max=6,L=people.length>ma
   const all=L.map((p,i)=>`<div class="k k${i}" style="--r:${[-3,3,2,-2,-2,3][i]}deg">${KIN[id](p,i)}<b>${esc(p.name)}</b></div>`);if(more)all.push(`<div class="k k${L.length}"><b class="plus">+${more}<br>more</b></div>`);return all.join('')}
 
 /* ---- the egg hunt: five eggs, somewhere new every day. Each player's finds are kept on their own device. ---- */
-const NEST={wide:[[258,560],[4,170],[386,186],[846,150],[1246,226],[270,700],[1004,590],[1232,640],[404,560],[860,556],[14,588],[1040,742],[700,150],[1190,742]],
+const NEST={wide:[[258,560],[4,170],[386,186],[846,150],[1246,226],[270,700],[1004,590],[1232,640],[404,560],[860,556],[14,588],[1250,694],[700,150],[1190,742]],
  phone:[[8,96],[352,92],[60,16],[186,24,1],[150,84,1],[232,30,1],[340,196,1],[4,168,1],[196,150,1]]};// third number: measured up from the bottom
 const EGG=['#f29ac0','#8fd0c0','#f0c94a','#a890e0','#ff9a7a'];
 const eggKey=d=>`hub-eggs-${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;

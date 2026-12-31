@@ -24,7 +24,7 @@ const DEVICE=()=>{const u=navigator.userAgent,ipad=/iPad/.test(u)||/Macintosh/.t
 let dialing=null;const redial=RT=>dialing||(dialing=(async()=>{try{await Promise.race([RT.disconnect(),new Promise(r=>setTimeout(r,1500))])}catch(e){}RT.connect();setTimeout(()=>{dialing=null},3000)})());
 function live(){
   const sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'hub-auth'}});
-  let me=null,net=false,subCh=null,subN=0;const subs=new Set();
+  let me=null,net=false,subCh=null,subN=0,wallC=null;const subs=new Set();
   const q=async p=>{const{data,error}=await p;if(error)err(error.message);return data};
   async function loadMe(){const{data:{session},error:e1}=await sb.auth.getSession();net=!!e1&&(!e1.status||e1.status>=500);if(!session){me=null;return null}
     const{data,error:e2}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();net=!!e2;me=data||{id:session.user.id,pending:true};return me}
@@ -55,7 +55,12 @@ function live(){
     async houseLog(after){return q(sb.from('activity').select('id,user_id,kind,meta,created_at').in('kind',HOUSE).gt('id',after||0).gte('created_at',new Date(Date.now()-MONTH).toISOString()).order('id',{ascending:false}).limit(200))},
     async housePost(kind,text,meta){return q(sb.from('activity').insert({user_id:me.id,game:'hub',kind,text:text.slice(0,200),meta}).select('id,user_id,kind,meta,created_at').single())},
     async houseSweep(){await q(sb.from('activity').delete().eq('user_id',me.id).in('kind',HOUSE).lt('created_at',new Date(Date.now()-MONTH).toISOString()))},
-    async wall(limit=300){return q(sb.from('activity').select('*').in('kind',SOCIAL).order('created_at',{ascending:false}).limit(limit))},
+    /* every photo post, reply, heart and take-down there has ever been, newest first. The first call fetches them all in pages;
+       after that only new rows are fetched (looking back a little, in case two people posted at the same moment). */
+    async wall(limit){if(limit)return q(sb.from('activity').select('*').in('kind',SOCIAL).order('created_at',{ascending:false}).limit(limit));
+      if(!wallC||wallC.u!==me.id)wallC={u:me.id,rows:new Map(),top:0};const c=wallC;let after=Math.max(0,c.top-20),d;
+      do{d=await q(sb.from('activity').select('id,user_id,kind,meta,created_at').in('kind',SOCIAL).gt('id',after).order('id',{ascending:true}).limit(500));for(const r of d)c.rows.set(r.id,r);if(d.length)after=d[d.length-1].id;c.top=Math.max(c.top,after)}while(d.length===500);
+      return[...c.rows.values()].sort((a,b)=>b.id-a.id)},
     /* Photos live in their own table (schema.sql, "photos"). hasPhotos() is false until the owner has run that part. */
     async hasPhotos(){const{error}=await sb.from('photos').select('id').limit(1);return!error},
     async addPhoto(p){return(await q(sb.from('photos').insert({user_id:me.id,thumb:p.thumb,img:p.img}).select('id').single())).id},
@@ -171,7 +176,7 @@ function mock(){
     async houseLog(after){return delay(db().activity.filter(a=>HOUSE.includes(a.kind)&&a.id>(after||0)&&Date.now()-new Date(a.created_at)<MONTH).reverse().slice(0,200))},
     async housePost(kind,text,meta){const d=db(),r={id:d.seq++,user_id:me.id,game:'hub',kind,text:text.slice(0,200),meta,created_at:new Date().toISOString()};d.activity.push(r);put(d);emit(evt(r),r);return r},
     async houseSweep(){const d=db();d.activity=d.activity.filter(a=>!(HOUSE.includes(a.kind)&&a.user_id===me.id&&Date.now()-new Date(a.created_at)>=MONTH));put(d)},
-    async wall(limit=300){return delay(db().activity.filter(a=>SOCIAL.includes(a.kind)).reverse().slice(0,limit))},
+    async wall(limit=Infinity){return delay(db().activity.filter(a=>SOCIAL.includes(a.kind)).reverse().slice(0,limit))},
     async hasPhotos(){return true},
     async addPhoto(p){const L=JSON.parse(localStorage.getItem('hub-test-photos')||'{}'),id=Date.now();L[id]={u:me.id,thumb:p.thumb,img:p.img};try{localStorage.setItem('hub-test-photos',JSON.stringify(L))}catch(e){err('Test mode is out of room for photos.')}return id},
     async photo(id,col){const p=JSON.parse(localStorage.getItem('hub-test-photos')||'{}')[id];return delay(p?p[col==='thumb'?'thumb':'img']:null)},
