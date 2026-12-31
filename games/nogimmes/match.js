@@ -16,7 +16,12 @@
    still tied, it is shared. Extra-hole scores sit in the same `sc` list after the regular holes. No antes on extra holes.
    CALLING IT OFF. Any player can ask to call an unfinished match off (`del` in their row). Once every person who has
    joined has asked, the match is void: no chips, no win or loss, and it drops off everyone's list.
-   RULES. Hole by hole: you may play hole N once everyone has finished hole N-1. A player silent for 7 days takes 8s.
+   RULES (owner, 2026-12-30: "two versions - live and then full round. No more turn by turn"). A match is a FULL ROUND
+   (`full: 1` in the host's row): the front nine, back nine or all 18 (`span` f/b/a), or a cup's courses. Each player plays
+   their whole round whenever they like; nobody waits on anybody. Other players' scores stay hidden until you have played
+   that hole yourself (their ghost balls do show). Chips are on the match only (`ante` is always 0), and a tie is a tie:
+   no sudden death, the tied players get their chips back. A player silent for 7 days takes 8s.
+   Rows without `full` are old hole-by-hole matches: finished ones still count, unfinished ones are treated as called off.
    Chips are between PEOPLE only. Computer golfers put nothing in and win nothing; with fewer than two people there are no chips.
    Chips: every person antes `ante` per hole; the lowest score alone takes the pot, a tie carries it over.
    `bet` is a side bet on the whole match: lowest total takes it (ties split). Leftover pot goes with it.
@@ -30,8 +35,9 @@ const RIVAL = { club: 'chad', dino: 'rex', pines: 'lars', park: 'edna', house: '
 /* A Family Cup is an any-time match over two to four courses, with a named trophy for the winner.
    mholes(m) = the holes a match is played over, in order: nine for a normal match, 18 to 36 for a cup. */
 const CUP_NAMES = ['The Family Cup', 'The Grudge Cup', 'The Backyard Open', 'The Big One', 'The Holiday Classic', 'The Loser Buys Cup'];
-function mholes(m) { const L = m.cup && Array.isArray(m.cup.courses) ? m.cup.courses : [m.course]; let H = []; for (const c of L) H = H.concat(holesOf(c)); return H; }
-const mlabel = m => m.cup ? m.cup.name : worldOf(m.course).name, mshort = m => m.cup ? m.cup.name : worldOf(m.course).short;
+function mholes(m) { if (!(m.cup && Array.isArray(m.cup.courses))) return holesOf(m.course, m.span); let H = []; for (const c of m.cup.courses) H = H.concat(holesOf(c)); return H; }
+const mspan = m => m.cup || !hasBack(m.course) ? '' : ' · ' + SPAN[spanOf(m.span)];
+const mlabel = m => m.cup ? m.cup.name : worldOf(m.course).name + mspan(m), mshort = m => m.cup ? m.cup.name : worldOf(m.course).short + mspan(m);
 const ANTES = [0, 10, 25, 50], BETS = [0, 50, 100, 250], STALE = 7 * 864e5, START_CHIPS = 500, LOAN = 200;
 
 /* ---- a computer golfer plays a whole hole. Returns {score, shots:[dx,dz,sp,t, ...]} ---- */
@@ -102,12 +108,12 @@ async function cardiganSeen() {
 
 /* ---- the clubhouse board: who is up on whom, and who owns each course ---- */
 let REC = null, recAt = 0;
-const REC_BOARDS = () => [['wins'], ['losses'], ['cups'], ['bankroll']].concat(WORLDS.map(w => [w.board, 1]));
+const REC_BOARDS = () => [['wins'], ['losses'], ['cups'], ['bankroll']].concat(...WORLDS.map(w => hasBack(w.id) ? [[w.board, 1], [w.board + '-b', 1], [w.board + '-a', 1]] : [[w.board, 1]]));
 function ensureRecords() { if (!window.ONLINE || !ONLINE.boards) return Promise.resolve(REC); if (REC && Date.now() - recAt < 30000) return Promise.resolve(REC); recAt = Date.now(); return ONLINE.boards(REC_BOARDS()).then(r => { REC = r; return r; }).catch(() => REC); }
 /* The course record and my own best round, for showing before a course starts. Returns two short lines. */
-function courseRecord(wid) {
-  const w = worldOf(wid), par = holesOf(wid).reduce((a, x) => a + x.par, 0), vs = n => n === 0 ? 'level par' : (n > 0 ? '+' : '') + n, top = REC && (REC[w.board] || [])[0], mine = save.cb[wid];
-  const rec = top ? `Course record: ${top.v} (${vs(top.v - par)}) by ${top.uid === meId().id ? 'you' : top.name}${cardTag(top.uid)}` : window.ONLINE ? (REC ? 'Course record: nobody has posted a full round yet' : 'Course record: checking…') : mine != null ? `Course record: ${mine} (${vs(mine - par)}), yours` : 'Course record: not set yet';
+function courseRecord(wid, span) {
+  const w = worldOf(wid), sp = spanOf(span), par = holesOf(wid, sp).reduce((a, x) => a + x.par, 0), vs = n => n === 0 ? 'level par' : (n > 0 ? '+' : '') + n, top = REC && (REC[boardOf(w, sp)] || [])[0], mine = save.cb[rkey(wid, sp)], L = hasBack(wid) ? `Record, ${SPAN[sp]}` : 'Course record';
+  const rec = top ? `${L}: ${top.v} (${vs(top.v - par)}) by ${top.uid === meId().id ? 'you' : top.name}${cardTag(top.uid)}` : window.ONLINE ? (REC ? `${L}: nobody has posted a full round yet` : `${L}: checking…`) : mine != null ? `${L}: ${mine} (${vs(mine - par)}), yours` : `${L}: not set yet`;
   return [rec, mine != null ? `Your best: ${mine} (${vs(mine - par)})` : 'Your best: no full round yet'];
 }
 function showRecords() {
@@ -120,8 +126,8 @@ function showRecords() {
   const L = Object.keys(P).map(id => Object.assign({ id }, P[id])).sort((a, b) => b.w - a.w || a.l - b.l || b.bank - a.bank);
   h += '<p class="dim">Match record against people</p><table class="sc rk"><tr><th>Player</th><td>W</td><td>L</td><td>Cups</td><td>Top bankroll</td></tr>' + L.map(p => `<tr${p.id === me.id ? ' class="me"' : ''}><th>${esc(p.name)}${cardTag(p.id)}</th><td class="under">${p.w || 0}</td><td class="over">${p.l || 0}</td><td>${p.cups || 0}</td><td>${(p.bank || 0).toLocaleString()}</td></tr>`).join('') + '</table>';
   /* course records */
-  h += '<p class="dim">Course records (a full 9, fewest strokes)</p><table class="sc rk"><tr><th>Course</th><td>Record</td><td>Held by</td><td>Your best</td></tr>' + WORLDS.map(w => { const top = (R[w.board] || [])[0], mine = save.cb[w.id], p = par(w.id);
-    return `<tr><th>${WICON[w.id]} ${esc(w.short)}</th><td><b>${top ? top.v + ' (' + vs(top.v - p) + ')' : '—'}</b></td><td>${top ? esc(top.name) + cardTag(top.uid) : 'open'}</td><td class="${top && mine != null && mine <= top.v ? 'under' : ''}">${mine != null ? mine + ' (' + vs(mine - p) + ')' : '—'}</td></tr>`; }).join('') + '</table>';
+  const cell = (w, sp) => { const top = (R[boardOf(w, sp)] || [])[0], mine = save.cb[rkey(w.id, sp)]; return `<td>${top ? `<b>${top.v}</b> ${esc(top.name)}${cardTag(top.uid)}` : '—'}${mine != null ? `<br><small class="${top && mine <= top.v ? 'under' : ''}">you ${mine}</small>` : ''}</td>`; };
+  h += '<p class="dim">Course records (a full round, start to finish, fewest strokes)</p><table class="sc rk"><tr><th>Course</th><td>Front 9</td><td>Back 9</td><td>All 18</td></tr>' + WORLDS.map(w => `<tr><th>${WICON[w.id]} ${esc(w.short)}</th>${cell(w, 'f')}${hasBack(w.id) ? cell(w, 'b') + cell(w, 'a') : '<td></td><td></td>'}</tr>`).join('') + '</table>';
   const G = grudges().filter(r => !r.bot);
   if (G.length) h += '<p class="dim">You against each of them</p><table class="sc rk"><tr><th>Opponent</th><td>W</td><td>L</td><td>Chips</td><td>Lately</td></tr>' + G.map(r => `<tr><th>${esc(r.name)}${cardTag(r.id)}</th><td class="under">${r.w}</td><td class="over">${r.l}</td><td>${r.chips > 0 ? '+' : ''}${r.chips}</td><td>${r.run > 0 ? 'won ' + r.run : r.run < 0 ? 'lost ' + -r.run : 'even'}</td></tr>`).join('') + '</table>';
   h += `<p class="dim">${window.ONLINE ? (REC ? 'Everyone\'s numbers update as they play.' : 'Fetching everyone\'s numbers…') : 'Play inside Hearthside to see everyone else here.'}</p><div class="row"><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet</button><button data-a="main">Back</button></div>`;
@@ -141,6 +147,7 @@ function clean(m, uid) {                                       // returns a safe
     if (m.host.id === uid) {
       if (!worldOf(m.course) || !ANTES.includes(m.ante) || !BETS.includes(m.bet) || !Array.isArray(m.players) || m.players.length < 2 || m.players.length > 4) return null;
       if (m.cup) { const cs = m.cup.courses; if (!Array.isArray(cs) || cs.length < 2 || cs.length > 4 || !cs.every(c => worldOf(c))) return null; o.cup = { name: String(m.cup.name || 'The Family Cup').slice(0, 24), courses: cs.slice() }; }
+      o.full = !!m.full; o.span = spanOf(m.span); if (o.span !== 'f' && !hasBack(m.course)) return null;
       o.fmt = m.fmt === 'match' ? 'match' : 'stroke'; o.course = m.course; o.ante = m.ante; o.bet = m.bet; o.players = m.players.map(p => ({ id: String(p.id).slice(0, 48), name: String(p.name || '?').slice(0, 24), bot: typeof p.bot === 'number' ? Math.max(0, Math.min(1, p.bot)) : undefined }));
       if (new Set(o.players.map(p => p.id)).size !== o.players.length) return null;
       for (const p of o.players) if (p.bot != null && m.bots && m.bots[p.id]) { o.bots[p.id] = { sc: [], sh: [] }; arr(m.bots[p.id].sc, m.bots[p.id].sh, o.bots[p.id]); }
@@ -163,14 +170,17 @@ function mview(mid) {
   for (const p of P) { const r = p.bot != null ? base.bots && base.bots[p.id] : rows[p.id]; sc[p.id] = r && r.sc || []; sh[p.id] = r && r.sh || [];
     if (p.bot == null && p.id !== me && sc[p.id].length < N && now - (rows[p.id] ? rows[p.id].ts : base.created) > STALE) stale[p.id] = true; }
   const joined = P.filter(p => p.bot == null && rows[p.id]), del = joined.filter(p => rows[p.id].del).map(p => p.id), isVoid = joined.length > 0 && del.length === joined.length;
-  return { id: mid, base, P, sc, sh, stale, H, N, del, void: isVoid, mine: save.mm[mid] || null, me, invited: !save.mm[mid] && base.players.some(p => p.id === me) };
+  const v = { id: mid, base, P, sc, sh, stale, H, N, del, void: isVoid, mine: save.mm[mid] || null, me, invited: !save.mm[mid] && base.players.some(p => p.id === me) };
+  /* Hole-by-hole matches are gone (owner, 2026-12-30): one that had not finished under the old rules is called off. */
+  if (!base.full && !v.void) v.void = !settle(v).done;
+  return v;
 }
 const holeDone = (v, id, k) => k < 0 || v.sc[id].length > k || !!v.stale[id];
 const laggards = (v, k) => v.P.filter(p => p.id !== v.me && !holeDone(v, p.bot != null ? v.base.host.id : p.id, k));
 const holeAt = (v, k) => k < v.N ? v.H[k] : v.H[(k - v.N) % 9];   // extra holes go round the first course again
-function canPlay(v) { if (!v.mine || v.mine.out || v.void) return false; const k = v.mine.sc.length; if (k < v.N) return !laggards(v, k - 1).length; const r = settle(v); return !!r.po && r.po.ids.includes(v.me) && k === r.po.hole; }
+function canPlay(v) { if (!v.mine || v.mine.out || v.void) return false; const k = v.mine.sc.length; if (k < v.N) return true; /* a full round: play it whenever you like, start to finish */ const r = settle(v); return !!r.po && r.po.ids.includes(v.me) && k === r.po.hole; }
 function settle(v) {
-  const HP = v.P.filter(p => p.bot == null), n = HP.length >= 2 ? HP.length : 0, ante = n ? v.base.ante : 0, bet = n ? v.base.bet : 0, net = {}, tot = {}, pts = {}, mp = v.base.fmt === 'match'; v.P.forEach(p => { net[p.id] = p.bot == null ? -bet : 0; tot[p.id] = 0; pts[p.id] = 0; });
+  const HP = v.P.filter(p => p.bot == null), n = HP.length >= 2 ? HP.length : 0, ante = n && !v.base.full ? v.base.ante : 0, bet = n ? v.base.bet : 0, net = {}, tot = {}, pts = {}, mp = v.base.fmt === 'match'; v.P.forEach(p => { net[p.id] = p.bot == null ? -bet : 0; tot[p.id] = 0; pts[p.id] = 0; });
   const upto = Math.min(v.N, Math.min.apply(null, v.P.map(p => v.stale[p.id] ? v.N : v.sc[p.id].length))); let pot = 0, win = [], po = null, sd = false;
   for (let k = 0; k < upto; k++) { pot += ante * n; let lo = 99, who = [], hlo = 99, hwho = [];
     for (const p of v.P) { const s = v.sc[p.id][k] || 8; tot[p.id] += s; if (s < lo) { lo = s; who = [p.id]; } else if (s === lo) who.push(p.id); if (p.bot == null) { net[p.id] -= ante; if (s < hlo) { hlo = s; hwho = [p.id]; } else if (s === hlo) hwho.push(p.id); } }
@@ -179,8 +189,8 @@ function settle(v) {
   let done = false;
   if (reg) { let lo = 1e9; for (const p of v.P) { if (rank(p) < lo) { lo = rank(p); win = [p.id]; } else if (rank(p) === lo) win.push(p.id); }
     let j = v.N; const cap = v.N + 9;                           // sudden death among the tied leaders
-    while (win.length > 1 && j < cap && win.every(id => v.sc[id].length > j || v.stale[id])) { let b = 99, who = []; for (const id of win) { const s = v.sc[id][j] || 8; if (s < b) { b = s; who = [id]; } else if (s === b) who.push(id); } win = who; j++; sd = true; }
-    if (win.length === 1 || j >= cap) { done = true;
+    while (!v.base.full && win.length > 1 && j < cap && win.every(id => v.sc[id].length > j || v.stale[id])) { let b = 99, who = []; for (const id of win) { const s = v.sc[id][j] || 8; if (s < b) { b = s; who = [id]; } else if (s === b) who.push(id); } win = who; j++; sd = true; }
+    if (win.length === 1 || j >= cap || v.base.full) { done = true;   /* a full round has no sudden death: a tie is a tie, and the tied players split what is on it */
       if (n) { let b = 1e9, pay = []; for (const p of HP) { const r = rank(p); if (r < b) { b = r; pay = [p.id]; } else if (r === b) pay.push(p.id); } const both = pay.filter(id => win.includes(id)); if (both.length) pay = both;
         /* the match bet and any carried pot go to the best of the people */
         const each = Math.floor((pot + bet * n) / pay.length); pay.forEach(id => net[id] += each); } pot = 0; } else { po = { hole: j, ids: win.slice() }; sd = true; } }
@@ -215,9 +225,9 @@ function pushMatch(mid) {
 function createMatch(N) {
   const me = meId(), id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), now = Date.now();
   const players = [{ id: me.id, name: me.name }].concat(N.opp.map(o => ({ id: o.id, name: o.name })), N.bots.map(k => ({ id: 'bot:' + k, name: BOTS[k].name, bot: BOTS[k].skill })));
-  save.mm[id] = { v: 1, id, slot: freeSlot(), created: now, ts: now, host: { id: me.id, name: me.name }, course: N.course, ante: N.opp.length ? N.ante : 0, bet: N.opp.length ? N.bet : 0, players, sc: [], sh: [], bots: {} }; if (N.rival) save.mm[id].rival = N.rival; if (N.fmt === 'match') save.mm[id].fmt = 'match'; if (N.cup) { save.mm[id].cup = { name: N.cupName, courses: N.courses.slice() }; save.mm[id].course = N.courses[0]; } ensureBots(save.mm[id]); writeSave(); pushMatch(id); nudge(N.opp.map(x => x.id), `${me.name} has challenged you at ${mlabel(save.mm[id])}.`, id); return id;
+  save.mm[id] = { v: 1, full: 1, id, slot: freeSlot(), created: now, ts: now, host: { id: me.id, name: me.name }, course: N.course, ante: 0, bet: N.opp.length ? N.bet : 0, players, sc: [], sh: [], bots: {} }; if (N.rival) save.mm[id].rival = N.rival; if (!N.cup && spanOf(N.span) !== 'f' && hasBack(N.course)) save.mm[id].span = spanOf(N.span); if (N.fmt === 'match') save.mm[id].fmt = 'match'; if (N.cup) { save.mm[id].cup = { name: N.cupName, courses: N.courses.slice() }; save.mm[id].course = N.courses[0]; } ensureBots(save.mm[id]); writeSave(); pushMatch(id); nudge(N.opp.map(x => x.id), `${me.name} has challenged you at ${mlabel(save.mm[id])}.`, id); return id;
 }
-function answerInvite(mid, yes) { const v = mview(mid); if (!v || !v.invited) return; save.mm[mid] = { v: 1, id: mid, slot: freeSlot(), ts: Date.now(), host: v.base.host, players: v.base.players, course: v.base.course, cup: v.base.cup, fmt: v.base.fmt, out: !yes, sc: [], sh: [] }; writeSave(); pushMatch(mid); }
+function answerInvite(mid, yes) { const v = mview(mid); if (!v || !v.invited) return; save.mm[mid] = { v: 1, id: mid, slot: freeSlot(), ts: Date.now(), host: v.base.host, players: v.base.players, course: v.base.course, cup: v.base.cup, fmt: v.base.fmt, full: 1, span: v.base.span, out: !yes, sc: [], sh: [] }; writeSave(); pushMatch(mid); }
 function ensureBots(m) {                                       // the host's device plays the computer golfers, hole by hole
   if (m.host.id !== meId().id) return; m.bots = m.bots || {};
   for (const p of m.players) if (p.bot != null) { const b = m.bots[p.id] = m.bots[p.id] || { sc: [], sh: [] }; const H = mholes(m); while (b.sc.length < Math.min(H.length, m.sc.length + 1)) {   /* one hole ahead of me, so their ghosts are ready when I tee off */ const k = b.sc.length, r = botPlay(Sim.prep(H[k]), p.bot, m.id + p.id + k); b.sc.push(r.score); b.sh.push(r.shots); } }
@@ -235,8 +245,7 @@ function nudgeAfterHole(mid) {                                  /* I just finish
   const v = mview(mid); if (!v || v.void) return; const me = meId(), r = settle(v), mine = v.mine.sc.length;
   if (r.po) return nudge(r.po.ids.filter(id => v.sc[id].length <= r.po.hole && !/^bot:/.test(id)), `Sudden death at ${mlabel(v.base)}. Your putt.`, mid);
   if (r.done) return nudge(v.P.filter(p => p.bot == null).map(p => p.id), `${me.name} has finished your match at ${mlabel(v.base)}. See how it ended.`, mid);
-  const up = v.P.filter(p => p.bot == null && p.id !== me.id && v.sc[p.id].length === mine && mine < v.N && v.P.every(q => q.id === p.id || holeDone(v, q.bot != null ? v.base.host.id : q.id, mine - 1)));
-  nudge(up.map(p => p.id), `${me.name} has played hole ${mine}. You are up at ${mlabel(v.base)}.`, mid);
+  if (mine === v.N) nudge(v.P.filter(p => p.bot == null && p.id !== me.id && v.sc[p.id].length < v.N).map(p => p.id), `${me.name} has posted a round at ${mlabel(v.base)}. Your turn to beat it.`, mid);
 }
 function finishMatchHole(mid, k, score, shots) { const m = save.mm[mid]; if (!m || m.sc.length !== k) return;   // k guards against counting a hole twice
   m.sc.push(score); m.sh.push(shots); m.ts = Date.now(); ensureBots(m); botsSuddenDeath(m); try { nudgeAfterHole(mid); } catch (e) {} }
@@ -262,9 +271,9 @@ function statusOf(v) {
   const r = settle(v); if (r.done) { const n = save.led[v.id] ? save.led[v.id][0] : r.net[v.me]; return { t: 'Finished · ' + (r.win.includes(v.me) ? r.win.length > 1 ? 'tied' : 'you won' : `${v.P.find(p => p.id === r.win[0]).name} won`) + (n ? ` · ${n > 0 ? '+' : ''}${n} chips` : ''), over: 1 }; }
   if (r.po) { const who = v.P.filter(p => r.po.ids.includes(p.id)), slow = who.filter(p => p.id !== v.me && p.bot == null && !(v.sc[p.id].length > r.po.hole || v.stale[p.id]));
     if (canPlay(v)) return { t: `Sudden death · your putt, extra hole ${r.po.hole - v.N + 1}`, turn: 1 }; if (!r.po.ids.includes(v.me)) return { t: 'Sudden death: ' + namesOf(v, who) }; return { t: 'Sudden death · waiting for ' + (namesOf(v, slow) || 'the computer') }; }
-  if (canPlay(v)) return { t: `Your turn · hole ${v.mine.sc.length + 1}` + (v.N > 9 ? ` of ${v.N}` : ''), turn: 1 };
+  if (canPlay(v)) return { t: v.mine.sc.length ? `Your round · carry on from hole ${v.mine.sc.length + 1} of ${v.N}` : `Your round to play · ${v.N} holes`, turn: 1 };
   const k = v.mine.sc.length, L = k >= v.N ? v.P.filter(p => p.id !== v.me && !holeDone(v, p.bot != null ? v.base.host.id : p.id, v.N - 1)) : laggards(v, k - 1);
-  return { t: 'Waiting for ' + namesOf(v, L.filter(p => p.bot == null)) };
+  return { t: 'Waiting for ' + namesOf(v, L.filter(p => p.bot == null)) + ' to play' };
 }
 function allMatches() { const ids = new Set(Object.keys(save.mm).concat(Object.keys(otherRows))); return [...ids].map(mview).filter(v => v && !v.void && (v.mine || v.invited)); }
 function turnCount() { return allMatches().filter(v => statusOf(v).turn).length; }
@@ -282,7 +291,7 @@ function mtable(v, live) {
   const cur = v.mine ? Math.min(v.N - 1, v.mine.sc.length) : 0, parts = v.N / 9; let t = '';
   for (let c = 0; c < parts; c++) {                             // one card per course; a cup shows the ones reached so far
     const o = c * 9, H = v.H.slice(o, o + 9); if (parts > 1 && c > Math.floor(cur / 9) && !r.done) continue;
-    if (parts > 1) t += `<p class="dim">${esc(worldOf(H[0].world).short)}</p>`;
+    if (parts > 1) t += `<p class="dim">${esc(worldOf(H[0].world).short)}${v.base.cup ? '' : H[0].n > 9 ? ' · back 9' : ' · front 9'}</p>`;
     t += '<table class="sc"><tr><th>Hole</th>' + H.map(h => `<td>${h.n}</td>`).join('') + `<td>${r.mp ? 'Won' : 'Tot'}</td></tr><tr><th>Par</th>` + H.map(h => `<td>${h.par}</td>`).join('') + `<td>${r.mp ? '' : H.reduce((a, h) => a + h.par, 0)}</td></tr>`;
     const won = (id, a, b) => { let n = 0; for (let i = a; i < Math.min(b, r.upto, seen); i++) { let lo = 99, who = null; for (const q of v.P) { const s = v.sc[q.id][i] || 8; if (s < lo) { lo = s; who = q.id; } else if (s === lo) who = null; } if (who === id) n++; } return n; };
     for (const p of v.P) { const sc = v.sc[p.id]; t += `<tr><th>${esc(p.id === v.me ? 'You' : p.name)}${cardTag(p.id)}</th>` + H.map((h, j) => { const i = o + j, s = sc[i] != null ? sc[i] : v.stale[p.id] ? 8 : null, hide = s != null && p.id !== v.me && seen <= i;
@@ -292,42 +301,41 @@ function mtable(v, live) {
   for (let j = v.N; j < v.N + 9 && v.P.some(p => v.sc[p.id].length > j); j++) { const mineDone = !v.mine || v.mine.sc.length > j || !(r.po && r.po.ids.includes(v.me)); t += `<p><b>Sudden death ${j - v.N + 1}</b> · ${esc(holeAt(v, j).name)}: ` + v.P.filter(p => v.sc[p.id].length > j).map(p => `${esc(p.id === v.me ? 'You' : p.name)} ${p.id === v.me || mineDone ? v.sc[p.id][j] : '✓'}`).join(' · ') + '</p>'; }
   if (r.mp) t += `<p class="dim">Match play: the lowest score alone wins the hole. Most holes won takes it.</p>`;
   if (parts > 1) t += '<p>' + v.P.map(p => `${esc(p.id === v.me ? 'You' : p.name)} <b>${r.mp ? (() => { let n = 0; for (let c2 = 0; c2 < parts; c2++) n += (function (id, a, b) { let k = 0; for (let i = a; i < Math.min(b, r.upto, seen); i++) { let lo = 99, who = null; for (const q of v.P) { const s = v.sc[q.id][i] || 8; if (s < lo) { lo = s; who = q.id; } else if (s === lo) who = null; } if (who === id) k++; } return k; })(p.id, c2 * 9, c2 * 9 + 9); return n; })() : v.sc[p.id].slice(0, p.id === v.me ? v.N : seen).reduce((a, b) => a + b, 0) || 0}</b>`).join(' · ') + ` <span class="dim">after ${Math.min(seen, v.N)} of ${v.N}</span></p>`;
-  if (r.nh && (v.base.ante || v.base.bet)) { const mine = r.net[v.me]; t += `<p class="dim">${v.base.ante ? v.base.ante + ' chips a hole' : ''}${v.base.ante && v.base.bet ? ' · ' : ''}${v.base.bet ? v.base.bet + ' on the match' : ''}` + (r.done ? '' : r.pot ? ` · ${r.pot} riding on the next hole` : '') + (v.mine && !v.mine.out && r.upto ? ' · ' + standing(v, r) : '') + '</p>'; }
+  if (r.nh && (v.base.ante || v.base.bet)) { const mine = r.net[v.me]; t += `<p class="dim">${v.base.ante ? v.base.ante + ' chips a hole' : ''}${v.base.ante && v.base.bet ? ' · ' : ''}${v.base.bet ? v.base.bet + ' on the match' : ''}` + (r.done ? '' : r.pot ? ` · ${r.pot} riding on the next hole` : '') + (v.mine && !v.mine.out && r.upto && (r.done || !v.base.full) ? ' · ' + standing(v, r) : '') + '</p>'; }
   return t;
 }
 let NEW = null;
 function showH2H() {
   screen = { k: 'h2h' }; prune(); const c = chips(), L = allMatches().map(v => ({ v, s: statusOf(v) })).sort((a, b) => (b.s.turn || 0) - (a.s.turn || 0) || (a.s.over || 0) - (b.s.over || 0) || (b.v.mine ? b.v.mine.ts : 0) - (a.v.mine ? a.v.mine.ts : 0));
-  let h = '<div class="row"><button class="primary big" data-a="newm">New match<small>Family or computer golfers · any time</small></button><button class="big" data-a="newcup">Family Cup<small>18 to 36 holes over several days, for a trophy</small></button></div>';
+  const lv = Live.available(); let h = '<div class="row">' + (lv ? '<button class="primary big" data-a="lnew">Live match<small>Everyone on their own phone, taking turns</small><small>Chips a hole, doubling, trash talk</small></button>' : '') + `<button class="${lv ? '' : 'primary '}big" data-a="newm">Full round<small>Challenge them to 9 or 18. You play your round, then they play theirs</small><small>Chips on the match</small></button></div>`;
   if (c < 100) h += `<div class="row"><button data-a="loan">Take a clubhouse loan (+${LOAN} chips)</button></div><p class="dim">Chips also come from the tours: ${STAR_CHIPS} for every star, and ${RIVAL_CHIPS} for beating a rival.</p>`;
   h += '<div class="col">' + (L.length ? L.map(({ v, s }) => `<button class="big wide${s.turn ? ' due' : ''}" data-a="mopen" data-v="${v.id}">${esc(mshort(v.base))} · ${esc(namesOf(v, v.P.filter(p => p.id !== v.me)) || 'nobody')}<small>${esc(s.t)}</small></button>`).join('') : '<p class="dim">No matches yet.</p>') + '</div>';
-  if (Live.available()) { h += '<p class="dim">Live: everyone on their own phone, taking turns, with doubling and trash talk.</p><div class="row"><button class="big" data-a="lnew">Start a live match<small>Others join from the Hearthside room or here</small></button>' + Live.joinable().map(j => `<button class="big due" data-a="ljoin" data-v="${j.code}"${j.full ? ' disabled' : ''}>Join ${esc(j.host)}<small>${j.players} of ${j.seats} players${j.full ? ' · full' : ''}</small></button>`).join('') + '</div>'; Live.watch(() => { if (screen.k === 'h2h' && !S.live) showH2H(); }); }
-  h += '<div class="row"><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet' + (save.cups.length ? ' (' + save.cups.length + ')' : '') + '</button><button data-a="main">Back</button></div>';
+  if (lv) { const J = Live.joinable(); if (J.length) h += '<p class="dim">Live matches waiting for players</p><div class="row">' + J.map(j => `<button class="big due" data-a="ljoin" data-v="${j.code}"${j.full ? ' disabled' : ''}>Join ${esc(j.host)}<small>${j.players} of ${j.seats} players${j.full ? ' · full' : ''}</small></button>`).join('') + '</div>'; Live.watch(() => { if (screen.k === 'h2h' && !S.live) showH2H(); }); }
+  h += '<div class="row"><button data-a="newcup">Family Cup</button><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet' + (save.cups.length ? ' (' + save.cups.length + ')' : '') + '</button><button data-a="main">Back</button></div>';
   menu(h, `<b>Head to Head</b> · bankroll ${c.toLocaleString()} chips` + (save.loans ? ` · ${save.loans} loan${save.loans === 1 ? '' : 's'}` : ''));
   if (Date.now() - fetchedAt > 8000) fetchMatches().then(() => { allMatches().forEach(closeOut); if (screen.k === 'h2h') showH2H(); });
 }
 function showNew() {
-  screen = { k: 'new' }; const N = NEW = NEW || { course: 'club', courses: [], cupName: CUP_NAMES[0], fmt: 'stroke', opp: [], bots: [], ante: 10, bet: 0 }, me = meId().id, fam = (family || []).filter(f => f.id !== me), n = 1 + N.opp.length + N.bots.length, holes = N.cup ? N.courses.length * 9 : 9, people = N.opp.length > 0, risk = people ? N.ante * holes + N.bet : 0, c = chips();
+  screen = { k: 'new' }; const N = NEW = NEW || { course: 'club', courses: [], cupName: CUP_NAMES[0], fmt: 'stroke', span: 'f', opp: [], bots: [], ante: 0, bet: 0 }, me = meId().id, fam = (family || []).filter(f => f.id !== me), n = 1 + N.opp.length + N.bots.length, holes = N.cup ? N.courses.length * 9 : N.span === 'a' ? 18 : 9, people = N.opp.length > 0, risk = people ? N.bet : 0, c = chips();
   const opt = (a, v, label, on, dis) => `<button data-a="${a}" data-v="${esc(v)}" class="${on ? 'lit' : ''}"${dis ? ' disabled' : ''}>${label}</button>`;
   let h = N.cup ? '<p class="dim">Which cup</p><div class="row">' + CUP_NAMES.map(x => opt('ncn', x, x, N.cupName === x)).join('') + '</div><p class="dim">Courses, in the order you tap them (2 to 4)</p><div class="row">' + WORLDS.map(w => opt('ncc', w.id, (N.courses.indexOf(w.id) + 1 ? N.courses.indexOf(w.id) + 1 + '. ' : '') + w.short, N.courses.includes(w.id), !unlocked(w))).join('') + '</div>'
-    : '<p class="dim">Course</p><div class="row">' + WORLDS.map(w => opt('nc', w.id, w.short, N.course === w.id, !unlocked(w))).join('') + '</div><p class="dim">' + courseRecord(N.course).map(esc).join(' · ') + '</p>';
+    : '<p class="dim">Course</p><div class="row">' + WORLDS.map(w => opt('nc', w.id, w.short, N.course === w.id, !unlocked(w))).join('') + '</div><p class="dim">Holes</p><div class="row">' + opt('ns', 'f', 'Front 9', N.span === 'f') + opt('ns', 'b', 'Back 9', N.span === 'b', !hasBack(N.course)) + opt('ns', 'a', 'All 18', N.span === 'a', !hasBack(N.course)) + '</div><p class="dim">' + courseRecord(N.course, N.span).map(esc).join(' · ') + '</p>';
   h += '<p class="dim">Friends (up to 3 opponents in all)</p><div class="row">' + (fam.length ? fam.map(f => opt('no', f.id, esc(f.name), N.opp.some(o => o.id === f.id), n >= 4 && !N.opp.some(o => o.id === f.id))).join('') : `<span class="dim">${window.ONLINE ? 'No other family members yet.' : 'Family matches need the Hearthside hub.'}</span>`) + '</div>';
   h += '<p class="dim">Computer golfers</p><div class="row">' + Object.keys(BOTS).filter(k => !BOTS[k].rival || save.rv[BOTS[k].rival]).map(k => opt('nb', k, BOTS[k].name, N.bots.includes(k), n >= 4 && !N.bots.includes(k))).join('') + '</div><p class="dim">Best to worst: Old Nan is deadly, Gary is not.</p>';
   h += '<p class="dim">Scoring</p><div class="row">' + opt('nf', 'stroke', 'Stroke play', N.fmt !== 'match') + opt('nf', 'match', 'Match play', N.fmt === 'match') + `</div><p class="dim">${N.fmt === 'match' ? 'Win holes, not strokes: the lowest score alone takes each hole, ties are halved, most holes wins. One blow-up hole only costs you one.' : 'Fewest total strokes wins. Every putt counts.'}</p>`;
-  if (people) { h += '<p class="dim">Chips on each hole</p><div class="row">' + ANTES.map(a => opt('na', a, a || 'None', N.ante === a)).join('') + '</div>';
-    h += '<p class="dim">Chips on the whole match</p><div class="row">' + BETS.map(a => opt('nt', a, a || 'None', N.bet === a)).join('') + '</div>'; }
+  if (people) h += '<p class="dim">Chips on the match</p><div class="row">' + BETS.map(a => opt('nt', a, a || 'None', N.bet === a)).join('') + '</div><p class="dim">Winner takes it. A tie is a tie: everyone gets their chips back.</p>';
   else h += '<p class="dim">No chips on this one: chips are only played for against friends. Add a friend to put chips on it.</p>';
   h += `<p class="dim">${risk ? `The most you can lose is ${risk} chips. You have ${c}.` + (N.bots.length ? ' Computer golfers play for pride: chips are between the people only.' : '') : 'Playing for pride.'}${risk > c ? ' Not enough chips for these stakes.' : ''}</p>`;
   h += `<div class="row act"><button class="primary" data-a="mstart"${n < 2 || risk > Math.max(0, c) || N.cup && N.courses.length < 2 ? ' disabled' : ''}>${N.cup ? 'Start the cup' : 'Start match'}</button><button data-a="h2h">Back</button></div>`;
-  menu(h, N.cup ? `<b>Family Cup</b> · ${holes || 18} holes, played over as many days as it takes` : '<b>New match</b> · hole by hole, each on your own time');
+  menu(h, N.cup ? `<b>Family Cup</b> · ${holes || 18} holes, played over as many days as it takes` : '<b>Full round</b> · you play your whole round, then they play theirs');
   if (!family && window.ONLINE) fetchMatches().then(() => { if (screen.k === 'new') showNew(); });
   if (window.ONLINE && !REC) ensureRecords().then(() => { if (screen.k === 'new') showNew(); });
 }
 function showMatch(mid) {
   let v = mview(mid); if (!v) return showH2H(); screen = { k: 'match', v: mid }; if (v.mine) { ensureBots(v.mine); botsSuddenDeath(v.mine); v = mview(mid); closeOut(v); } const s = statusOf(v);
   let h = mtable(v) + '<div class="row">';
-  if (v.invited) { const risk = v.P.filter(p => p.bot == null).length >= 2 ? v.base.ante * v.N + v.base.bet : 0; h += `<button class="primary" data-a="mjoin" data-v="${mid}"${risk > Math.max(0, chips()) ? ' disabled' : ''}>Join${risk ? ` (risk ${risk} chips)` : ''}</button><button data-a="mdecline" data-v="${mid}">No thanks</button>`; }
-  else if (canPlay(v)) h += `<button class="primary" data-a="mplay" data-v="${mid}">${v.mine.sc.length >= v.N ? 'Play sudden death' : 'Play hole ' + (v.mine.sc.length + 1)}</button>`;
+  if (v.invited) { const risk = v.P.filter(p => p.bot == null).length >= 2 ? v.base.bet : 0; h += `<button class="primary" data-a="mjoin" data-v="${mid}"${risk > Math.max(0, chips()) ? ' disabled' : ''}>Join${risk ? ` (risk ${risk} chips)` : ''}</button><button data-a="mdecline" data-v="${mid}">No thanks</button>`; }
+  else if (canPlay(v)) h += `<button class="primary" data-a="mplay" data-v="${mid}">${v.mine.sc.length ? 'Carry on from hole ' + (v.mine.sc.length + 1) : 'Play your round'}</button>`;
   if (v.mine && !v.mine.out && !s.over) {                      /* calling it off needs everyone who has joined to agree */
     const asked = v.P.filter(p => p.id !== v.me && v.del.includes(p.id)), iAsked = v.del.includes(v.me), waiting = v.P.filter(p => p.bot == null && p.id !== v.me && !v.del.includes(p.id) && (otherRows[mid] || {})[p.id]);
     if (asked.length && !iAsked) h = `<div class="crown"><b>${esc(namesOf(v, asked))} want${asked.length === 1 ? 's' : ''} to call this match off</b><small>No chips change hands and it will not count for anyone.</small></div><div class="row"><button class="primary" data-a="mdel" data-v="${mid}">Agree, call it off</button></div>` + h;
@@ -337,7 +345,7 @@ function showMatch(mid) {
   }
   if (!v.invited && !s.over && v.P.some(p => p.bot == null && p.id !== v.me)) h += `<button data-a="mlink" data-v="${mid}">Send them a link</button>`;
   h += '<button data-a="h2h">Back</button></div>';
-  if (!v.invited && !s.over && !s.turn) h += '<p class="dim">You will see "your turn" here once they have played.</p>';
+  if (!v.invited && !s.over && !s.turn) h += '<p class="dim">The result shows here once everyone has played their round.</p>';
   menu(h, `<b>${esc(mlabel(v.base))}</b> · ${esc(s.t)}`);
 }
 function matchAct(a, v) {
@@ -345,7 +353,7 @@ function matchAct(a, v) {
   if (a === 'h2h') showH2H(); else if (a === 'newm') { NEW = null; showNew(); } else if (a === 'newcup') { NEW = null; showNew(); NEW.cup = true; showNew(); }
   else if (a === 'nf') { N.fmt = v; showNew(); } else if (a === 'ncn') { N.cupName = v; showNew(); } else if (a === 'ncc') { tog(N.courses, v); if (N.courses.length > 4) N.courses.shift(); showNew(); } else if (a === 'cups') showCups(); else if (a === 'mopen') showMatch(v);
   else if (a === 'loan') { save.loans = (save.loans || 0) + 1; chipsChanged(); writeSave(); if (window.ONLINE) ONLINE.event('broke', {}); showH2H(); }
-  else if (a === 'nc') { N.course = v; showNew(); } else if (a === 'na') { N.ante = +v; showNew(); } else if (a === 'nt') { N.bet = +v; showNew(); }
+  else if (a === 'nc') { N.course = v; if (!hasBack(v)) N.span = 'f'; showNew(); } else if (a === 'ns') { N.span = spanOf(v); showNew(); } else if (a === 'na') { N.ante = +v; showNew(); } else if (a === 'nt') { N.bet = +v; showNew(); }
   else if (a === 'nb') { tog(N.bots, v); showNew(); }
   else if (a === 'no') { const i = N.opp.findIndex(o => o.id === v); if (i >= 0) N.opp.splice(i, 1); else { const f = (family || []).find(f => f.id === v); if (f) N.opp.push(f); } showNew(); }
   else if (a === 'mstart') { const people = N.opp.length > 0, id = createMatch(N); NEW = null; if (people) showMatch(id); else startMatchHole(id); }   // against people: stop at the match screen, where the link to send is
@@ -358,7 +366,7 @@ function matchAct(a, v) {
   else if (a === 'lnew' || a === 'ljoin') { Live.unwatch(); if (!Live.open(a === 'ljoin' ? v : null)) showH2H(); }
 }
 function rivalAct(w) {                                         // carry on the rival match for this world, or start one
-  for (const id in save.mm) { const x = save.mm[id]; if (x.rival === w && x.sc.length < 9) return startMatchHole(id); }
+  for (const id in save.mm) { const x = save.mm[id]; if (x.full && x.rival === w && x.sc.length < 9) return startMatchHole(id); }
   startMatchHole(createMatch({ course: w, opp: [], bots: [RIVAL[w]], ante: 0, bet: 0, rival: w }));
 }
 function showCups() {

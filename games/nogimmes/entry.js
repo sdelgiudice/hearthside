@@ -8,23 +8,43 @@ GAMES.push({
   classes: {},
   diffs: [],
   boards: [
-    { id: 'c-club', n: 'Country Club', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-dino', n: 'Dinosaur Volcano', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-pines', n: 'Mountain Pines', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-park', n: 'Fall Parkland', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-house', n: 'Giant House', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-pirate', n: 'Pirate Cove', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-space', n: 'Outer Space', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-links', n: 'Seaside Links', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-canyon', n: 'Desert Canyon', low: true, fmt: v => v + ' strokes' },
-    { id: 'c-island', n: 'Tropical Island', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-club-a', n: 'Country Club · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-club', n: 'Country Club · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-club-b', n: 'Country Club · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-dino-a', n: 'Dinosaur Volcano · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-dino', n: 'Dinosaur Volcano · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-dino-b', n: 'Dinosaur Volcano · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pines-a', n: 'Mountain Pines · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pines', n: 'Mountain Pines · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pines-b', n: 'Mountain Pines · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-park-a', n: 'Fall Parkland · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-park', n: 'Fall Parkland · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-park-b', n: 'Fall Parkland · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-house-a', n: 'Giant House · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-house', n: 'Giant House · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-house-b', n: 'Giant House · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pirate-a', n: 'Pirate Cove · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pirate', n: 'Pirate Cove · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pirate-b', n: 'Pirate Cove · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-space-a', n: 'Outer Space · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-space', n: 'Outer Space · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-space-b', n: 'Outer Space · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-links-a', n: 'Seaside Links · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-links', n: 'Seaside Links · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-links-b', n: 'Seaside Links · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-canyon-a', n: 'Desert Canyon · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-canyon', n: 'Desert Canyon · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-canyon-b', n: 'Desert Canyon · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-island-a', n: 'Tropical Island · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-island', n: 'Tropical Island · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-island-b', n: 'Tropical Island · back 9', low: true, fmt: v => v + ' strokes' },
     { id: 'bankroll', n: 'Biggest bankroll', fmt: v => Number(v).toLocaleString() + ' chips' },
     { id: 'wins', n: 'Match wins', fmt: v => Number(v).toLocaleString() },
     { id: 'cups', n: 'Family Cups won', fmt: v => Number(v).toLocaleString() },
     { id: 'cardigan', n: "Champion's Cardigan", fmt: v => 'took it ' + new Date(v * 1000).toLocaleDateString() }   // the top row is wearing it
   ],
   summary(save) {
-    const n = save && save.best && typeof save.best === 'object' ? Object.keys(save.best).length : 0, base = n ? `${n} of 90 holes played` : null;
+    const n = save && save.best && typeof save.best === 'object' ? Object.keys(save.best).length : 0, base = n ? `${n} of 180 holes played` : null;
     try {
       const me = window.Hub && Hub.me && Hub.me(); if (!me || !save) return base;
       const K = 'nogimmes-turns-' + me.id; let c = null; try { c = JSON.parse(localStorage.getItem(K)); } catch (e) {}
@@ -46,15 +66,15 @@ async function nogimmesTurns(save, me) {
   for (const id of new Set(Object.keys(mm).concat(Object.keys(R)))) {
     try {
       const mine = mm[id], all = Object.assign({}, R[id]); if (mine) all[me] = mine;
-      const base = Object.keys(all).map(u => all[u]).find(m => m.host && all[m.host.id] === m && Array.isArray(m.players)); if (!base || (mine && mine.out)) continue;
+      const base = Object.keys(all).map(u => all[u]).find(m => m.host && all[m.host.id] === m && Array.isArray(m.players)); if (!base || !base.full || (mine && mine.out)) continue;   /* only full-round matches exist now */
       const P = base.players.filter(p => p && !(all[p.id] && all[p.id].out)), people = P.filter(p => p.bot == null), joined = people.filter(p => all[p.id]);
       if (joined.length && joined.every(p => all[p.id].del)) continue;                       /* called off */
       if (!mine) { if (people.some(p => p.id === me)) n++; continue; }                        /* an invitation */
       const len = p => { const r = p.bot != null ? (base.bots || {})[p.id] : all[p.id]; return r && Array.isArray(r.sc) ? r.sc.length : 0; };
       const quiet = p => p.bot == null && now - ((all[p.id] || {}).ts || base.created || 0) > WEEK;
-      const N = 9 * (base.cup && Array.isArray(base.cup.courses) ? base.cup.courses.length : 1), k = Array.isArray(mine.sc) ? mine.sc.length : 0;
+      const N = base.cup && Array.isArray(base.cup.courses) ? 9 * base.cup.courses.length : base.span === 'a' ? 18 : 9, k = Array.isArray(mine.sc) ? mine.sc.length : 0;
       if (!mine.del && joined.some(p => p.id !== me && all[p.id].del) && P.some(p => len(p) < N && !quiet(p))) { n++; continue; }   /* someone asked to call it off */
-      if (k < N && P.every(p => p.id === me || len(p) >= k || quiet(p))) n++;                 /* my hole to play */
+      if (k < N) n++;                                                                        /* my round to play or finish */
     } catch (e) {}
   }
   return n;
