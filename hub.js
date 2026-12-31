@@ -80,10 +80,11 @@ const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.tes
 // Only touch the page when something really changed, so heartbeats don't make the room flicker.
 const put=(sel,html)=>{const e=$(sel);if(e&&e._h!==html){e._h=html;e.innerHTML=html}};
 
-/* Laptop: one 1280×800 scene scaled to the window. Phone: one tall wall you scroll down. */
-function fit(){const st=$('#stage');if(!st)return;const w=$('#view').clientWidth,h=innerHeight,s=Math.min(w/1280,h/800),was=wide;wide=s>=.66;
+/* Laptop: one scene scaled to the window. Everything is placed on a 1280×800 sheet; the view is 1478×924, which shows a strip of
+   wall above the sheet (where everyone's posters hang, at negative tops) and a little more wall each side. Phone: one tall wall you scroll down. */
+function fit(){const st=$('#stage');if(!st)return;const w=$('#view').clientWidth,h=innerHeight,s=Math.min(w/1478,h/924),was=wide;wide=s>=.6;
   document.documentElement.classList.toggle('wide',wide);
-  if(wide){st.style.zoom='';st.style.transform=`translate(${(w-1280*s)/2}px,${(h-800*s)/2}px) scale(${s})`}
+  if(wide){st.style.zoom='';st.style.transform=`translate(${(w-1478*s)/2+99*s}px,${(h-924*s)/2+124*s}px) scale(${s})`}
   else{st.style.transform='';st.style.zoom=Math.min(w/390,1.5)}
   if(was!==wide&&S.members.length)rHome()}
 

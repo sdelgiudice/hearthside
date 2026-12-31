@@ -43,10 +43,10 @@ const drawn=new Map(),svgURL=s=>'data:image/svg+xml;charset=utf-8,'+encodeURICom
 const peek=new IntersectionObserver(L=>L.forEach(v=>{if(v.isIntersecting){peek.unobserve(v.target);hangOne(v.target)}}),{rootMargin:'200px',scrollMargin:'200px'});
 function hangArt(){document.querySelectorAll('img[data-design]:not([src])').forEach(i=>i.closest('.pgrid')?peek.observe(i):hangOne(i))}
 async function hangOne(i){const k=i.dataset.design;if(!drawn.has(k))drawn.set(k,Hub.design(+k).catch(()=>null));const d=await drawn.get(k);if(d&&d.svg)i.src=svgURL(d.svg);else{drawn.delete(k);i.classList.add('lost')}}
-/* Three spots: people who are here first, then a different set each day. */
-function wallPosters(){if(!S.room)return'';const n=Math.floor(PARTY.today()/864e5),L=S.members.filter(p=>posterOf(p.id)),k=L.length||1,at=L.map((p,i)=>({p,o:(i+n*3)%k,h:p.id===Hub.me().id||Hub.isOnline(p)})).sort((a,b)=>b.h-a.h||a.o-b.o).slice(0,3).map(x=>x.p),me=posterOf(Hub.me().id);
-  const T=at.map((p,i)=>`<button class="post p${i}" data-act="poster" data-id="${esc(p.id)}" aria-label="${esc(p.display)}'s poster">${art(posterOf(p.id))}<i class="tape"></i><span class="sticker">${esc(p.display)}</span></button>`);
-  if(!me&&T.length<3)T.push(`<button class="post p${T.length} none" data-act="pickposter" aria-label="Pick your poster"><i class="tape"></i><span>your<br>poster<br>here</span></button>`);return T.join('')}
+/* Everyone's poster, always in the same order. On a laptop they hang in a row along the top of the wall, with a gap for the lamp's chain. */
+function wallPosters(){if(!S.room)return'';const L=S.members.filter(p=>posterOf(p.id)),me=posterOf(Hub.me().id);
+  const T=L.map(p=>`<button class="post" data-act="poster" data-id="${esc(p.id)}" aria-label="${esc(p.display)}'s poster">${art(posterOf(p.id))}<i class="tape"></i><span class="sticker">${esc(p.display)}</span></button>`);
+  if(!me)T.push(`<button class="post none" data-act="pickposter" aria-label="Pick your poster"><i class="tape"></i><span>your<br>poster<br>here</span></button>`);if(T.length)T.splice(Math.ceil(T.length/2),0,'<i class="chain"></i>');return T.join('')}
 function posterCard(){if(!S.room)return'';const p=posterOf(Hub.me().id);return`<h2>Your poster</h2><div class="card pcard">${p?`<div class="pv">${art(p)}</div>`:''}<div><p>${p?'This hangs in the room with your name on it.':'Pick a poster to hang in the room with your name on it.'}</p><button class="primary" data-act="pickposter">${p?'Change it':'Pick a poster'}</button>${S.quota.on?' <button data-act="design">Design a poster</button>':''}${p?'<div><button class="link" data-act="downposter">Take it down</button></div>':''}</div></div>`}
 /* ---- live play: an estimate of the free allowance, for the owner only ---- */
 const liveCard=()=>S.quota.owner?'<h2>Live play</h2><div class="card" id="live"><p class="dim">Checking…</p></div>':'';
