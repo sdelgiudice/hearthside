@@ -225,7 +225,7 @@ function showDone(o) {
   if (S.match && mview(S.match.id)) {                          // a match hole: show everyone's card, and whether the next hole is open
     botsSuddenDeath(save.mm[S.match.id]); const v = mview(S.match.id), r = closeOut(v), st = statusOf(v);
     if (r.done) { $('doneT').textContent = r.win.includes(v.me) ? r.win.length > 1 ? 'Match tied' : 'You win the match!' : `${v.P.find(p => p.id === r.win[0]).name} wins`; sub = st.t; }
-    $('doneS').textContent = sub; $('doneCard').innerHTML = mtable(v);
+    $('doneS').textContent = sub; $('doneCard').innerHTML = (tnOf(v.base) ? ttable(v) : '') + mtable(v);
     const go = canPlay(v); $('bNext').hidden = !go; if (go) $('bNext').textContent = r.po ? 'Sudden death: play on' : `Play hole ${v.mine.sc.length + 1}`; if (r.po && !r.done) { $('doneT').textContent = 'All square'; sub = st.t; $('doneS').textContent = sub; } $('bAgain').hidden = true; $('bCourse').hidden = false; $('bCourse').classList.toggle('primary', !go);
     $('ovDone').classList.add('on'); return;
   }
@@ -244,7 +244,7 @@ const TOURS = { wacky: { name: 'Wacky Tour', blurb: 'Mini golf with things that 
 let screen = { k: 'main' };
 const WICON = { club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂', house: '🏠', pirate: '🏴‍☠️', space: '🚀', links: '🌊', canyon: '🌵', island: '🏝️' };
 function iconFor(b) { const a = b.dataset.a, v = b.dataset.v; if (b.disabled && a !== 'round') return '🔒';
-  return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳', records: '📋' })[a] || (a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
+  return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', newtn: '🏟️', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳', records: '📋' })[a] || (a === 'ntt' && TOURNEYS[v] ? TOURNEYS[v].icon : a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
 /* Every menu screen goes through here: `sub` is "<b>Screen title</b> · the line under it". The title goes in the slim
    header, the screen's own Back button moves up to the arrow in that header, and the big cards get their pictures. */
 function menu(html, sub) { if (screen.k !== 'h2h') Live.unwatch(); if (screen.k !== 'locker') { document.body.classList.remove('peek'); View.cam.shop = 0; dripLeave(); } $('menuBody').innerHTML = html; const mt = /^<b>([\s\S]*?)<\/b>(?: · )?([\s\S]*)$/.exec(sub), home = screen.k === 'main';
@@ -463,7 +463,7 @@ function frameNow(dt) {
   else { try { save = Object.assign(save, JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}); } catch (e) {} }
   if (!save.best || typeof save.best !== 'object') save.best = {};          // the starter game kept a number here
   if (!Array.isArray(save.fav)) save.fav = []; save.fav = save.fav.filter(f => f && f.pv === Sim.PV);   /* a highlight only replays true under the physics it was hit with */
-  if (!Array.isArray(save.cups)) save.cups = []; save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
+  if (!Array.isArray(save.cups)) save.cups = []; if (!Array.isArray(save.tro)) save.tro = []; save.tro = save.tro.filter(x => x && typeof x.id === 'string' && typeof x.t === 'string'); save.st = Object.assign({ aces: 0, water: 0, close: 0, over: 0, under: 0 }, save.st);
   for (const k of ['cb', 'cbs', 'mm', 'led', 'own', 'rv', 'tr']) if (!save[k] || typeof save[k] !== 'object') save[k] = {}; save.keep = cleanKeep(save.keep);
   const r = save.run;                                                       // drop a half-finished hole this version can't resume
   if (r && !(HOLES.some(h => h.id === r.hole) && (r.fresh || isFinite(r.x) && isFinite(r.z) && r.strokes >= 0) && (!r.match || save.mm[r.match] && save.mm[r.match].full && !save.mm[r.match].out && (v0 => !v0 || holeAt(v0, save.mm[r.match].sc.length) === HOLES[holeIndex(r.hole)])(mview(r.match))) && (!r.course || worldOf(r.course) && Array.isArray(r.scores) && r.scores.length === r.idx && r.idx < holesOf(r.course, r.span).length))) save.run = null;

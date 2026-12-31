@@ -19,7 +19,7 @@ function secsOf(H) { const out = []; for (let o = 0; o < H.length; o += 9) { con
 
 /* ---- building cards ---- */
 function matchCard(v) {
-  const r = settle(v); if (!r.done) return null; const mp = r.mp, N = v.N, cup = v.base.cup, w = worldOf(v.base.course), sole = r.win.length === 1, W = v.P.find(p => p.id === r.win[0]);
+  const r = settle(v); if (!r.done) return null; if (tnOf(v.base)) return tourneyCard(v, r); const mp = r.mp, N = v.N, cup = v.base.cup, w = worldOf(v.base.course), sole = r.win.length === 1, W = v.P.find(p => p.id === r.win[0]);
   const rows = v.P.map(p => { const sc = []; for (let i = 0; i < N; i++) sc.push(v.sc[p.id][i] || 8); return { name: realName(p), sc, tot: mp ? r.pts[p.id] : r.tot[p.id], win: r.win.includes(p.id) }; });
   const others = v.P.filter(p => p.id !== W.id), gap = sole ? Math.min.apply(null, others.map(p => mp ? r.pts[W.id] - r.pts[p.id] : r.tot[p.id] - r.tot[W.id])) : 0, unit = mp ? 'hole' : 'stroke';
   const how = !sole ? '' : gap > 0 ? `by ${gap} ${unit}${gap === 1 ? '' : 's'}` : 'in sudden death', chipsWon = sole && W.bot == null ? r.net[W.id] : 0;
@@ -33,6 +33,14 @@ function matchCard(v) {
   const line = rows.map(x => `${first(x.name)} ${x.tot}`).join(', ') + (mp ? ' holes' : ''), iWon = sole && W.id === v.me, iLost = sole && !iWon && v.mine && !v.mine.out;
   C.text = `No Gimmes · ${where}: ${line}. ` + (sole ? `${first(realName(W))} ${how}${chipsWon > 0 ? `, and ${chipsWon} chips richer` : ''}.` : 'All square. Nobody is happy.') + (iWon ? ' ' + (low || pickLine(NEEDLE, v.id)) : iLost ? ' Rematch. Soon.' : '');
   return C;
+}
+/* A finished tournament: the leaderboard, a column a round. */
+function tourneyCard(v, r) {
+  const T = tnOf(v.base), R = tnRounds(v.base), sole = r.win.length === 1, W = v.P.find(p => p.id === r.win[0]);
+  const rows = v.P.map(p => ({ name: realName(p), r: R.map(x => { let s = 0; for (let i = x.o; i < x.o + x.n; i++) s += v.sc[p.id][i] || 8; return s; }), tot: r.tot[p.id], win: r.win.includes(p.id) })).sort((a, b) => a.tot - b.tot);
+  const gap = sole && rows.length > 1 ? rows[1].tot - rows[0].tot : 0;
+  return { id: 'm:' + v.id, ts: save.led[v.id] ? save.led[v.id][2] : Date.now(), title: T.name, sub: `${R.length} rounds · ${v.N} holes · ${v.P.length} players`, tag: T.trophy.toUpperCase(), secs: [], rows: [], mp: 0,
+    lb: { cols: R.map(x => x.label), rows }, foot: sole ? `${first(realName(W))} wins${gap ? ` by ${gap}` : ' in a playoff'}` : 'All square', foot2: sole ? `and lifts ${T.trophy}` : `${T.trophy} stays where it is.`, quip: pickLine(NEEDLE, v.id), text: '' };
 }
 /* A full solo round: `key` is the save.cb key ('club', 'club:b', 'club:a'), `scores` the holes if they are known. */
 function roundCard(key, total, scores, opt) {
@@ -55,7 +63,7 @@ function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w
 function drawCard(C) {
   const W = 1080, M = 44, IN = W - M * 2, RH = 62, NAMEW = 236, TOTW = 108, CW = (IN - NAMEW - TOTW) / 9, hasSc = C.rows.some(r => r.sc), multi = C.secs.length > 1;
   const secH = s => (multi || s.l && C.secs.length > 1 ? 44 : 0) + RH * (2 + C.rows.length) + 26;
-  let Ht = 250 + (C.tag ? 64 : 0) + (hasSc ? C.secs.reduce((a, s) => a + secH(s), 0) + (multi ? RH * C.rows.length + 60 : 0) : 300) + 60 + (C.foot2 ? 48 : 0) + (C.quip ? 56 : 0) + 96;
+  let Ht = 250 + (C.tag ? 64 : 0) + (C.lb ? RH * (1 + C.lb.rows.length) + 30 : hasSc ? C.secs.reduce((a, s) => a + secH(s), 0) + (multi ? RH * C.rows.length + 60 : 0) : 300) + 60 + (C.foot2 ? 48 : 0) + (C.quip ? 56 : 0) + 96;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = Ht; const g = cv.getContext('2d');
   /* felt, and a gold frame */
   const bg = g.createLinearGradient(0, 0, 0, Ht); bg.addColorStop(0, '#12462f'); bg.addColorStop(1, '#082419'); g.fillStyle = bg; g.fillRect(0, 0, W, Ht);
@@ -74,7 +82,15 @@ function drawCard(C) {
     else if (d < 0) { g.strokeStyle = '#1f8a4d'; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 24, 0, 6.2832); g.stroke(); if (d < -1) { g.beginPath(); g.arc(cx, cy, 17, 0, 6.2832); g.stroke(); } }
     else if (d > 0) { g.strokeStyle = '#b5482f'; g.lineWidth = 4; g.strokeRect(cx - 22, cy - 22, 44, 44); if (d > 1) g.strokeRect(cx - 15, cy - 15, 30, 30); }
     g.fillStyle = lit ? '#2a1c05' : d < 0 ? '#14693a' : d > 0 ? '#9a3a24' : ink; g.font = `600 ${d < -1 || d > 1 ? 26 : 32}px ${FF}`; g.fillText(txt, cx, cy + 11); };
-  if (hasSc) {
+  if (C.lb) {                                                    /* a tournament: player, a column a round, total */
+    const n = C.lb.rows.length, h = RH * (1 + n), NW = 300, TW = 140, RW = (IN - NW - TW) / Math.max(1, C.lb.cols.length); g.fillStyle = '#f3ead2'; rr(g, M, y, IN, h, 16); g.fill();
+    g.save(); rr(g, M, y, IN, h, 16); g.clip(); g.fillStyle = '#1d3326'; g.fillRect(M, y, IN, RH); g.fillStyle = 'rgba(212,174,102,.35)'; g.fillRect(M + IN - TW, y + RH, TW, h - RH); C.lb.rows.forEach((r, i) => { if (r.win) { g.fillStyle = 'rgba(212,174,102,.3)'; g.fillRect(M, y + RH * (1 + i), IN - TW, RH); } }); g.restore();
+    g.strokeStyle = 'rgba(29,51,38,.18)'; g.lineWidth = 2; for (let i = 2; i <= n; i++) { g.beginPath(); g.moveTo(M, y + RH * i); g.lineTo(M + IN, y + RH * i); g.stroke(); }
+    g.textAlign = 'left'; g.fillStyle = '#f3ead2'; g.font = `400 22px ${FB}`; g.fillText('PLAYER', M + 18, y + 41); g.textAlign = 'center'; g.fillText('TOTAL', M + IN - TW / 2, y + 41);
+    C.lb.cols.forEach((c, j) => { g.fillStyle = '#f3ead2'; fitText(g, String(c).toUpperCase(), RW - 12, 20, FB); g.fillText(String(c).toUpperCase(), M + NW + RW * j + RW / 2, y + 40); });
+    C.lb.rows.forEach((r, i) => { const ry = y + RH * (1 + i); g.textAlign = 'left'; g.fillStyle = ink; fitText(g, (i + 1) + '. ' + r.name, NW - 30, 28, FF, 600); g.fillText((i + 1) + '. ' + r.name, M + 18, ry + 41); g.textAlign = 'center'; g.font = `500 30px ${FF}`; (r.r || []).forEach((s, j) => g.fillText(s, M + NW + RW * j + RW / 2, ry + 42)); g.font = `400 32px ${FB}`; g.fillText(r.tot, M + IN - TW / 2, ry + 43); });
+    y += h + 26;
+  } else if (hasSc) {
     let o = 0;
     for (const s of C.secs) {
       if (multi) { g.textAlign = 'left'; g.fillStyle = '#d4ae66'; g.font = `400 24px ${FB}`; g.fillText(String(s.l || '').toUpperCase(), M + 8, y + 30); y += 44; }

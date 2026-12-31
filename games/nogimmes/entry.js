@@ -69,10 +69,12 @@ async function nogimmesTurns(save, me) {
       const base = Object.keys(all).map(u => all[u]).find(m => m.host && all[m.host.id] === m && Array.isArray(m.players)); if (!base || !base.full || (mine && mine.out)) continue;   /* only full-round matches exist now */
       const P = base.players.filter(p => p && !(all[p.id] && all[p.id].out)), people = P.filter(p => p.bot == null), joined = people.filter(p => all[p.id]);
       if (joined.length && joined.every(p => all[p.id].del)) continue;                       /* called off */
+      if (base.tn && now > (base.created || 0) + (base.days || 0) * 864e5) continue;          /* a tournament past its closing time */
       if (!mine) { if (people.some(p => p.id === me)) n++; continue; }                        /* an invitation */
       const len = p => { const r = p.bot != null ? (base.bots || {})[p.id] : all[p.id]; return r && Array.isArray(r.sc) ? r.sc.length : 0; };
       const quiet = p => p.bot == null && now - ((all[p.id] || {}).ts || base.created || 0) > WEEK;
-      const N = base.cup && Array.isArray(base.cup.courses) ? 9 * base.cup.courses.length : base.span === 'a' ? 18 : 9, k = Array.isArray(mine.sc) ? mine.sc.length : 0;
+      const TN = { gopher: 27, timber: 27, brawl: 27, marathon: 36, grand: 72 }[base.tn]; if (TN && now > (base.created || 0) + (base.days || 0) * 864e5) continue;   /* a tournament past its closing time */
+      const N = TN ? TN : base.cup && Array.isArray(base.cup.courses) ? 9 * base.cup.courses.length : base.span === 'a' ? 18 : 9, k = Array.isArray(mine.sc) ? mine.sc.length : 0;
       if (!mine.del && joined.some(p => p.id !== me && all[p.id].del) && P.some(p => len(p) < N && !quiet(p))) { n++; continue; }   /* someone asked to call it off */
       if (k < N) n++;                                                                        /* my round to play or finish */
     } catch (e) {}
