@@ -370,33 +370,70 @@
   /* Silhouettes: a flat, dark fish shape per body type, drawn just on top of the water. What you see is what you
      can catch: nothing bites unless a fish is really there. */
   const SIL = {};
+  /* One outline per body type, so sixteen kinds of fish read differently from above: whiskers on a catfish, a bill on a
+     swordfish, spikes on a puffer, a lure on a deep-sea fish. `wob` is how much the body sways, `tw` the tail, `mv` the way it moves. */
   function silGeo(body) {
     if (SIL[body]) return SIL[body];
-    const kind = { eel: 'long', long: 'long', pike: 'long', sword: 'long', darter: 'slim', trout: 'slim', shark: 'shark', ray: 'ray', jelly: 'jelly', puffer: 'round', round: 'round', sunfish: 'round', flat: 'round', deep: 'mid', carp: 'mid', catfish: 'mid' }[body] || 'mid';
-    const w = { long: .085, slim: .13, shark: .14, mid: .18, round: .27, ray: .3, jelly: .3 }[kind];
-    const b = new THREE.Shape(), t = new THREE.Shape(), fins = [];
-    if (kind === 'ray') { b.moveTo(.42, 0); b.quadraticCurveTo(.2, .12, 0, .46); b.quadraticCurveTo(-.12, .2, -.3, 0); b.quadraticCurveTo(-.12, -.2, 0, -.46); b.quadraticCurveTo(.2, -.12, .42, 0); }
-    else if (kind === 'jelly') b.absarc(.1, 0, w, 0, Math.PI * 2);
-    else { b.moveTo(.5, 0); b.bezierCurveTo(.42, w * 1.05, .05, w * 1.25, -.32, .035); b.lineTo(-.32, -.035); b.bezierCurveTo(.05, -w * 1.25, .42, -w * 1.05, .5, 0); }
-    if (kind === 'ray') { t.moveTo(0, .02); t.lineTo(-.45, 0); t.lineTo(0, -.02); }
-    else if (kind === 'jelly') for (const y of [-.14, 0, .14]) { t.moveTo(.1, y - .02); t.lineTo(-.4, y); t.lineTo(.1, y + .02); }
-    else { const s = kind === 'long' ? .09 : kind === 'shark' ? .2 : .15; t.moveTo(.03, .03); t.quadraticCurveTo(-.1, .03, -.24, s); t.quadraticCurveTo(-.15, 0, -.24, -s); t.quadraticCurveTo(-.1, -.03, .03, -.03); }
-    const parts = [b]; if (!['ray', 'jelly', 'long'].includes(kind)) for (const q of [-1, 1]) { const f = new THREE.Shape(); f.moveTo(.2, q * w * .7); f.lineTo(.02, q * (w + .13)); f.lineTo(.04, q * w * .6); parts.push(f); }
+    const D = {            // w = half width, hx = where it is widest, tail, side fins [where, length, sweep], sway, tail swing
+      trout:   { w: .14, hx: .1,  tail: 'fork', fins: [[.12, .1, .14]], wob: .05, tw: .45 },
+      darter:  { w: .1,  hx: .16, tail: 'deepfork', fins: [], wob: .08, tw: .6, len: .8 },
+      carp:    { w: .22, hx: .08, tail: 'fan', fins: [[.14, .13, .12], [-.12, .09, .1]], wob: .04, tw: .35 },
+      catfish: { w: .2,  hx: .3,  tail: 'paddle', fins: [[.2, .12, .16]], wob: .07, tw: .4, whisk: 1 },
+      pike:    { w: .095, hx: .05, tail: 'fork', fins: [[-.2, .13, .1]], wob: .06, tw: .4, len: 1.25 },
+      long:    { w: .065, hx: .1, tail: 'deepfork', fins: [], wob: .1, tw: .5, len: 1.3 },
+      eel:     { tail: 'none', wob: .2, tw: 0, mv: 'eel' },
+      sword:   { w: .12, hx: .12, tail: 'moon', fins: [[.12, .16, .2]], wob: .04, tw: .4, bill: 1, len: 1.1 },
+      shark:   { w: .15, hx: .18, tail: 'moon', fins: [[.14, .26, .26]], wob: .07, tw: .5, len: 1.1 },
+      ray:     { tail: 'whip', wob: .02, tw: .2, mv: 'glide' },
+      jelly:   { tail: 'trail', wob: 0, tw: .15, mv: 'pulse' },
+      puffer:  { tail: 'paddle', wob: .09, tw: .7, spikes: 1 },
+      round:   { w: .27, hx: .08, tail: 'fan', fins: [[.1, .1, .08]], wob: .05, tw: .45 },
+      sunfish: { w: .3,  hx: -.02, tail: 'stub', fins: [[-.14, .3, .04]], wob: .03, tw: .2, mv: 'glide' },
+      flat:    { w: .36, hx: .06, tail: 'paddle', fins: [], wob: .02, tw: .3, mv: 'glide' },
+      deep:    { w: .25, hx: .28, tail: 'rag', fins: [[.16, .1, .12]], wob: .05, tw: .35, lure: 1 }
+    }, d = D[body] || D.trout, w = d.w || .2, hx = d.hx || 0, parts = [], t = new THREE.Shape(); let tx = -.31;
+    const tri = (x1, y1, x2, y2, x3, y3) => { const f = new THREE.Shape(); f.moveTo(x1, y1); f.lineTo(x2, y2); f.lineTo(x3, y3); parts.push(f); };
+    const b = new THREE.Shape();
+    if (body === 'ray') { b.moveTo(.42, 0); b.quadraticCurveTo(.2, .12, 0, .46); b.quadraticCurveTo(-.12, .2, -.3, 0); b.quadraticCurveTo(-.12, -.2, 0, -.46); b.quadraticCurveTo(.2, -.12, .42, 0); tx = -.28; }
+    else if (body === 'jelly') { b.absarc(.1, 0, .3, 0, Math.PI * 2); tx = 0; }
+    else if (body === 'puffer') { for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2, r = i % 2 ? .25 : .36, x = .1 + Math.cos(a) * r, y = Math.sin(a) * r; i ? b.lineTo(x, y) : b.moveTo(x, y); } tx = -.14; }
+    else if (body === 'eel') {   // a ribbon in a lazy S, tapering to a point
+      const N = 16, up = [], dn = []; for (let i = 0; i <= N; i++) { const k = i / N, x = .6 - k * 1.25, c = Math.sin(k * 7.2) * .13 * (.3 + k), h = .07 * Math.sin(Math.min(1, k * 5) * Math.PI / 2) * (1 - k * .85); up.push([x, c + h]); dn.push([x, c - h]); }
+      b.moveTo(up[0][0], up[0][1]); for (const q of up) b.lineTo(q[0], q[1]); for (const q of dn.reverse()) b.lineTo(q[0], q[1]);
+    }
+    else { b.moveTo(.5, 0); b.bezierCurveTo(.44, w * 1.1, hx + .1, w * 1.3, hx - .1, w); b.quadraticCurveTo(-.2, w * .55, -.32, .035); b.lineTo(-.32, -.035); b.quadraticCurveTo(-.2, -w * .55, hx - .1, -w); b.bezierCurveTo(hx + .1, -w * 1.3, .44, -w * 1.1, .5, 0); }
+    parts.unshift(b);
+    for (const f of d.fins || []) for (const q of [-1, 1]) tri(f[0] + .07, q * w * .8, f[0] - f[2], q * (w + f[1]), f[0] - .06, q * w * .7);
+    if (d.whisk) for (const q of [-1, 1]) { tri(.46, q * .04, .62, q * .3, .43, q * .07); tri(.4, q * .1, .44, q * .36, .37, q * .12); }
+    if (d.bill) tri(.46, .03, .95, 0, .46, -.03);
+    if (d.lure) { const l = new THREE.Shape(); l.absarc(.72, .1, .055, 0, Math.PI * 2); parts.push(l); tri(.44, .05, .7, .1, .44, .08); }
+    const T = d.tail;
+    if (T === 'whip') { t.moveTo(0, .02); t.lineTo(-.5, 0); t.lineTo(0, -.02); }
+    else if (T === 'trail') for (const y of [-.16, -.05, .05, .16]) { t.moveTo(.1, y - .02); t.lineTo(-.42 - Math.abs(y), y); t.lineTo(.1, y + .02); }
+    else if (T === 'fork') { t.moveTo(.03, .03); t.lineTo(-.24, .16); t.quadraticCurveTo(-.13, 0, -.24, -.16); t.lineTo(.03, -.03); }
+    else if (T === 'deepfork') { t.moveTo(.03, .025); t.lineTo(-.26, .13); t.lineTo(-.06, 0); t.lineTo(-.26, -.13); t.lineTo(.03, -.025); }
+    else if (T === 'moon') { t.moveTo(.03, .03); t.quadraticCurveTo(-.08, .1, -.3, .27); t.quadraticCurveTo(-.1, 0, -.3, -.27); t.quadraticCurveTo(-.08, -.1, .03, -.03); }
+    else if (T === 'fan') { t.moveTo(.03, .03); t.quadraticCurveTo(-.1, .08, -.2, .2); t.quadraticCurveTo(-.3, 0, -.2, -.2); t.quadraticCurveTo(-.1, -.08, .03, -.03); }
+    else if (T === 'paddle') { t.moveTo(.03, .035); t.quadraticCurveTo(-.12, .12, -.2, .07); t.quadraticCurveTo(-.25, 0, -.2, -.07); t.quadraticCurveTo(-.12, -.12, .03, -.035); }
+    else if (T === 'stub') { t.moveTo(.04, .2); t.quadraticCurveTo(-.1, .12, -.07, 0); t.quadraticCurveTo(-.1, -.12, .04, -.2); }
+    else if (T === 'rag') { t.moveTo(.03, .03); t.lineTo(-.2, .17); t.lineTo(-.14, .07); t.lineTo(-.24, .04); t.lineTo(-.15, 0); t.lineTo(-.24, -.04); t.lineTo(-.14, -.07); t.lineTo(-.2, -.17); t.lineTo(.03, -.03); }
+    else { t.moveTo(0, .001); t.lineTo(-.001, 0); t.lineTo(0, -.001); }
     const bg = new THREE.ShapeGeometry(parts, 8), tg = new THREE.ShapeGeometry(t, 6); bg.rotateX(-Math.PI / 2); tg.rotateX(-Math.PI / 2);
-    return SIL[body] = { b: bg, t: tg, tx: kind === 'ray' ? -.28 : kind === 'jelly' ? 0 : -.31 };
+    if (d.len) { bg.scale(d.len, 1, 1); tx *= d.len; }
+    return SIL[body] = { b: bg, t: tg, tx, wob: d.wob, tw: d.tw, mv: d.mv || '' };
   }
   const SIZE = [.6, .85, 1.2, 1.7, 2.4, 2.9], finGeo = new THREE.ConeGeometry(.16, .6, 3), finMat = new THREE.MeshLambertMaterial({ color: '#4a5a6a' });
   function makeShadow(x, z, w, f) {
     const q = silGeo(f.art.body), mat = new THREE.MeshBasicMaterial({ color: '#0b2a3a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
     const m = new THREE.Group(), b = new THREE.Mesh(q.b, mat), t = new THREE.Mesh(q.t, mat); t.position.x = q.tx; m.add(b, t); b.renderOrder = t.renderOrder = 2;
-    m.scale.setScalar(SIZE[f.shadow - 1] || 1); island.add(m);
+    m.scale.setScalar(SIZE[f.shadow - 1] || 1); island.add(m); const sc = m.scale.x;
     let fin = null, glint = null;
     if (f.shadow === 6) { fin = new THREE.Mesh(finGeo, finMat); island.add(fin); }
     if (f.rarity >= 4) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: f.rarity === 5 ? '#ffd860' : '#d8a8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
     const gold = Math.random() < (1 / 55) * (G.baitT > 0 ? 1.5 : 1) * (G.ev.goldMul || 1);
     if (gold && !glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: '#ffd860', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
     if (gold) { glint.material.color.set('#ffe070'); mat.color.set('#6a4a08'); }
-    const s = { m, t, mat, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: 70 + Math.random() * 70 };
+    const s = { m, t, mat, q, sc, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: 70 + Math.random() * 70 };
     s.face = s.dir; return s;
   }
   function removeShadow(s) { island.remove(s.m); s.mat.dispose(); if (s.fin) island.remove(s.fin); if (s.glint) { island.remove(s.glint); s.glint.material.dispose(); } G.shadows = G.shadows.filter(o => o !== s); }
@@ -439,7 +476,9 @@
       else quick = 1.6;
       const gone = s.state === 'flee' || (s.state === 'swim' && s.life < 1.5); s.a += ((gone ? 0 : 1) - s.a) * Math.min(1, dt * 1.8); if (s.state === 'swim' && s.life < 0) { removeShadow(s); continue; }
       s.face += angTo(s.face, s.dir) * Math.min(1, dt * 5); s.mat.opacity = s.a * .62;
-      s.m.position.set(s.x, s.wy + .05, s.z); s.m.rotation.y = -s.face + Math.sin(G.t * 5 * quick + s.t0) * .05; s.t.rotation.y = Math.sin(G.t * 5 * quick + s.t0 + 1) * .45;
+      s.m.position.set(s.x, s.wy + .05, s.z); { const q = s.q, slow = q.mv === 'glide' ? .45 : q.mv === 'eel' ? .7 : 1, ph = G.t * 5 * quick * slow + s.t0;
+        s.m.rotation.y = -s.face + Math.sin(ph) * q.wob; s.t.rotation.y = Math.sin(ph + 1) * q.tw;
+        if (q.mv === 'pulse') { const k = Math.sin(G.t * 2.4 + s.t0); s.m.scale.set(s.sc * (1 - k * .12), s.sc, s.sc * (1 + k * .12)); } }
       if (s.fin) { s.fin.position.set(s.x, s.wy + .22 * s.a - .1, s.z); s.fin.rotation.y = -s.face; }
       if (s.glint) { s.glint.position.set(s.x, s.wy + .15, s.z); const tw = Math.max(0, Math.sin(G.t * (s.gold ? 4 : 1.7) + s.t0)); s.glint.scale.setScalar(.5 + tw * 1.2); s.glint.material.opacity = s.a * tw * .9; }
     }
