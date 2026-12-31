@@ -112,14 +112,19 @@ function startSingle(i) { S.round = null; S.match = null; startHole(i); }
 function startTrick(i) { S.round = null; S.match = null; S.trickNext = true; startHole(i); }
 function resume() {
   const r = save.run; if (!r) return;
-  if (r.match) { S.round = null; S.match = { id: r.match, k: save.mm[r.match].sc.length }; return startHole(holeIndex(r.hole), r); }
+  const p = !r.fresh && Array.isArray(r.pend) && r.pend.length === 4 && r.pend.every(Number.isInteger) ? r.pend : null;
+  const again = () => { if (p && S.mode === 'aim') { S.paused = false; putt(0, 0, 0, { dx: p[0], dz: p[1], sp: p[2], t: p[3] }); sayText('That putt was already on its way. No gimmes, no do-overs.'); } };
+  if (r.match) { S.round = null; S.match = { id: r.match, k: save.mm[r.match].sc.length }; startHole(holeIndex(r.hole), r); return again(); }
   S.match = null;
-  S.round = r.course ? { course: r.course, idx: r.idx, scores: r.scores.slice() } : null; startHole(holeIndex(r.hole), r.fresh ? null : r);
+  S.round = r.course ? { course: r.course, idx: r.idx, scores: r.scores.slice() } : null; startHole(holeIndex(r.hole), r.fresh ? null : r); again();
 }
-function putt(dx, dz, power) {
+/* No re-dos. The moment a putt is struck it is written into the saved hole as "on its way" (`pend`). If the game is closed
+   before the ball stops, coming back plays that same putt out instead of handing the ball back for another go. */
+function putt(dx, dz, power, struck) {
   if (S.live) return Live.putt(dx, dz, power);
   if (S.mode !== 'aim' || S.paused) return;
-  const shot = { dx: Math.round(dx * 10000), dz: Math.round(dz * 10000), sp: Math.round(Sim.VMAX * Math.pow(Math.max(.03, power), .85) * 1000), t: S.clock };
+  const shot = struck || { dx: Math.round(dx * 10000), dz: Math.round(dz * 10000), sp: Math.round(Sim.VMAX * Math.pow(Math.max(.03, power), .85) * 1000), t: S.clock };
+  if (!S.trick && save.run && !save.run.fresh && save.run.hole === S.hole.id) { save.run.pend = [shot.dx, shot.dz, shot.sp, shot.t]; try { if (window.ONLINE) ONLINE.save(save); else localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {} }
   if (S.trick) { S.trick.tries++; S.cnt = {}; }
   dropOffer(null); $('intro').classList.remove('on'); S.lastFrom = { x: S.sim.b.x, z: S.sim.b.z };
   S.last = { x: S.sim.b.x, z: S.sim.b.z }; S.lastShot = { h: S.hole.id, x: S.sim.b.x, z: S.sim.b.z, s: [shot.dx, shot.dz, shot.sp, shot.t] }; S.strokes++; Sim.shoot(S.sim, shot); S.shots.push(shot.dx, shot.dz, shot.sp, shot.t); S.ghosts.forEach(ghostShoot); S.mode = 'roll'; S.acc = 0; S.power = 0; S.drag = null; View.setAim(S.sim.b, 0, 0, 0);
