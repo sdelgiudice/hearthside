@@ -68,6 +68,7 @@ var TA = globalThis.TA || (globalThis.TA = {});
     B.units.push(u); ev(B, { t: 'spawn', id: u.id, type });
     return u;
   }
+  S.spawn = addEnemy;
   /* After anything dies: has the wave (or the battle) been won? */
   function checkWave(B) {
     if (B.phase === 'won' || B.phase === 'lost') return;

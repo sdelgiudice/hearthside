@@ -27,7 +27,7 @@
     for (const id of D.TANK_ORDER) if (!tanks[id]) tanks[id] = { a: 0, b: 0, c: 0 };
     o.tanks = tanks; o.squad = (Array.isArray(s.squad) ? s.squad : []).filter(id => D.TANKS[id]); o.calls = (Array.isArray(s.calls) ? s.calls : []).filter(k => D.CALLS[k]);
     const b = o.battle;
-    if (b && (!b.h || !D.mission(b.mid))) o.battle = null;
+    if (b && (!b.h || b.mid === 'train' || !D.mission(b.mid))) o.battle = null;
     else if (b && !(b.v >= 2)) {                           // a battle saved by the first version: rename its tanks
       const map = {}, load = {};
       for (const k in b.load) { const id = D.OLD[k] ? D.OLD[k][b.load[k].era >= 2 ? 1 : 0] : k; map[k] = id; if (D.TANKS[id]) load[id] = D.stats(id, tanks[id]); }
@@ -53,7 +53,7 @@
   function persist() { if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) {} }
   /* Save everything, including the battle exactly as it will stand once the shot in the air has landed. */
   function writeSave() {
-    if (B && !B.done) {
+    if (B && !B.done && B.mid !== 'train') {
       let o = S.pack(B);
       if (S.busy(B)) { const c = S.unpack(JSON.parse(JSON.stringify(o))); S.settle(c); o = S.pack(c); }
       o.shells = []; save.battle = o; save.battleAt = Date.now();
@@ -68,7 +68,7 @@
     DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
     document.body.classList.toggle('port', H > W); document.body.classList.toggle('land', H <= W);
-    safeTop = parseFloat(getComputedStyle($('safe')).paddingTop) || 0; ui.top = safeTop + (H > W ? 76 : 44);
+    safeTop = parseFloat(getComputedStyle($('safe')).paddingTop) || 0; ui.top = safeTop + (H > W ? 92 : 44);
     const barH = screen === 'battle' ? $('bar').offsetHeight : 0;
     R.resize(W, H, DPR, barH);
     $('hint').style.bottom = (barH + 10) + 'px'; $('toast').style.bottom = (barH + 64) + 'px'; $('shellPop').style.bottom = (barH + 8) + 'px';
@@ -101,6 +101,8 @@
     if (b) { const M = D.mission(b.mid); $('bContinue').textContent = 'Continue: ' + M.name; }
     const nb = D.MISSIONS[doneCount()]; $('bNextB').hidden = !!b || !nb; if (nb) $('bNextB').textContent = (doneCount() ? 'Next battle: ' : 'Start: ') + nb.name;
     $('bCampaign').classList.remove('primary');
+    const green = !st && !save.tut && !b, bt = $('bTrain');          // a brand new player is pointed at the training ground first
+    bt.textContent = green ? 'Start here: training' : 'Training ground'; bt.classList.toggle('primary', green); bt.style.order = green ? -1 : ''; $('bNextB').classList.toggle('primary', !green);
     $('menuSub').textContent = st ? `★ ${st} of ${D.MISSIONS.length * 3} · ${save.kills.toLocaleString()} destroyed · ${D.TANK_ORDER.filter(owned).length} of ${D.TANK_ORDER.length} tanks` : 'Dig in on the ridge and turn back the Dominion.';
     const w = D.weekNow(), wb = save.weekly[w];
     $('bWeekly').textContent = wb ? `Weekly battle · best ${wb.toLocaleString()}` : 'Weekly battle';
@@ -248,6 +250,51 @@
     if (fresh1) { for (const k of D.SHELL_ORDER) if (D.SHELLS[k].unlock === idx && idx) news.push(D.SHELLS[k].name + ' shells (tap Shell)'); if (idx === D.ABIL_FROM) news.push('special attacks (the blue button)'); for (const k of D.CALL_ORDER) if (D.CALLS[k].unlock === idx) news.push(D.CALLS[k].name + ' (in Support)'); for (const k of D.TRAP_ORDER) if (D.TRAPS[k].unlock === idx) news.push(D.TRAPS[k].name + ' (in Support)'); }
     if (news.length) setTimeout(() => { if (B && !B.done) toast('New this battle: ' + news.join(', ') + '.', 6000); }, 2200);
   }
+  /* The training ground: two tanks, wooden targets that never shoot, and a lesson that waits for each step to be done. Never saved as a battle. */
+  function startTraining() {
+    B = S.create({ mid: 'train', diff: 0, seed: 77, load: { ft: { a: 0, b: 0, c: 0 } }, calls: [] });
+    B.looks = { ft: look('ft') }; digIn(2); B.cash = 0;
+    for (const x of D.TRAIN.targets) S.spawn(B, 'target', x);
+    B.ev = []; enterBattle(true);
+  }
+  function trainGo(n) { tr.step = n; tr.shots = B.st.shots; tr.round = B.round; tr.sw = 0; tr.paused = 0; ui.userCam = false; tut = { ang: 0, pow: 0 }; if (n > 0) A.sfx('repair'); refresh(); }
+  function trainTick() {                                     // has the step in hand been done?
+    const my = B.phase === 'player' && !S.busy(B), n = tr.step, left = S.enemies(B).length;
+    if (my && n < 8 && left < 2) { const x = D.TRAIN.targets.find(x => !S.enemies(B).some(e => Math.abs(e.x - x) < 40)); if (x) { S.spawn(B, 'target', x); refresh(); } }
+    if (n === 1 && (tut.ang || tut.pow)) trainGo(2);
+    else if (n === 2 && my && B.st.shots > tr.shots) trainGo(3);
+    else if (n === 3 && tr.sw) trainGo(4);
+    else if (n === 4 && my && B.round > tr.round) trainGo(5);
+    else if (n === 5 && ui.userCam) trainGo(6);
+    else if (n === 7 && tr.paused && !paused) { trainGo(8); if (!S.enemies(B).length) for (const x of D.TRAIN.targets.slice(0, 2)) S.spawn(B, 'target', x); refresh(); }
+    else if (n === 8 && my && !left && !B.done) finishTraining();
+  }
+  /* What the lesson says now: [words, what glows, button label]. */
+  function trainSay() {
+    const my = B.phase === 'player', left = S.enemies(B).length, u = selU();
+    if (!my && tr.step > 0 && tr.step !== 6) return [B.phase === 'enemy' ? 'Every tank has fired, so now it is the enemy\'s turn. In a real battle they roll toward you and shoot back.' : ''];
+    switch (tr.step) {
+      case 0: return ['Welcome to the training ground, Commander. Nothing here shoots back, so take all the time you like.', null, 'Begin'];
+      case 1: return ['Your tank is on the left. The round wooden targets are on the right. Tap the ground at the nearest target: the dotted line shows where your shell will fly.'];
+      case 2: return u && u.fired ? ['Tap Next tank.', '#bFire'] : ['Good. Angle ▲ ▼ and Power − + move the landing mark a little at a time. When the mark sits on a target, tap Fire.', '#bFire'];
+      case 3: return ['Each tank fires once per round, and the game moves to your next tank by itself. The buttons just above the controls are your tanks. A tick means that tank has fired. Tap a tank button to pick one yourself.', '#chips'];
+      case 4: return [u && !u.fired ? 'Now aim this tank and tap Fire. When every tank has fired, the round ends by itself.' : 'Tap Next tank, then aim and fire.', '#bFire'];
+      case 5: return ['To look around, slide the battlefield with one finger. Pinch with two fingers to zoom in and out. Try it now.', null, 'Next'];
+      case 6: return ['Top left: the Line is your command post. Every enemy that gets past your tanks wears it down, and at zero the battle is lost. Wave shows how far through the battle you are.', '#hudL', 'Next'];
+      case 7: return ['Top right: Menu pauses the battle. A real battle is saved after every shot, so you can leave at any time and carry on later. Tap Menu now, then Resume.', '#bPause'];
+      default: return [left ? `Last job: destroy ${left === 1 ? 'the last target' : 'every target'} to finish your training. ${left} to go.` : 'Fine shooting.'];
+    }
+  }
+  function finishTraining() {
+    save.tut = 1; B.done = true; persist(); tr = null; A.music(null); A.sfx('win');
+    $('endTitle').textContent = 'Training complete'; $('endStars').hidden = true; $('endStars').innerHTML = ''; $('endUnlock').innerHTML = '';
+    $('endLine').textContent = 'You know everything you need, Commander.'; $('endSub').textContent = 'You can come back to the training ground from the main menu at any time.';
+    const nb = D.MISSIONS[doneCount()], go = !save.battle && nb;
+    $('bNext').hidden = !go; $('bNext').textContent = doneCount() ? 'Next battle' : 'Start battle 1'; $('bRetry').textContent = 'Train again'; $('bRetry').classList.toggle('primary', !go); $('bEndGarage').hidden = true;
+    $('bNext').onclick = () => { B = null; brief = { mid: nb.id, diff: brief.diff, from: 'menu' }; show('brief'); };
+    $('bRetry').onclick = () => startTraining();
+    show('end');
+  }
   /* Put tanks in free dugouts while the cash lasts, taking the squad in turn so the mix stays even. Returns the names placed. */
   function digIn(max) {
     const order = [2, 1, 3, 0, 4], types = Object.keys(B.load), placed = []; let guard = 0;
@@ -260,19 +307,19 @@
   }
   /* On Easy, reinforcements arrive by themselves when there is cash and a free dugout. */
   function reinforce() {
-    if (!B || B.phase !== 'player' || B.diff !== 0 || D.mission(B.mid).weekly) return;
+    if (!B || B.phase !== 'player' || B.diff !== 0 || D.mission(B.mid).weekly || tr) return;
     const got = digIn(4); if (got.length) { A.sfx('deploy'); toast('Reinforcements: ' + got.join(' and ') + (got.length > 1 ? ' have' : ' has') + ' dug in.'); refresh(); }
   }
   function enterBattle(isNew) {
     demo = null; paused = false; endAt = 0; acc = 0; lastBusy = false; B.ev = [];
     Object.assign(ui, { sel: 0, aim: null, drag: null, deploy: null, shell: 'std', special: false, pick: null, pickX: null, userCam: false }); tut = { ang: 0, pow: 0 }; shot = null; autoAt = 0; autoHold = false; slow = freeze = streak = 0; boost = false;
-    const M = D.mission(B.mid);
+    const M = D.mission(B.mid); tr = M.train ? { step: 0, shots: 0, round: 1, sw: 0, paused: 0 } : null; chipSig = '';
     show('battle'); R.setBattle(B); R.look(380, R.defaultZ(), true);
     A.music('battle', Math.min(2, M.era));
     if (window.ONLINE) ONLINE.setStatus('Tank Assault · ' + (M.weekly ? 'weekly battle' : M.name));
     if (B.phase === 'won' || B.phase === 'lost') { finishBattle(); return; }
     pickNext(); refresh();
-    if (isNew) { banner(M.name, `Hold for ${M.waves.length} waves`); A.sfx('wave'); writeSave(); }
+    if (isNew) { banner(M.name, M.train ? 'Nothing here shoots back' : `Hold for ${M.waves.length} waves`); A.sfx('wave'); writeSave(); }
     else banner('Welcome back', `Wave ${B.wave + 1} of ${M.waves.length}`);
   }
   function finishBattle() {
@@ -312,7 +359,7 @@
       else eu.append(el('div', 'line', u.text));
     }, 3000 + i * 600));
     const nx = !M.weekly && won ? D.MISSIONS[M.idx + 1] : null;
-    $('bNext').hidden = !nx; $('bRetry').classList.toggle('primary', !nx);
+    $('bNext').hidden = !nx; $('bRetry').classList.toggle('primary', !nx); $('bNext').textContent = 'Next battle'; $('bRetry').textContent = 'Play again'; $('bEndGarage').hidden = false;
     $('bNext').onclick = () => { brief = { mid: nx.id, diff: brief.diff, from: 'map' }; show('brief'); };
     $('bRetry').onclick = () => { brief = { mid: M.id, diff: B.diff, from: M.weekly ? 'menu' : 'map' }; show('brief'); };
     show('end');
@@ -321,7 +368,7 @@
   function pause(v) {
     if (screen !== 'battle' && !paused) return;
     if (v === paused) return; paused = v;
-    if (v) { holdTurn(); writeSave(); $('banner').classList.remove('on'); $('ovPause').classList.add('on'); $('shSupply').classList.remove('on'); } else $('ovPause').classList.remove('on');
+    if (v) { holdTurn(); writeSave(); if (tr) tr.paused = 1; const t = !!tr; $('savedNote').textContent = t ? 'Training is not saved. You can start it again any time.' : '✓ Your game is saved'; $('savedNote').classList.toggle('ok', !t); $('bMenu').textContent = t ? 'Exit to main menu' : 'Save and exit to main menu'; $('bHub2').textContent = t ? 'Exit to Hearthside' : 'Save and exit to Hearthside'; $('bRestart').textContent = t ? 'Restart training' : 'Restart battle'; $('banner').classList.remove('on'); $('ovPause').classList.add('on'); $('shSupply').classList.remove('on'); } else $('ovPause').classList.remove('on');
   }
 
   /* ---------- battle: controls ---------- */
@@ -376,7 +423,8 @@
   function refresh() {
     if (!B || screen !== 'battle') return;
     const M = D.mission(B.mid), u = selU(), my = B.phase === 'player', st = u ? B.load[u.type] : null;
-    $('hWave').textContent = `Wave ${Math.min(B.wave + 1, M.waves.length)}/${M.waves.length}`;
+    $('hWave').textContent = M.train ? 'Training' : `Wave ${Math.min(B.wave + 1, M.waves.length)}/${M.waves.length}`;
+    buildChips();
     $('hLine').firstChild.style.width = (B.line / B.lineMax * 100) + '%'; $('hLine').firstChild.style.background = B.line > B.lineMax / 2 ? '#8fc45a' : B.line > B.lineMax / 4 ? '#e0b040' : '#e06040';
     $('hCash').textContent = '$' + B.cash;
     const hw = $('hWind'); hw.innerHTML = ''; if (!B.wind) hw.textContent = 'No wind'; else { const ar = el('i', B.wind > 0 ? 'r' : 'l'); ar.style.width = (8 + Math.abs(B.wind) * .9) + 'px'; hw.append('Wind', ar); }
@@ -394,11 +442,34 @@
     hints();
     const bh = $('bar').offsetHeight; if (bh !== barSeen) { barSeen = bh; resize(); }      // the bar grows as tanks are added
   }
+  /* One large button per tank, just above the controls: tap to switch. A tick marks a tank that has fired this round. */
+  let chipSig = '', tr = null;
+  function buildChips() {
+    const box = $('chips'), mine = S.mine(B).slice().sort((a, b) => a.x - b.x), sig = mine.map(u => u.id + u.type).join(',');
+    if (sig !== chipSig) {
+      chipSig = sig; box.innerHTML = '';
+      const M = D.mission(B.mid), many = t => mine.filter(u => u.type === t).length > 1, seen = {};
+      for (const u of mine) {
+        const b = el('button', 'chip'), c = document.createElement('canvas'), lk = (B.looks || {})[u.type] || {}; seen[u.type] = (seen[u.type] || 0) + 1;
+        b.dataset.id = u.id; b.append(c, el('b', null, lk.nick && !many(u.type) ? lk.nick : tname(u.type, true) + (many(u.type) ? ' ' + seen[u.type] : '')), el('small'), el('i')); b.lastChild.append(el('u'));
+        b.onclick = () => { A.init(); tick(); if (tr) tr.sw = 1; select(u.id); };
+        box.append(b); requestAnimationFrame(() => R.icon(c, u.type, 0, M.weekly ? D.LOANER : M.train ? { a: 0, b: 0, c: 0 } : save.tanks[u.type], lk));
+      }
+    }
+    const my = B.phase === 'player';
+    for (const b of box.children) {
+      const u = S.unit(B, +b.dataset.id); if (!u) continue;
+      b.classList.toggle('sel', u.id === ui.sel); b.classList.toggle('fired', !!u.fired && my);
+      b.children[2].textContent = !my ? '' : u.fired ? '✓ Fired' : u.id === ui.sel ? 'Aiming' : 'Ready';
+      const hp = u.hp / u.hpMax; b.lastChild.firstChild.style.width = (hp * 100) + '%'; b.lastChild.firstChild.style.background = hp > .6 ? '#8fc45a' : hp > .3 ? '#e0b040' : '#e06040';
+    }
+  }
   /* The first battle is guided: one instruction at a time, with the button to press glowing. */
-  const guided = () => !!B && D.mission(B.mid).idx === 0 && !save.tut && !(save.missions.m1 || {}).s;
+  const guided = () => !!B && !tr && D.mission(B.mid).idx === 0 && !save.tut && !(save.missions.m1 || {}).s;
   function hints() {
-    const h = $('hint'), my = B.phase === 'player', u = selU(), mine = S.mine(B), sup = $('shSupply').classList.contains('on'); let s = '', tgt = null;
+    const h = $('hint'), my = B.phase === 'player', u = selU(), mine = S.mine(B), sup = $('shSupply').classList.contains('on'); let s = '', tgt = null, btn = '';
     if (ui.pick) s = ui.pick === 'trap:bags' ? 'Tap one of your tanks to sandbag it.' : ui.pick.startsWith('trap') ? `Tap the battlefield where the ${D.TRAPS[ui.pick.slice(5)].name.toLowerCase()} should go.` : `Tap the battlefield where the ${D.CALLS[ui.pick.slice(5)].name.toLowerCase()} should land.`;
+    else if (tr) { if (!sup) [s, tgt, btn] = trainSay(); }
     else if (guided()) {
       if (B.round >= 4 || B.wave >= 2) { save.tut = 1; }
       else if (!my) s = B.phase === 'enemy' ? 'Now the enemy moves and shoots back. Stop them before they reach your command post on the left.' : '';
@@ -416,7 +487,7 @@
     else if (my && !sup && B.diff > 0 && mine.length < 3 && B.cash >= cheapest() && B.slots.some(x => !x.u)) { s = 'You can afford another tank. Tap Support to bring it up.'; tgt = '#bSupply'; }
     for (const e of document.querySelectorAll('.pulse')) e.classList.remove('pulse');
     if (tgt) { const e = document.querySelector(tgt); if (e) e.classList.add('pulse'); }
-    h.textContent = s; h.hidden = !s; h.classList.toggle('guide', guided() || !!ui.pick);
+    $('hintTx').textContent = s || ''; $('hintBtn').hidden = !btn; $('hintBtn').textContent = btn || ''; h.hidden = !s; h.classList.toggle('guide', !!tr || guided() || !!ui.pick);
   }
   function buildSupply() {
     $('supCash').textContent = '$' + B.cash;
@@ -543,7 +614,7 @@
   $('shSupply').addEventListener('pointerdown', e => { if (e.target === $('shSupply')) $('shSupply').classList.remove('on'); });
   on('bPause', () => pause(!paused)); on('bResume', () => pause(false));
   on('bMenu', leaveBattle);
-  on('bRestart', () => { const mid = B.mid, df = B.diff; paused = false; B = null; save.battle = null; startBattle(mid, df); });
+  on('bRestart', () => { const mid = B.mid, df = B.diff; paused = false; $('ovPause').classList.remove('on'); if (mid === 'train') return startTraining(); B = null; save.battle = null; startBattle(mid, df); });
   for (const id of ['bHub1', 'bHub2']) on(id, () => { writeSave(); if (window.ONLINE) ONLINE.exit(); });
   /* Send feedback: the hub draws the whole form. Only offered when the hub provides it. */
   const canFb = () => !!(window.ONLINE && window.Hub && typeof Hub.openFeedback === 'function');
@@ -552,7 +623,7 @@
     try { if (await Hub.openFeedback('tankassault')) toast('Thank you. Your feedback was sent.'); } catch (e) { toast('Could not open feedback just now.'); }
   });
   on('bContinue', () => { if (!save.battle) return show('menu'); B = S.unpack(JSON.parse(JSON.stringify(save.battle))); if (!B.looks) B.looks = {}; enterBattle(false); });
-  on('bCampaign', () => show('map')); on('bGarage', () => { const sq = squad(); if (!owned(garSel)) garSel = sq[0]; garEra = D.TANKS[garSel].era; show('garage'); });
+  on('bCampaign', () => show('map')); on('bTrain', startTraining); on('hintBtn', () => { if (tr && B) trainGo(tr.step + 1); }); on('bGarage', () => { const sq = squad(); if (!owned(garSel)) garSel = sq[0]; garEra = D.TANKS[garSel].era; show('garage'); });
   on('bWeekly', () => { brief = { mid: 'wk' + D.weekNow(), diff: 1, from: 'menu' }; show('brief'); });
   on('bBriefBack', () => show(brief.from || 'map'));
   on('bStart', () => { save.battle = null; startBattle(brief.mid, brief.diff); });
@@ -598,7 +669,7 @@
     if (t === 'leak') flash();
     if (t === 'hit' && e.side === 1 && e.direct) { freeze = .07; A.sfx('clang'); }
     if (t === 'die' && e.side === 1) {
-      const by = e.by ? S.unit(B, e.by) : null; if (by) save.vet[by.type] = (save.vet[by.type] || 0) + 1;
+      const by = e.by ? S.unit(B, e.by) : null; if (by && !tr) save.vet[by.type] = (save.vet[by.type] || 0) + 1;
       streak++; if (streak >= 2) { banner(['', '', 'Double!', 'Triple!', 'Four in a row!', 'Unstoppable!'][Math.min(5, streak)], streak >= 3 ? 'Fine shooting' : ''); A.sfx('streak', streak); B.score += 25 * streak; }
       if (e.boss) banner(D.ENEMIES[e.type].name + ' destroyed');
       if (e.boss || !S.enemies(B).length) slow = e.boss ? 1.4 : .7;                     // the last one falls in slow motion
@@ -623,6 +694,7 @@
       shot = null;
     }
     if (lastBusy && !now && B.phase === 'player') { ui.userCam = false; reinforce(); pickNext(); writeSave(); maybeAuto(); refresh(); frameView(true); }
+    if (tr) trainTick(); if (!B || B.done) return;
     if (autoAt && B.phase === 'player' && performance.now() > autoAt) endTurn();
     if (!lastBusy && now) refresh();
     lastBusy = now;

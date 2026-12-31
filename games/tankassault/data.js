@@ -309,7 +309,11 @@ var TA = globalThis.TA || (globalThis.TA = {});
     return weekCache[w] = { id: 'wk' + w, week: w, weekly: 1, era: 2, idx: 99, name: D.WEEK_NAMES[((w % 12) + 12) % 12], sky: pick(['dawn', 'noon', 'overcast', 'dusk', 'snow', 'harbor', 'steel', 'night']), seed: w * 31 + 5, cash: 300, wind: 1, line: 20, parts: 0,
       blurb: 'This week\'s shared battlefield. Everyone gets the same ground, the same enemy and the same loaner tanks.', hills, slots: [115, 205, 300, 420, 530], waves };
   };
-  D.mission = function (id) { return String(id).startsWith('wk') ? D.weekly(+String(id).slice(2)) : D.MISSIONS.find(m => m.id === id); };
+  /* The training ground: a quiet field with wooden targets that never move or shoot. game.js runs the lesson; the far-off "wave" only keeps the battle open. */
+  D.ENEMIES.target = { name: 'Target', hp: 30, spd: 0, dmg: 0, blast: 0, range: 0, acc: 0, leak: 0, pts: 10, cash: 0, r: 14, vmax: 400 };
+  D.TRAIN = { id: 'train', train: 1, era: 1, idx: 0, name: 'Training ground', sky: 'noon', seed: 5, cash: 400, wind: 0, line: 20, parts: 0, unlock: [],
+    hills: [[280, 200, 34], [820, 260, 14]], slots: [130, 225, 320, 415, 510], targets: [620, 800, 980], waves: [[['target', 1, 1e9, 0]]] };
+  D.mission = function (id) { return id === 'train' ? D.TRAIN : String(id).startsWith('wk') ? D.weekly(+String(id).slice(2)) : D.MISSIONS.find(m => m.id === id); };
 
   /* Build the ground for a mission: an array of heights, one every DX units. */
   D.terrain = function (M) {

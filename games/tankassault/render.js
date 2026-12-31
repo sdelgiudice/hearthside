@@ -213,6 +213,12 @@ var TA = globalThis.TA || (globalThis.TA = {});
     const c = o.wreck ? { h: '#2a2622', d: '#1a1714', l: '#3a352e', t: '#121010', a: '#2a2622' } : (ECOL[o.era] || COL[1]), ang = (o.wreck ? 10 : o.ang) * Math.PI / 180, kick = (o.kick || 0) * 3;
     if (type === 'hailstorm' || type === 'firestorm') type = 'stormcart'; if (type === 'leviathan' || type === 'overlord') type = 'colossus';
     if (!['gasbag', 'vulture', 'hornet', 'reaper'].includes(type)) { g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(0, 1, 22, 3, 0, 0, 7); g.fill(); }
+    if (type === 'target') {                               // training ground: a painted board on a wooden frame
+      g.strokeStyle = o.wreck ? '#2a2622' : '#6a4a2a'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-9, 0); g.lineTo(-3, -24); g.moveTo(9, 0); g.lineTo(3, -24); g.moveTo(-7, -7); g.lineTo(7, -7); g.stroke();
+      if (o.wreck) return;
+      [['#f1ead6', 11], ['#c8372f', 8], ['#f1ead6', 5], ['#c8372f', 2.2]].forEach(([col, r]) => { g.fillStyle = col; g.beginPath(); g.arc(0, -22, r, 0, 7); g.fill(); });
+      g.strokeStyle = '#3a2a18'; g.lineWidth = 1; g.beginPath(); g.arc(0, -22, 11, 0, 7); g.stroke(); return;
+    }
     if (type === 'ram') {
       g.fillStyle = c.d; rrect(g, -17, -17, 24, 13, 2); body(g, c, 1); g.fillStyle = c.h; rrect(g, 7, -14, 10, 10, 2); body(g, c, 1);
       g.fillStyle = c.a; g.fillRect(-13, -13, 16, 2.4); g.fillStyle = c.l; g.beginPath(); g.moveTo(17, -11); g.lineTo(23, -4); g.lineTo(17, -3); g.fill(); wheel(g, -10, 4.4); wheel(g, 11, 4.4);
