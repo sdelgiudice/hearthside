@@ -12,7 +12,7 @@ function color(p){if(!p)return'#8a7a6a';if(AVC[p.avatar])return AVC[p.avatar];
 const av=(p,cls='',online)=>`<span class="av ${cls}" style="--c:${color(p&&(prof(p.id)||S.members.find(m=>m.username===p.username))||p)}">${esc(((p&&p.display)||'?').slice(0,1).toUpperCase())}${online?'<i class="on"></i>':''}</span>`;
 const ago=t=>{const s=(Date.now()-new Date(t).getTime())/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
 const TABS=[['home','Room'],['feed','Notes'],['boards','Scores'],['friends','Players'],['me','Me']];
-let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{},events:[],posters:[],quota:{},room:false,matches:[],daily:false,dgames:[],dres:[],fbOK:false,fb:[]},unsub=null,unroom=null,unlive=null,hb=null;
+let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{},events:[],posters:[],quota:{},room:false,matches:[],daily:false,dgames:[],dres:[],fbOK:false,fb:[]},unsub=null,unroom=null,unlive=null,unhouse=null,hb=null;
 const game0=GAMES[0];let bsel={game:game0.id,board:game0.boards[0].id,cls:''};
 
 function toast(html,ms){const t=document.createElement('div');t.className='toast';t.innerHTML=html;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),ms||4200)}
@@ -72,9 +72,8 @@ function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main')
 /* ---------------- the room ---------------- */
 const ROOM=`${ART.defs}<div id="floor"></div><div id="cut" aria-hidden="true"></div>
   <h1 id="sign" class="lamp" aria-label="Hearthside">${ART.lamp()}</h1>
-  <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="news" aria-label="The Daily"></section><section id="ideas" aria-label="Suggestion box and family call"></section>
+  <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="pc" aria-label="House chat"></section><section id="print" aria-label="Game news"></section><section id="news" aria-label="The Daily"></section><section id="ideas" aria-label="Suggestion box and family call"></section>
   <section id="pegs" aria-label="Away"></section><section id="notes" aria-label="Notes"></section>
-  <section id="cups" aria-label="Trophies"></section><section id="flags" aria-label="Funny awards"></section>
   <div id="win" role="img"></div><div id="kin"></div><div id="wall"><div id="cal"></div><div id="posts" aria-label="Posters"></div></div><div id="swagL" aria-hidden="true"></div><div id="swagR" aria-hidden="true"></div><div id="boom" aria-hidden="true">${ART.boom()}</div><div id="bean" aria-hidden="true">${ART.bean()}</div><div id="fl"></div><div id="eggs"></div>`;
 let wide=true,onTV=null;
 const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.test(a.tagName)};
@@ -118,13 +117,30 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
   const N=notes().slice(0,wide?2:3);
   put('#notes',`<div class="slate"><div class="chalks">${N.map(x=>`<button class="chalk${x.photo?' pic':''}" data-act="note" data-id="${x.id}">${img(x,'thumb')}<b style="color:color-mix(in srgb,${color(prof(x.user_id))} 45%,#fff)">${esc(who(x.user_id))}</b> <small>${ago(x.created_at)}${x.replies.length?` · ${x.replies.length} back`:''}${x.hearts.length?` · ${x.hearts.length} ♥`:''}</small><span>${esc(x.meta.note||'')}</span></button>`).join('')||'<p class="chalk">The board is all clean. Be the first to write on it!</p>'}</div><div class="bar"><button data-act="write">✎ Leave a note</button><button data-tab2="feed">See all</button></div></div><div class="tray"></div>`);
   develop();
-  /* trophies for whoever holds each record, and pennants worked out from what really happened */
-  put('#cups',`<div class="row">${S.champs.slice(0,3).map((c,i)=>`<button class="cup" data-act="cup" data-i="${i}" aria-label="${esc(c.b.n)}: ${c.r?esc(who(c.r.user_id)):'up for grabs'}">${ART.trophy(i?i===1?'act':'star':'crown',c.r?color(prof(c.r.user_id)):null,i)}<span class="plate"><b>${esc(c.b.n)}</b>${c.r?esc(who(c.r.user_id)):'Up for grabs'}</span></button>`).join('')}</div><div class="plank"></div>`);
-  put('#flags',funny().slice(0,wide?2:3).map((x,i)=>`<button class="pen" data-act="flag" data-i="${i}" style="--r:${[-1.2,1,-.8][i%3]}deg">${ART.pennant(`color-mix(in srgb,${color(x.p)} 78%,#3a1a2a)`,['#ffcf4a','#7fe0d4','#ffb0a0'][i%3],x.art)}<span class="t">${esc(x.t)}</span><span class="by">${esc(x.p.display)}</span></button>`).join(''));
+  rPc();rPrint();
   put('#news',paperTile());put('#ideas',boxTile()+callTile());$('#stage').classList.toggle('rings',!!$('#ideas .phone'));$('#stage').classList.toggle('press',!!$('#news button'));put('#cal',calTile());put('#posts',wallPosters());hangArt();const swag=fete.swag&&!(dress.kin&&folks.length>4);put('#swagL',swag?fete.swag(0):'');put('#swagR',swag?fete.swag(1):'');
   put('#cut',dress.cut||'');put('#fl',dress.floor||'');put('#kin',dress.kin||'');put('#eggs',dress.eggs||'');
   put('#win',ART.windowPane(env)+(dress.win||''));$('#win').setAttribute('aria-label',`Outside: ${env.season}, ${env.weather}, ${env.time}`);
 }
+/* the house computer: the last few messages, and a box to type in. On a touch screen the box opens the full chat instead. */
+let readT=0;const finger=matchMedia('(pointer:coarse)').matches,line=m=>`<p><b style="color:color-mix(in srgb,${color(prof(m.user))} 50%,#fff)">${m.me?'You':esc(who(m.user))}</b> ${esc(m.text)}</p>`;
+function rPc(){const e=$('#pc');if(!e)return;if(!e.firstChild)e.innerHTML=`<div class="crt"><div class="glass"><button class="log" data-act="house" aria-label="Open the house chat"><span class="top"></span><span class="says"></span></button>${finger?'<button class="fake" data-act="house" data-type="1">Say something<i></i></button>':'<form data-form="house"><input maxlength="300" placeholder="Say something" aria-label="Message to everyone" autocomplete="off"><button>Send</button></form>'}</div><i class="led"></i></div><div class="plank"></div>`;
+  const L=Hub.house.list(),n=Hub.house.unread();put('#pc .top',`<span>HOUSE CHAT</span>${n?`<em>${n} NEW</em>`:''}`);clearTimeout(readT);if(n&&n<4)readT=setTimeout(()=>pcSeen()&&Hub.house.seen(),6000);put('#pc .says',L.slice(-6).reverse().map(line).join('')||'<p>It\'s quiet in here. Say hi, and everyone sees it, even in the middle of a game.</p>')}
+/* game news on printer paper: the latest moments, and every third day somebody's funny award */
+const cheers=id=>{const h={};for(const x of S.wall)if(x.kind==='heart'&&x.meta&&x.meta.to===id&&!(x.user_id in h))h[x.user_id]=!!x.meta.on;return Object.keys(h).filter(k=>h[k])};
+function rPrint(){const n=wide?3:4,day=Math.floor((PARTY.today()-PARTY.today().getTimezoneOffset()*6e4)/864e5),A=day%3?[]:funny(),aw=A[day%Math.max(1,A.length)],L=S.feed.slice(0,aw?n-1:n);
+  put('#print',`<div class="slot"></div><div class="sheet">${L.map(a=>{const c=cheers(a.id).length;return`<button class="ln" data-act="news" data-id="${a.id}"><span><b>${esc(who(a.user_id))}</b> ${esc(a.text)}</span><small>${c?`<i>♥ ${c}</i> `:''}${ago(a.created_at).replace(' ago','').replace('just ','')}</small></button>`}).join('')}${aw?`<button class="ln" data-act="flag" data-i="${A.indexOf(aw)}"><span><b>★ ${esc(aw.t)}:</b> ${esc(aw.p.display)}</span></button>`:''}${L.length?'<button class="all" data-act="allnews">See all the news</button>':'<p class="ln">Big wins, new records and rare catches print out here.</p>'}</div>`)}
+/* the full chat */
+function houseLog(){const e=$('#houselog');if(!e)return;const L=Hub.house.list(),low=e.scrollHeight-e.scrollTop-e.clientHeight<60;let d='',u='';
+  e.innerHTML=L.map(m=>{const t=new Date(m.at),k=t.toDateString();let h='';if(k!==d){d=k;u='';h=`<h3>${k===new Date().toDateString()?'Today':t.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</h3>`}const f=m.user!==u;u=m.user;
+    return`${h}<div class="msg${m.me?' me':''}">${f?`<small><b>${m.me?'You':esc(who(m.user))}</b> ${t.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</small>`:''}<p>${esc(m.text)}</p></div>`}).join('')||'<p class="dim">Nothing yet. Say hi! Everyone in Hearthside sees it, even in the middle of a game.</p>';if(low||!e._ran){e.scrollTop=1e9;e._ran=1}Hub.house.seen()}
+/* keep the box above a phone's keyboard */
+function fitChat(){const v=window.visualViewport;if(v&&sheet.classList.contains('chatting')){sheet.style.setProperty('--vh',v.height+'px');sheet.style.setProperty('--vt',v.offsetTop+'px');const e=$('#houselog');if(e)e.scrollTop=1e9}}
+if(window.visualViewport)for(const k of['resize','scroll'])visualViewport.addEventListener(k,fitChat);
+/* on screen already? then no pop-up is needed */
+const pcSeen=()=>{if(document.hidden||tab!=='home')return false;const e=$('#pc .glass');if(!e)return false;const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight-70};
+Object.assign(Hub.house,{hold:()=>sheet.open&&!$('#houselog'),front:()=>!!$('#houselog')||pcSeen(),openChat:()=>ACT.house({}),go:(g,code)=>GAMES.some(x=>x.id===g)&&play(g,code)});
+const liveKind=g=>g.live||(window.PLAYS||{})[g.id];
 const who=id=>(prof(id)||{}).display||'Someone';
 async function champs(){const L=[];GAMES.forEach(g=>g.boards.slice(0,3).forEach((b,i)=>L.push({g,b,i})));
   await Promise.all(L.map(c=>Hub.board(c.g.id,c.b.id,c.b.low,1).then(r=>c.r=r[0]).catch(()=>{})));
@@ -171,18 +187,24 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-unpic]');i
 
 /* ---- close-ups ---- */
 const sheet=$('#sheet');
-function open(html){sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;sheet.dataset.design='';develop();hangArt()}
+function open(html){sheet.classList.remove('chatting');sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;sheet.dataset.design='';develop();hangArt()}
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});sheet.addEventListener('close',()=>{sheet.dataset.note=''});
 const card=(p,o)=>`<div class="prof"><span class="mini">${ART.pad(color(p),o)}</span><div><h2>${esc(p.display)}</h2><p class="dim">@${esc(p.username)}</p></div></div>`;
 const ACT={...EXTRA,
   close(){sheet.close()},play(d){play(d.id)},join(d){play(d.id,d.code)},
-  who(d){const p=prof(d.id)||Hub.me(),me=p.id===Hub.me().id,o=me||Hub.isOnline(p);open(`${card(p,o)}<p>${me?'You are here.':o?`Here now. ${esc(p.status||'In the hub')}.`:`Controller is on its peg. Last seen ${ago(p.last_seen)}.`}</p>${posterOf(p.id)?`<div class="picked">${art(posterOf(p.id))}</div>`:''}${me?`<button data-act="me">My profile</button>${S.room&&!posterOf(p.id)?' <button class="primary" data-act="pickposter">Pick a poster</button>':''}`:''}`)},
+  who(d){const p=prof(d.id)||Hub.me(),me=p.id===Hub.me().id,o=me||Hub.isOnline(p);open(`${card(p,o)}<p>${me?'You are here.':o?`Here now. ${esc(p.status||'In the hub')}.`:`Controller is on its peg. Last seen ${ago(p.last_seen)}.`}</p>${o&&!me&&GAMES.some(liveKind)?`<h3>Want to play?</h3><div class="row wants">${GAMES.filter(liveKind).map(g=>`<button class="primary" data-act="want" data-id="${esc(p.id)}" data-g="${g.id}">${esc(g.name)}</button>`).join('')}</div>`:''}${posterOf(p.id)?`<div class="picked">${art(posterOf(p.id))}</div>`:''}${me?`<button data-act="me">My profile</button>${S.room&&!posterOf(p.id)?' <button class="primary" data-act="pickposter">Pick a poster</button>':''}`:''}`)},
   me(){sheet.close();go('me')},
   invite(){open(`<h2>Room for one more</h2><p>${esc(Hub.name)} is invite-only. Make a code, send it to them, and their controller goes up on the wall.</p><button class="primary" data-act="me">Make an invite code</button>`)},
   soon(d){const c=COMING.find(x=>x.id===d.id);open(`<h2>${esc(c.name)}</h2><p>${esc(c.tagline)}</p><p class="dim">Still being made. It will be playable from this shelf when it's ready.</p>`)},
   shelf(){shelfOpen(true)},
   pick(d){shelfOpen(false);if(!wide)$('#view').scrollTo({top:$('#tv').offsetTop*(+$('#stage').style.zoom||1)-90,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});if(onTV===d.id)return;onTV=d.id;$('#screen').classList.add('fuzz');setTimeout(()=>{rHome();const b=$('#playbtn');if(b)b.focus({preventScroll:true})},260)},
-  cup(d){const c=S.champs[d.i];open(`<h2>${esc(c.b.n)}</h2><p class="dim">${esc(c.g.name)}</p><p>${c.r?`<b>${esc(who(c.r.user_id))}</b> holds it with ${esc(c.r.hero)}: <b>${esc(c.b.fmt(+c.r.value))}</b>.`:'Nobody has claimed this one yet. It could be you.'}</p><button data-act="scores" data-g="${c.g.id}" data-b="${c.b.id}">See all scores</button>`)},
+  house(d){open(`<h2>House chat</h2><div id="houselog" tabindex="0" aria-live="polite"></div><form class="row" data-form="house"><input maxlength="300" enterkeyhint="send" placeholder="Say something" aria-label="Message to everyone" autocomplete="off"><button class="primary">Send</button></form><label class="chk"><input type="checkbox" id="hpop"${Hub.house.muted()?'':' checked'}>Show pop-ups on this device while I play</label>`);
+    sheet.classList.add('chatting');fitChat();houseLog();$('#hpop').onchange=e=>Hub.house.mute(!e.target.checked);if(!finger||d.type)sheet.querySelector('form input').focus()},
+  news(d){const a=S.feed.find(x=>x.id===+d.id);if(!a)return;const g=GAMES.find(x=>x.id===a.game),c=cheers(a.id),mine=c.includes(Hub.me().id);open(`<h2>${esc(who(a.user_id))}</h2><p class="big">${esc(a.text)}</p><p class="dim">${g?esc(g.name)+' · ':''}${ago(a.created_at)}</p>${c.length?`<p>Cheered by ${esc(c.map(x=>x===Hub.me().id?'you':who(x)).join(', '))}.</p>`:''}<div class="row">${a.user_id===Hub.me().id?'':`<button class="${mine?'ghost':'primary'}" data-act="cheer" data-id="${a.id}">♥ ${mine?'Take back my cheer':'Cheer'}</button>`}${g?`<button data-act="play" data-id="${g.id}">Play ${esc(g.name)}</button>`:''}</div>`)},
+  async cheer(d,b){const id=+d.id;b.disabled=true;await social('heart','cheered.',{to:id,on:!cheers(id).includes(Hub.me().id)});ACT.news({id})},
+  allnews(){open(`<h2>Game news</h2>${feedList(S.feed.slice(0,60))}`)},
+  async want(d,b){const p=prof(d.id),g=GAMES.find(x=>x.id===d.g);if(!p||!g)return;b.disabled=true;const k=liveKind(g),drop=!!k.drop;await Hub.house.invite(p.id,{id:g.id,name:g.name,drop});
+    open(`<h2>Asked!</h2><p>${esc(p.display)} just got a pop-up with a <b>Join</b> button.</p><p>${drop?`Head in, and you'll see them when they arrive.`:`Go in and open a live match. ${esc(k.how||'')} ${esc(p.display)} is taken to it after tapping Join.`}</p><button class="primary" data-act="play" data-id="${g.id}">Go to ${esc(g.name)}</button> <button class="ghost" data-act="close">Stay here</button>`)},
   scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
   flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
   write(){open(`<h2>Leave a note</h2><form data-form="note">${compose(4)}</form>`);sheet.querySelector('textarea').focus()},
@@ -193,7 +215,8 @@ const ACT={...EXTRA,
     if(await social('unnote','took down a note',{to:+d.id})){await Hub.removeActivity(+d.id).catch(()=>{});film.clear()}},
 };
 sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)Promise.resolve(ACT[b.dataset.act](b.dataset,b)).catch(fail)});
-addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button.primary,button.sm'),pic=f._photo,isNote=f.dataset.form==='note';if(!t&&!pic||b.disabled)return;b.disabled=true;let ok=false,pid=null;
+addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();if(f.dataset.form==='house'){const i=f.querySelector('input'),b=f.querySelector('button'),t=i.value;if(!t.trim()||b.disabled)return;b.disabled=true;try{await Hub.house.send(t);i.value=''}catch(x){fail(x)}b.disabled=false;return}
+  const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button.primary,button.sm'),pic=f._photo,isNote=f.dataset.form==='note';if(!t&&!pic||b.disabled)return;b.disabled=true;let ok=false,pid=null;
   try{if(pic)pid=await Hub.addPhoto(pic);
     ok=isNote?await social('note',t?`left a note: “${t.slice(0,150)}”`:'shared a photo',pic?{note:t,photo:pid,w:pic.w,h:pic.h}:{note:t}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
     if(!ok&&pid)Hub.removePhoto(pid).catch(()=>{})}catch(x){fail(x)}
@@ -215,6 +238,7 @@ async function social(kind,text,meta){try{await Hub.postActivity({game:'hub',kin
 /* ---------------- boards ---------------- */
 async function rBoards(m){const g=GAMES.find(x=>x.id===bsel.game)||game0,B=g.boards.find(b=>b.id===bsel.board)||g.boards[0];
   m.innerHTML=`<h1>High scores</h1>${GAMES.length>1?`<div class="chips">${GAMES.map(x=>`<button data-bg="${x.id}" class="${x.id===g.id?'on':''}">${esc(x.name)}</button>`).join('')}</div>`:''}
+  <div class="cups">${ART.defs}${S.champs.filter(c=>c.g===g).sort((a,b)=>a.i-b.i).map((c,i)=>`<button class="cup" data-bb="${c.b.id}" aria-label="${esc(c.b.n)}: ${c.r?esc(who(c.r.user_id)):'up for grabs'}">${ART.trophy(i?i===1?'act':'star':'crown',c.r?color(prof(c.r.user_id)):null,i)}<span class="plate"><b>${esc(c.b.n)}</b>${c.r?esc(who(c.r.user_id)):'Up for grabs'}</span></button>`).join('')}</div>
   <div class="chips">${g.boards.map(b=>`<button data-bb="${b.id}" class="${b.id===B.id?'on':''}">${esc(b.n)}</button>`).join('')}</div>
   <div class="chips"><button data-bc="" class="${!bsel.cls?'on':''}">All classes</button>${Object.entries(g.classes).map(([k,n])=>`<button data-bc="${k}" class="${bsel.cls===k?'on':''}">${esc(n)}</button>`).join('')}</div>
   <div id="btab" class="card" style="padding:6px 8px"><p class="dim small" style="padding:8px">Loading…</p></div>`;
@@ -278,16 +302,18 @@ function wire(m){m.onclick=async e=>{const b=e.target.closest('button');if(!b)re
   try{if(d.acc){await Hub.respondFriend(+d.acc,true);toast('You are now friends.')}else if(d.dec)await Hub.respondFriend(+d.dec,false);else if(d.unf)await Hub.removeFriend(+d.unf);else if(d.addu){await Hub.requestFriend(d.addu);toast('Friend request sent.')}else return;
     await refresh('friends');shell();render()}catch(err){fail(err)}}}
 
-function stopLive(){if(unsub)unsub();if(unroom)unroom();if(unlive)unlive();unsub=unroom=unlive=null;S.matches=[];dz.busy=0;clearInterval(hb)}
+function stopLive(){if(unsub)unsub();if(unroom)unroom();if(unlive)unlive();unsub=unroom=unlive=null;if(unhouse)unhouse();unhouse=null;S.matches=[];dz.busy=0;clearInterval(hb)}
 function startLive(){stopLive();const beat=()=>Hub.heartbeat('In the hub').catch(()=>{});beat();hb=setInterval(()=>{beat();Promise.all([refresh('members'),tab==='home'&&tickDaily()]).then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()})},45000);
   if(S.room)unroom=Hub.watchRoom(async()=>{await refreshRoom();if(tab==='home')render()});
   /* matches waiting for players, and a nudge the moment someone opens or leaves the hub */
   let here='',told=new Set(),nudge=0;unlive=Hub.watchMatches(L=>{const me=Hub.me();if(!me)return;const h=(L.here||[]).slice().sort().join();if(h!==here){here=h;clearTimeout(nudge);nudge=setTimeout(()=>Hub.me()&&refresh('members').then(()=>{if(tab==='home'||tab==='friends'&&!typing())render()}),1500)}
     S.matches=L.filter(m=>!m.full&&m.hostId!==me.id&&GAMES.some(g=>g.id===m.game));
     for(const m of S.matches){const k=m.game+m.code,g=GAMES.find(x=>x.id===m.game);if(!told.has(k)&&tab!=='home')toast(`<span><b>${esc(m.host)}</b> started ${esc(g.name)}</span><button data-join="${m.code}" data-id="${esc(m.game)}">Join</button>`,9000);told.add(k)}if(tab==='home')render()},{here:true});
-  unsub=Hub.subscribe(async(kind,row)=>{const me=Hub.me();if(!me)return;
+  Hub.house.start();unhouse=Hub.house.on(()=>{if($('#houselog'))houseLog();if(tab==='home')rPc()});
+  unsub=Hub.subscribe(async(kind,row)=>{const me=Hub.me();if(!me||row&&(row.kind==='say'||row.kind==='invite'))return;
     if(kind==='activity'){await refresh('feed');if(row&&row.user_id!==me.id){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${esc(row.text)}</span>`)}}
-    else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='reply'?'wrote back':row.meta&&row.meta.photo?'shared a photo':'left a note'}</span>`)}}
+    else if(kind==='social'){await refresh('wall');if(row&&row.user_id!==me.id&&(row.kind==='note'||row.kind==='reply')){const p=prof(row.user_id);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> ${row.kind==='reply'?'wrote back':row.meta&&row.meta.photo?'shared a photo':'left a note'}</span>`)}
+      if(row&&row.kind==='heart'&&row.user_id!==me.id&&row.meta&&row.meta.on){const a=S.feed.find(x=>x.id===row.meta.to&&x.user_id===me.id);if(a)toast(`<span><b>${esc(who(row.user_id))}</b> cheered: you ${esc(a.text)}</span>`)}}
     else if(kind==='friends'){await refresh('friends');if(row&&row.addressee===me.id&&row.status==='pending'){const p=prof(row.requester);if(p)toast(`${av(p,'sm')}<span><b>${esc(p.display)}</b> sent you a friend request</span>`)}if(!typing())shell()}
     else await refresh();if(tab!=='me'&&tab!=='boards'&&!typing())render()})}
 

@@ -60,7 +60,7 @@
     }
     persist();
   }
-  window.writeSave = writeSave;
+  window.writeSave = writeSave; window.pauseBattle = () => { if (screen === 'battle') pause(true); };
   TA.peek = { get B() { return B; }, get save() { return save; }, get ui() { return ui; }, step(dt) { if (B && screen === 'battle') stepBattle(dt || .016); } };   // for testing from the console
 
   /* ---------- layout ---------- */

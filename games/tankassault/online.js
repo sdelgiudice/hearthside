@@ -65,6 +65,7 @@
        If your game holds unsaved progress in memory, call your own save function here first. */
     async beforeReload() { if (typeof window.writeSave === 'function') window.writeSave(); return push(); },
     flush() { return push(); },
+    pause() { if (typeof window.pauseBattle === 'function') window.pauseBattle(); },   // the hub calls this when someone starts a house chat reply
     async exit() { try { await push(); } catch (e) {} location.href = HUB_URL; }
   };
   function readLocal() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }

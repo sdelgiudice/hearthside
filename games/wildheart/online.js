@@ -49,6 +49,9 @@ window.ONLINE={
   save(d){if(!ready)return;const data={v:2,chars:d.chars,stash:d.stash,tabs:d.tabs,deleted:J(DEL_K,[]),savedAt:Date.now()};localStorage.setItem(AT_K,String(data.savedAt));pending=data;
     if(!timer)timer=setTimeout(push,3000);if(status()!==lastStatus&&P){lastStatus=status();Hub.heartbeat(lastStatus).catch(()=>{})}},
   flush(){return push()},
+  /* House chat pop-ups (Hub.house): wait while something is after you, and pause the game when a reply is started. */
+  busy(){return!!(started&&!paused&&P&&G&&!P.dead&&!G.town&&G.mons.some(m=>!m.dead&&m.aggro&&dist(m,P)<9))},
+  pause(){if(started&&!paused&&P&&!P.dead)setPause(true)},
   /* "Update available → Refresh": save the hero right now, then push to the cloud before the page reloads. */
   async beforeReload(){try{if(typeof save==='function'&&typeof P!=='undefined'&&P)save()}catch(e){}return push()},
   event(k,d){if(k==='delete'){const L=J(DEL_K,[]);if(!L.includes(d.id)){L.push(d.id);localStorage.setItem(DEL_K,JSON.stringify(L))}return}
