@@ -144,5 +144,34 @@
     for (const [x, y, r] of [[0, 0, 0], [W, 0, 90], [W, H, 180], [0, H, 270]]) s += `<g transform="translate(${x} ${y}) rotate(${r})"><path d="M6 34C6 18 18 6 34 6" fill="none" stroke="${GOLD}" stroke-width="2.200"/><path d="M14 14l6 -4l4 4l-4 6z" fill="${GOLD}" stroke="#7a4d12" stroke-width=".8"/><circle cx="34" cy="10" r="2.200" fill="#f3d078"/><circle cx="10" cy="34" r="2.200" fill="#f3d078"/></g>`;
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of the journey">${s}</svg>`;
   }
-  Object.assign(PD, { map, MAP: { W, H, lessons, lands } });
+  /* ---- the play field: the card table drawn as a piece of that land's map ----
+     PD.field(k, w, h): k = which land (0 to 5), or -1 for Pandora's workshop (lessons and free play with friends); w, h = the screen.
+     Big scenery stands along the top, the small things line the sides, and the middle is left calm for the cards. */
+  const HOME = { tint: '#d6e3a8', edge: '#8fa35c', tuft: '#9fb56a', far: '#c3d596' }, FAR = ['#e3c98c', '#c9d8e0', '#afd08a', '#ecd0bd', '#d9a858'], FAR2 = ['#ecd49a', '#dbe6ea', '#bbd896', '#f3dccb', '#e3b96c'];
+  function field(k, w, h) {
+    const FH = Math.round(Math.max(210, Math.min(900, W * h / w))), tall = FH > 500, box = k === 5;
+    const c = k < 0 ? HOME : { tint: TINT[k], edge: EDGE[k], tuft: TUFT[k], far: FAR[k], far2: FAR2[k] }, items = k < 0 ? START : SCENE[k];
+    let s = `<defs><linearGradient id="flsea" x2="0" y2="1"><stop offset="0" stop-color="#1c5560"/><stop offset="1" stop-color="#0f2c3a"/></linearGradient><radialGradient id="flshade"><stop offset=".6" stop-color="#081a1d" stop-opacity="0"/><stop offset="1" stop-color="#081a1d" stop-opacity=".4"/></radialGradient><radialGradient id="flglow"><stop offset="0" stop-color="#ffe9ac" stop-opacity=".85"/><stop offset=".4" stop-color="#e8b954" stop-opacity=".3"/><stop offset="1" stop-color="#e8b954" stop-opacity="0"/></radialGradient></defs><rect width="${W}" height="${FH}" fill="url(#flsea)"/>`;
+    s += ring(Math.round(FH / 7), i => L(`M${6 + (i * 97) % 386} ${8 + (i * 211) % (FH - 16)}q3 -3 6 0t6 0`, '#6fb4b8', 1, 'opacity=".4"'));
+    if (!box) {
+      const far = (y, amp, col, seed, sharp) => { let q = seed, d = `M-10 ${FH + 10}V${y}`; const r = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let x = 0; x <= 410; x += sharp ? 22 : 34) { const t = (y - r() * amp).toFixed(1); d += sharp ? `L${x} ${t}` : `S${x - 14} ${t} ${x} ${t}`; } return P(d + `V${FH + 10}Z`, col); };
+      const top = tall ? 150 : 92, sharp = k === 1;
+      const ground = far(top - 34, sharp ? 46 : 28, c.far, 5 + k, sharp) + (c.far2 ? far(top - 8, sharp ? 26 : 18, c.far2, 9 + k, sharp) : '') + P(`M-10 ${top + 14}H410V${FH + 10}H-10Z`, c.tint) +
+        ring(Math.round(FH / 6), i => { const x = 18 + (i * 127 + k * 31 + 400) % 364, y = top + 26 + (i * 59 + k * 17 + 400) % Math.max(40, FH - top - 50); return L(`M${x} ${y}l2 -4l2 4M${x + 5} ${y + 1}l1.5 -3l1.5 3`, c.tuft, 1, 'opacity=".75"'); });
+      s += land('fl', coast(61 + k, 8, 10, 392, FH - 12), c.far, c.edge, ground);
+      const big = items.filter(i => (i[4] || 0) > 20), small = items.filter(i => !((i[4] || 0) > 20)), n = Math.ceil(small.length / 2), put = [];
+      for (const [x, y, sc, d, sh] of big) put.push([x * .86 + 28, top + (y - 206) * .5, sc * (tall ? 1 : .68), d, sh * (tall ? 1 : .68)]);
+      small.forEach(([x, y, sc, d, sh], j) => { const side = j % 2, row = Math.floor(j / 2); put.push([side ? W - 24 - (row % 3) * 15 : 24 + (row % 3) * 15, top + 34 + (FH - top - 62) * (row + (side ? .5 : 0)) / n, sc * (tall ? 1.05 : .82), d, sh]); });
+      s += stand(put.sort((a, b) => a[1] - b[1]), 0, true);
+      if (k >= 0) s += WEATHER[k](-30) + (tall ? WEATHER[k](FH - 380) : '');
+      else s += `<g transform="translate(${200 * .86 + 28 + 14} ${top - 44})">${[0, 1, 2].map(i => `<circle class="puff" style="animation-delay:${-i * 1.3}s" r="3.5" fill="#fff" opacity=".8"/>`).join('')}</g>`;
+    } else {
+      const cy = tall ? FH * .34 : FH * .5;
+      s += `<ellipse cx="200" cy="${cy}" rx="${tall ? 260 : 300}" ry="${tall ? 300 : 190}" fill="url(#flglow)"/>` + ring(7, i => `<ellipse cx="200" cy="${cy}" rx="${70 + i * 30}" ry="${(70 + i * 30) * (tall ? 1.1 : .42)}" fill="none" stroke="${i % 2 ? '#6fb4b8' : '#e4f7f4'}" stroke-width="1" opacity="${(.5 - i * .05).toFixed(2)}"/>`);
+      s += stand([[200, tall ? 132 : 84, tall ? 2 : 1.25, crag(), 0], [200, tall ? 84 : 52, tall ? 2 : 1.25, boxArt(), 0]], 0, true) + ring(tall ? 26 : 16, i => O(24 + (i * 71) % 352, 20 + (i * 53) % (FH - 40), 1.6, '#fff7c8', `class="glow" style="animation-delay:${(-i * .4).toFixed(1)}s;animation-duration:${2.4 + i % 3}s"`));
+    }
+    s += `<rect width="${W}" height="${FH}" fill="#081a1d" opacity=".08"/><rect width="${W}" height="${FH}" fill="url(#flshade)"/>`;
+    return `<svg viewBox="0 0 ${W} ${FH}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${s}</svg>`;
+  }
+  Object.assign(PD, { map, field, MAP: { W, H, lessons, lands } });
 })(typeof window === 'undefined' ? globalThis : window);

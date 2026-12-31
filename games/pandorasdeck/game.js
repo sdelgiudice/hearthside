@@ -39,10 +39,15 @@ function giveStarter() {
 /* ---------- sound: a few soft tones, off with one switch ---------- */
 let AC = null;
 function tone(f, t = .12, v = .05, type = 'triangle', d = 0) {
-  if (save.mute) return; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime + d; o.type = type; o.frequency.setValueAtTime(f, n); g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(v, n + .01); g.gain.exponentialRampToValueAtTime(.0001, n + t); o.connect(g).connect(AC.destination); o.start(n); o.stop(n + t + .02); } catch (e) {}
+  if (save.mute) return; try { AC = AC || PD.music.ctx(); if (AC.state === 'suspended') AC.resume(); const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime + d; o.type = type; o.frequency.setValueAtTime(f, n); g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(v, n + .01); g.gain.exponentialRampToValueAtTime(.0001, n + t); o.connect(g).connect(AC.destination); o.start(n); o.stop(n + t + .02); } catch (e) {}
 }
 const SND = { reveal: () => { tone(240, .08); tone(330, .1, .05, 'triangle', .06); }, flip: () => { tone(300, .1, .06); tone(170, .2, .06, 'triangle', .08); }, up: () => { tone(520, .1, .04); tone(700, .14, .04, 'triangle', .07); }, down: () => tone(200, .18, .05), draw: () => tone(420, .07, .03), hold: () => tone(140, .15, .06, 'square'), place: () => { tone(260, .3, .04, 'sine'); tone(390, .4, .04, 'sine', .1); }, tap: () => tone(480, .04, .02), win: () => [392, 494, 587, 784].forEach((f, i) => tone(f, .3, .05, 'triangle', i * .11)), lose: () => [330, 277, 220].forEach((f, i) => tone(f, .3, .04, 'triangle', i * .14)) };
 SND.swap = SND.echo = SND.up;
+/* music (music.js): the game's own tune on the menus, each land's tune on the journey, and a bigger version for its guardian */
+const tune = k => { try { PD.music.play(k); } catch (e) {} };
+const tuneFor = m => { const f = m.kind === 'stop' && FOES[m.who]; return f ? f.land + (f.boss ? '!' : '') : m.kind === 'rival' ? 'free' : 'home'; };
+const musicBtn = b => { if (save.music !== false && PD.music.fresh) return;   /* the first tap of a visit starts the music; don't let that same tap switch it off */
+  save.music = save.music === false; PD.music.set(save.music); writeSave(); b.textContent = 'Music: ' + (save.music ? 'on' : 'off'); };
 
 /* ---------- cards ---------- */
 const uri = {}, img = (k, svg) => uri[k] || (uri[k] = 'data:image/svg+xml,' + encodeURIComponent(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')));
@@ -97,7 +102,7 @@ function startMatch(mode) {
 function resumeMatch() { G.mode = save.run.mode; G.S = save.run.S; G.tips = {}; enterTable('Welcome back.'); }
 function enterTable(msg) {
   closeOv(); $('screen').innerHTML = ''; $('screen').hidden = true; $('table').hidden = false; layout();
-  Object.assign(G, { view: G.S, sel: null, busy: false, paused: false, msg, fx: null }); G.run++;
+  Object.assign(G, { view: G.S, sel: null, busy: false, paused: false, msg, fx: null }); G.run++; tune(tuneFor(G.mode)); setField(true);
   status((G.mode.kind === 'lesson' ? 'lesson with ' : G.mode.kind === 'stop' ? 'on the journey, facing ' : 'playing ') + rivalOf(G.mode.who).name); writeSave(); draw(); beginTurn();
 }
 async function beginTurn() {       // the rival commits in secret first, then you choose
@@ -178,6 +183,9 @@ function finish() {
     skip1: () => { save.learned++; if (save.learned >= 3) giveStarter(); writeSave(); leaveTo(mapScreen); } });
   for (const c of $('ov').querySelectorAll('.prize .c')) c.onclick = () => {};
 }
+/* the table is drawn as a piece of the map: the land of whoever you are facing, or Pandora's workshop (art-map.js) */
+let fieldKey = '';
+function setField(fresh) { if (!G.mode || $('table').hidden) return; const f = FOES[G.mode.who], k = f ? f.k : -1, key = k + ':' + Math.round(40 * innerHeight / innerWidth); if (key === fieldKey && !fresh) return; fieldKey = key; $('field').innerHTML = PD.field(k, innerWidth, innerHeight); }
 function leaveTo(fn) { G.run++; G.S = null; G.view = null; G.sel = null; G.paused = false; if (coachDone) coachDone(); closeOv(); $('table').hidden = true; $('screen').hidden = false; fn(); }
 
 /* ---------- drawing the table ---------- */
@@ -254,25 +262,25 @@ function pause(v) {
   if (!G.S || G.S.over) return; if (v && G.paused) return; G.paused = v;
   if (!v) { closeOv(); if (resumeWait) { const r = resumeWait; resumeWait = null; r(); } return; }
   writeSave();
-  overlay(`<h1>Paused</h1><p style="color:var(--dim)">Saved. You can leave any time and carry on later.</p><div class="btns"><button class="primary" data-k="go">Resume</button><button data-k="how">How to play</button><button data-k="ask">Ask Pandora</button><button data-k="snd">Sound: ${save.mute ? 'off' : 'on'}</button><button data-k="menu">Main menu</button><button class="onl" data-k="fb">Send feedback</button><button class="onl" data-k="hub">Back to hub</button></div>`,
-    { go: () => pause(false), how: () => howTo(() => { G.paused = false; pause(true); }), ask: () => askPandora(() => { G.paused = false; pause(true); }, { match: 1 }), snd: b => { save.mute = !save.mute; writeSave(); b.textContent = 'Sound: ' + (save.mute ? 'off' : 'on'); }, menu: () => leaveTo(menu), fb: feedback, hub: toHub });
+  overlay(`<h1>Paused</h1><p style="color:var(--dim)">Saved. You can leave any time and carry on later.</p><div class="btns"><button class="primary" data-k="go">Resume</button><button data-k="how">How to play</button><button data-k="ask">Ask Pandora</button><button data-k="snd">Sound: ${save.mute ? 'off' : 'on'}</button><button data-k="mus">Music: ${save.music === false ? 'off' : 'on'}</button><button data-k="menu">Main menu</button><button class="onl" data-k="fb">Send feedback</button><button class="onl" data-k="hub">Back to hub</button></div>`,
+    { go: () => pause(false), how: () => howTo(() => { G.paused = false; pause(true); }), ask: () => askPandora(() => { G.paused = false; pause(true); }, { match: 1 }), snd: b => { save.mute = !save.mute; writeSave(); b.textContent = 'Sound: ' + (save.mute ? 'off' : 'on'); }, mus: musicBtn, menu: () => leaveTo(menu), fb: feedback, hub: toHub });
 }
 function feedback() { if (window.Hub && Hub.openFeedback) Hub.openFeedback('pandorasdeck'); }
 function toHub() { writeSave(); if (window.ONLINE) ONLINE.exit(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { writeSave(); if (!$('table').hidden && $('coach').hidden && !$('ov').classList.contains('on')) pause(true); } });
 addEventListener('pagehide', () => writeSave());
-addEventListener('resize', () => { layout(); draw(); fitMap(); if (coachPlace) coachPlace(); });
+addEventListener('resize', () => { layout(); draw(); fitMap(); setField(); if (coachPlace) coachPlace(); });
 
 /* ================= menus ================= */
 function screen(html, on = {}) { const s = $('screen'); s.innerHTML = html; s.scrollTop = 0; for (const k in on) for (const b of s.querySelectorAll('[data-k="' + k + '"]')) b.onclick = () => { SND.tap(); on[k](b); }; }
 function menu() {
-  status('at the main menu'); const fan = ['wolf', 'greenman', 'medusa', 'anansi', 'kitsune'], n = save.learned, fresh = !n && !save.skipped && !save.run && !PREVIEW, opening = n < 6 && !save.skipped && !PREVIEW, nx = nextStop();
+  status('at the main menu'); tune('home'); const fan = ['wolf', 'greenman', 'medusa', 'anansi', 'kitsune'], n = save.learned, fresh = !n && !save.skipped && !save.run && !PREVIEW, opening = n < 6 && !save.skipped && !PREVIEW, nx = nextStop();
   screen(`<div class="menu"><div class="fan">${fan.map((i, k) => `<div style="position:absolute;inset:0;transform:rotate(${(k - 2) * 9}deg);transform-origin:50% 190%">${card(i)}</div>`).join('')}</div><h1>Pandora's<br>Deck</h1>
     <div class="side"><div class="btns">${save.run ? `<button class="primary" data-k="cont">Continue against ${esc(lc(rivalOf(save.run.mode.who).name))}</button>` : ''}
     <button class="${save.run ? '' : 'primary'}" data-k="play">${fresh ? 'Learn to play' : opening ? `Lesson ${n + 1}: ${esc(RIVALS[n].title)}` : nx ? (Object.keys(save.camp).length ? 'Continue the journey' : 'Begin the journey') : 'Free play'}</button>
     ${fresh ? '' : (opening || !nx ? '<button data-k="jr">The journey</button>' : '') + (free() && !nx && !opening ? '' : `<button data-k="map">${free() ? 'Free play' : 'Lessons'}</button>`)}${free() ? '<button data-k="decks">My decks and cards</button>' : ''}</div>
-    <div class="sml"><button class="quiet" data-k="how">How to play</button><button class="quiet" data-k="ask">Ask Pandora</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : '<button class="quiet" data-k="book">Journal</button>'}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
-    { cont: resumeMatch, map: mapScreen, jr: journeyScreen, book: journalScreen, decks: deckScreen, how: () => howTo(closeOv), ask: () => askPandora(closeOv, {}), skip: skipAll, fb: feedback, hub: toHub,
+    <div class="sml"><button class="quiet" data-k="how">How to play</button><button class="quiet" data-k="ask">Ask Pandora</button><button class="quiet" data-k="mus">Music: ${save.music === false ? 'off' : 'on'}</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : '<button class="quiet" data-k="book">Journal</button>'}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
+    { cont: resumeMatch, map: mapScreen, jr: journeyScreen, book: journalScreen, decks: deckScreen, how: () => howTo(closeOv), ask: () => askPandora(closeOv, {}), skip: skipAll, fb: feedback, hub: toHub, mus: musicBtn,
       play: () => opening ? replaceRun(() => startMatch({ kind: 'lesson', who: RIVALS[n].id })) : nx ? journeyScreen() : mapScreen() });
   for (const c of $('screen').querySelectorAll('.fan .c')) { c.tabIndex = -1; c.style.pointerEvents = 'none'; }
 }
@@ -289,7 +297,7 @@ function howTo(back) {
     ${Object.entries(WORDS).map(([k, v]) => `<div><dt>${k === 'flip' ? 'Flipped' : k[0].toUpperCase() + k.slice(1)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><div class="btns"><button class="primary" data-k="x">Close</button></div>`, { x: back });
 }
 function mapScreen() {
-  status('choosing a rival'); const lv = save.level || 0;
+  status('choosing a rival'); tune('home'); const lv = save.level || 0;
   const row = (r, i) => { const human = i != null, m = human ? met(r) : true, cur = human && i === save.learned && !save.skipped, w = save.wins[r.id] || 0, left = [...new Set(r.deck)].filter(c => (save.coll[c] || 0) < 2).length, rc = human && CARDS.find(c => c.from === r.id), got = rc && (save.coll[rc.id] || 0);
     return `<div class="rv ${m || cur ? '' : 'lock'}"><span class="pf">${faceOf(r)}</span><div><h3>${esc(r.name)}</h3><p>${m ? (free() ? `${w} win${w === 1 ? '' : 's'}${save.clever[r.id] ? ', beaten at Clever' : ''}. ${left ? `${left} card${left > 1 ? 's' : ''} left to win` : 'You have all their cards'}${rc ? `<br>Rare card: ${got ? esc(rc.name) : '???'} (Fair or Clever)` : ''}` : esc(r.role)) : `Lesson ${i + 1}: ${esc(r.teach)}`}</p></div>
       <div class="act">${m ? (free() ? `<button class="primary" data-k="vs" data-r="${r.id}">Play</button>` : '') + (human ? `<button class="quiet" data-k="les" data-r="${r.id}">Lesson</button>` : '') : cur ? `<button class="primary" data-k="les" data-r="${r.id}">Start</button>` : ''}</div></div>`; };
@@ -313,7 +321,7 @@ function journeyScreen() {       // one illustrated map; the stops are buttons l
   const node = (f, i) => { const done = !!save.camp[f.id], open = stopOpen(f); return `<button class="nd ${done ? 'done' : open ? 'cur' : 'lock'}${f.boss ? ' boss' : ''}" ${pin(M.lands[f.k][i])} data-k="stop" data-s="${f.id}" ${open ? '' : 'disabled'} aria-label="${open ? esc(f.name) : 'Locked stop'}${done ? ', beaten' : ''}"><span class="pf">${open ? faceOf(f) : '<i>?</i>'}</span><small>${open ? esc(BY[f.card].name) : ''}</small></button>`; };
   const les = RIVALS.map((r, i) => { const ok = save.skipped || i <= save.learned; return `<button class="nd ${save.skipped || i < save.learned ? 'done' : ok ? 'cur' : 'lock'}" ${pin(M.lessons[i])} data-k="les" data-r="${r.id}" ${ok ? '' : 'disabled'} aria-label="Lesson with ${esc(r.name)}"><span class="pf">${PD.face(r.id)}</span><small>${esc(r.name)}</small></button>`; }).join('');
   const title = [['The opening', opening ? `${save.learned} of 6 lessons` : 'Done']].concat(LANDS.map((l, k) => { const n = l.all.filter(f => save.camp[f.id]).length; return [landOpen(k) || k < LANDS.length - 1 ? l.name : '???', !landOpen(k) ? 'Uncharted' : n === l.all.length ? 'Done' : `${n} of ${l.all.length}`]; }));
-  const here = cur ? LANDS[cur.k] : null, line = opening ? 'Six lessons with friends first. Then we set sail.' : here ? here.say : 'Every creature is home. Thank you, traveller.';
+  const here = cur ? LANDS[cur.k] : null; tune(here && !opening ? here.id : 'home'); const line = opening ? 'Six lessons with friends first. Then we set sail.' : here ? here.say : 'Every creature is home. Thank you, traveller.';
   screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>Journey</h2><button data-k="book">Journal</button></div>
     <div class="mapbox" id="mapbox">${PD.map({ open: LANDS.map((l, k) => landOpen(k)), cur: opening ? -1 : cur ? cur.k : -2, at, title, all: PREVIEW })}${les}${LANDS.map(l => l.all.map(node).join('')).join('')}</div>
     <div class="guide"><span class="pf">${PD.face('pandora')}</span><p>${esc(line)}</p>${opening ? `<button class="primary" data-k="les" data-r="${RIVALS[Math.min(5, save.learned)].id}">Lesson ${Math.min(6, save.learned + 1)}</button>` : cur ? `<button class="primary" data-k="stop" data-s="${cur.id}">Next stop</button>` : ''}</div></div>`,
@@ -404,5 +412,5 @@ window.PDTEST = { G, startMatch, get save() { return save; } };
   if (window.ONLINE) { try { s = await ONLINE.boot(); } catch (e) {} } else try { s = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {}
   if (s) save = Object.assign(save, s); if (free() || PREVIEW) giveStarter();
   if (save.run && (!save.run.S || !save.run.mode || !rivalOf(save.run.mode.who))) save.run = null;
-  menu();
+  PD.music.set(save.music !== false); menu();
 })();

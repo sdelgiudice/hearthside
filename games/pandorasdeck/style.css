@@ -156,3 +156,8 @@ body:not(.port) .menu{grid-template-columns:1fr 1fr;column-gap:30px;max-width:10
 .edbar .l button[data-k=ask]{padding:0;width:44px;font-size:20px}
 .rule small{font-size:13.5px;opacity:.85}.rule u{text-decoration-color:#a8742a}
 .box .btns.pair{grid-template-columns:1fr 1fr;width:min(350px,100%)}.box .btns.pair .primary{grid-column:1/-1}.box .btns.pair button{padding-inline:8px}.box .prize.big{--w:min(40vw,170px,18vh)}
+
+/* the play field: a piece of the land's map behind the table */
+#field{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}#field svg{width:100%;height:100%;display:block}
+#table .who{background:#0a2023b8;border-radius:12px;padding:3px 8px}#mid{background:#0a2023b8;border-radius:8px}
+.row .slot{border-color:#3a271880;background:#3a27180f}

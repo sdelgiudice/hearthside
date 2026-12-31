@@ -18,7 +18,7 @@
     const r = (b.runAt || 0) > (a.runAt || 0) ? b : a, gone = [...new Set([...(a.gone || []), ...(b.gone || [])])], decks = {};
     for (const d of [...(a.decks || []), ...(b.decks || [])]) if (!gone.includes(d.id) && (!decks[d.id] || (d.at || 0) > (decks[d.id].at || 0))) decks[d.id] = d;
     return { ...a, ...b, learned: Math.max(a.learned || 0, b.learned || 0), skipped: !!(a.skipped || b.skipped), started: !!(a.started || b.started), coll: maxMap(a.coll, b.coll), wins: maxMap(a.wins, b.wins), clever: maxMap(a.clever, b.clever), camp: maxMap(a.camp, b.camp), seen: maxMap(a.seen, b.seen),
-      decks: Object.values(decks), gone, active: r.active, level: r.level, mute: r.mute, run: r.run || null, runAt: r.runAt || 0 };
+      decks: Object.values(decks), gone, active: r.active, level: r.level, mute: r.mute, music: r.music, run: r.run || null, runAt: r.runAt || 0 };
   }
   async function push() {
     clearTimeout(timer); timer = null; if (!pending) return; const d = pending; pending = null;
