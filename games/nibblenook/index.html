@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=202612301910">
+<link rel="stylesheet" href="style.css?v=202612302038">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -29,7 +29,7 @@
   <div class="chip ev" id="event"></div>
   <button id="mini" aria-label="Open the map"><canvas id="miniCv"></canvas></button>
 </div>
-<div id="bigmap"><canvas id="bigCv"></canvas><button class="round x" id="mapX" aria-label="Close map">✕</button><div class="mlegend"><span><i style="background:#e8483a"></i>You</span><span><i style="background:#7a5ae0"></i>Family</span><span><i style="background:#10a898"></i>Islanders</span><span>✨ fish you haven't caught, around now</span><span>❌ buried treasure</span><span>🧺 your crab pots</span></div></div>
+<div id="bigmap"><canvas id="bigCv"></canvas><button class="round x" id="mapX" aria-label="Close map">✕</button><div class="mlegend"><span><i style="background:#e8483a"></i>You</span><span><i style="background:#7a5ae0"></i>Family</span><span><i style="background:#10a898"></i>Islanders</span><span>❌ buried treasure</span><span>🧺 your crab pots</span></div></div>
 <div id="toast"></div>
 <div id="hint"></div>
 <div id="guide"><span id="gTxt"></span><button id="gSkip">Skip</button></div>
@@ -87,7 +87,7 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612301910"></script>
+<script src="../../config.js?v=202612302038"></script>
 <script>
 /* Start the game without letting a slow network hold it up. The Supabase library comes from a CDN: it gets 6 seconds,
    then the game starts without it (the hub then runs in its "down" mode and the game saves on this device).

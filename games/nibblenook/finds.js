@@ -107,7 +107,7 @@
      camera is, a ring on the ground shows where it is (white, green when your net can reach, orange when it is
      getting nervous), a ❗ pops up before it flees so you have time to slow down, the camera leans in when one is
      close, and near a bug you tiptoe by yourself. Jumpy bugs notice you from further off than the tiptoe zone. */
-  const REACH_B = 2.6, TIP_R = 3.2;
+  const REACH_B = 2.6, TIP_R = 3.2, WALK_BUG = 9; let bugFrom = null, bugCred = 0;
   /* How hard a bug is, by rarity 1..5 (owner: "slightly harder... especially rarer bugs. I shouldn't have a 100% success rate").
      Rarer bugs get nervous sooner and from further off, don't let you tiptoe automatically, won't sit still under the net
      for long, and may dodge a swing. Your first three bugs ever are as easy as before. */
@@ -132,8 +132,10 @@
   }
   function drop(b) { X.island.remove(b.s); b.s.material.dispose(); if (b.mark) { X.island.remove(b.mark); b.ring.material.dispose(); b.dot.material.dispose(); } if (b.bang) { X.island.remove(b.bang); b.bang.material.dispose(); } if (b.ptr) { X.island.remove(b.ptr); b.ptr.material.dispose(); } }
   function updateBugs(dt, c) {
-    if (G.area !== 'island') { G.netOut = false; G.tiptoe = false; G.bugHint = ''; G.bugK = focusK = 0; return; }
-    if ((bugT -= dt) < 0) { bugT = 2.2; if (bugs.length < 5) spawnBug(c); }
+    if (G.area !== 'island') { bugFrom = null; G.netOut = false; G.tiptoe = false; G.bugHint = ''; G.bugK = focusK = 0; return; }
+    // like fish, new bugs only turn up as you walk: one for every WALK_BUG steps, up to 2 saved up (arriving somewhere fills it)
+    { const mv = bugFrom ? Math.hypot(G.px - bugFrom.x, G.pz - bugFrom.z) : 99; bugFrom = { x: G.px, z: G.pz }; bugCred = mv > 6 ? 2 : Math.min(2, bugCred + mv / WALK_BUG); }
+    if ((bugT -= dt) < 0) { bugT = 1; if (bugs.length < 3 && bugCred >= 1) { const n0 = bugs.length; spawnBug(c); if (bugs.length > n0) { bugCred -= 1; bugT = 5 + Math.random() * 6; } } }   // fewer bugs, turning up now and then (was up to 5, one every 2 seconds)
     const easyNow = bugsFound() < 3;
     let close = false, near = null, nd = 8, tip = false; const big = Math.max(1, Math.min(1.9, (G.camD + (Math.min(G.camD, 13) - G.camD) * focusK) / 13));   // bigger from further away
     for (let i = bugs.length - 1; i >= 0; i--) { const b = bugs[i], t = G.t + b.t0; b.life -= dt;

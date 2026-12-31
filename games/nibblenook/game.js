@@ -403,11 +403,16 @@
   /* little rings where a fish touches the surface, so you can spot good water from the bank */
   const rings = [], ringGeo = new THREE.RingGeometry(.8, 1, 28); ringGeo.rotateX(-Math.PI / 2);
   function surfaceRing(x, y, z, size) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .8, depthWrite: false })); m.position.set(x, y + .04, z); m.renderOrder = 3; island.add(m); rings.push({ m, t: 0, size }); }
-  let spawnT = 0;
+  let spawnT = 0; const WALK_FISH = 5;
   function updateShadows(dt) {
     for (let i = rings.length - 1; i >= 0; i--) { const o = rings[i]; o.t += dt; const u = o.t / 1.4; o.m.scale.setScalar(.15 + u * o.size); o.m.material.opacity = .8 * (1 - u); if (u >= 1) { island.remove(o.m); o.m.material.dispose(); rings.splice(i, 1); } }
     if (G.area !== 'island') return;
     // fish arrive a little way off, never right on top of your bobber
+    // New fish only turn up as you walk (owner: "make movement necessary for spawn as well like most other games").
+    // Every WALK_FISH steps earns one new fish, up to 4 saved up; arriving somewhere (start, boat, leaving a building) fills it.
+    // Standing still, the water does not refill: move along the bank, or scatter bait, which draws fish without walking.
+    { const mv = G.area === 'island' && G.fishFrom ? Math.hypot(G.px - G.fishFrom.x, G.pz - G.fishFrom.z) : 99; G.fishFrom = G.area === 'island' ? { x: G.px, z: G.pz } : null;
+      if (G.area === 'island') G.fishCred = mv > 6 ? 4 : Math.min(4, (G.fishCred || 0) + mv / WALK_FISH); }
     spawnT -= dt;
     if (spawnT <= 0) {
       spawnT = .45; const calm = G.shadows.filter(s => s.state === 'swim');
@@ -415,10 +420,13 @@
       const PD = Wd.POND, atPond = Math.hypot(G.px - PD.x, G.pz - PD.z) < 14 && calm.filter(s => s.water === 'pond').length < 2;
       const CP = Wd.CAVE && Wd.CAVE.pool, atCave = !atPond && CP && Math.hypot(G.px - CP.x, G.pz - CP.z) < 12 && calm.filter(s => Math.hypot(s.x - CP.x, s.z - CP.z) < CP.r).length < 2;   // the grotto pool keeps a couple of its own, like the pond
       const own = atPond ? { x: PD.x, z: PD.z, r: 5.5 } : atCave ? { x: CP.x, z: CP.z, r: CP.r * .8 } : null;
-      if (calm.length < 7 || own) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
+      // Fewer fish, and the water refills slowly (owner: the spawn rate felt too high). Up to 4 shadows near you (6 with bait),
+      // a new one only every 4 to 10 seconds (1 to 3 with bait, or while the water is nearly empty).
+      const cap = G.baitT > 0 ? 6 : 4;
+      if ((calm.length < cap || own) && G.t >= (G.fishAt || 0) && (G.baitT > 0 || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
         const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > 3.2) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
-        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= 3;
-        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) G.shadows.push(makeShadow(x, z, w, f)); } }
+        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= 2;
+        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) { G.shadows.push(makeShadow(x, z, w, f)); if (!(G.baitT > 0)) G.fishCred -= 1; G.fishAt = G.t + (G.baitT > 0 || calm.length < 2 ? 1 + Math.random() * 1.5 : 2 + Math.random() * 3); } } }
     }
     for (const s of [...G.shadows]) {
       s.life -= dt; if (Math.hypot(s.x - G.px, s.z - G.pz) > 34 && s.state === 'swim') { removeShadow(s); continue; }
@@ -1003,7 +1011,7 @@
     if (G.area !== 'island' || (mapT -= dt) > 0) return; mapT = .1; const big = document.body.classList.contains('mapbig'); if (!big && document.body.classList.contains('nomap')) return;
     const o = { season: G.clock.season, x: G.px, z: G.pz, ry: G.ry, folk: npcs.filter(n => n.scene === island).map(n => ({ x: n.g.position.x, z: n.g.position.z, name: n.name })), peers: [...peerViews.values()].filter(p => p.area === 'island').map(p => ({ x: p.g.position.x, z: p.g.position.z, name: p.name || 'Friend' })) };
     o.marks = []; for (const h of X.hooks.marks) h(o.marks, big);
-    if (big) { o.news = {}; for (const f of FISH) if (!save.journal[f.id] && isOut(f)) o.news[f.water] = (o.news[f.water] || 0) + 1; }
+    // the map no longer says how many uncaught kinds each water holds: the owner found it spoiled the suspense of hoping for a new one
     NNMap.draw($(big ? 'bigCv' : 'miniCv'), o, big);
   }
 
@@ -1015,6 +1023,7 @@
     if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : F.state === 'wait' ? 'Reel in' : 'Wait…'; if (F.state === 'reel') hint = F.tension > F.hi ? 'Too tight! Let go for a moment' : !G.holding && F.tension < F.lo + .06 ? (TOUCH ? 'Hold the button to reel' : 'Hold Space to reel') : ''; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) { lab = it.label; if (it.label === 'Leave') hint = TOUCH ? 'The door. Tap Leave to go outside' : 'The door. Press E to go outside'; } else if (G.interior) { lab = ''; none = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1 && nearWater()) hint = 'Turn to face the water to cast'; } }
     if (F && F.state === 'reel' && F.target && F.target.f.id === BIG_ID && G.bigMsg) hint = G.bigMsg;
+    if (!F && !hint && G.area === 'island' && G.speed < .1 && !(G.fishCred >= 1) && !(G.baitT > 0) && nearWater() && !G.shadows.some(s => s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 13)) hint = 'No fish here just now. Walk along the water to find more.';
     if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
     else if (!F && !hint && !G.guide && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = TOUCH ? 'Tap the water to cast there' : 'Tap Space to cast at the nearest fish';
