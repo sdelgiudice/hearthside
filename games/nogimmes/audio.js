@@ -16,6 +16,12 @@ const Snd = (() => {
     club: { bpm: 118, key: 60, style: 'jaunty', prog: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [0, 4, 7]] },
     trick: { bpm: 128, key: 62, style: 'jaunty', prog: [[0, 4, 7], [10, 14, 17], [5, 9, 12], [7, 11, 14]] },
     dino: { bpm: 104, key: 50, style: 'tribal', prog: [[0, 3, 7], [0, 3, 7], [8, 12, 15], [10, 14, 17]] },
+    house: { bpm: 112, key: 65, style: 'jaunty', prog: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]] },
+    pirate: { bpm: 96, key: 50, style: 'tribal', prog: [[0, 3, 7], [10, 14, 17], [8, 12, 15], [7, 10, 14]] },
+    space: { bpm: 72, key: 52, style: 'lounge', prog: [[0, 3, 7, 10], [8, 12, 15, 19], [3, 7, 10, 14], [10, 14, 17, 20]] },
+    links: { bpm: 84, key: 50, style: 'lounge', prog: [[0, 4, 7, 11], [7, 11, 14, 16], [9, 12, 16, 19], [5, 9, 12, 16]] },
+    canyon: { bpm: 90, key: 52, style: 'lounge', prog: [[0, 3, 7, 10], [5, 8, 12, 15], [10, 14, 17, 20], [7, 10, 14, 17]] },
+    island: { bpm: 104, key: 58, style: 'jaunty', prog: [[0, 4, 7], [5, 9, 12], [0, 4, 7], [7, 11, 14]] },
     live: { bpm: 108, key: 52, style: 'tense', prog: [[0, 3, 7, 10], [0, 3, 7, 10], [5, 8, 12, 15], [7, 10, 14, 17]] }
   };
   let mus = null, mTrack = null, mOn = true, mStep = 0, mNext = 0, mTimer = null;

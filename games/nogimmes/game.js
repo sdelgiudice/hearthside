@@ -132,6 +132,7 @@ function events() {
     else if (e.k === 'bonk') { Snd.wall(e.v + 3); if (Math.random() < .5) say('bonk'); }
     else if (e.k === 'hop') say('lipout'); else if (e.k === 'lip') Snd.lip(); else if (e.k === 'land') Snd.land(e.v); else if (e.k === 'air') say('air');
     else if (e.k === 'tunnel') { Snd.tunnel(); say('tunnel'); }
+    else if (e.k === 'cannon') { Snd.land(9); Snd.wall(9); say('cannon'); } else if (e.k === 'void') Snd.tunnel();
     else if (e.k === 'surf' && e.s === 'sand') { Snd.sand(); say('sand'); } else if (e.k === 'surf' && e.s === 'tar') { Snd.sand(); say('tar'); }
     else if (e.k === 'water' || e.k === 'lava') Snd.splash(); else if (e.k === 'holed') Snd.cup();
   }
@@ -227,9 +228,9 @@ function leavePlay() { dropOffer(null); $('intro').classList.remove('on'); Snd.m
 function toMenu() { leavePlay(); showMenu(); }
 
 /* ---------- menus: clubhouse, tour, course ---------- */
-const TOURS = { wacky: { name: 'Wacky Tour', blurb: 'Mini golf with things that bite back.', soon: 'Giant House, Pirate Cove and Outer Space' }, real: { name: 'Real Tour', blurb: 'Proper greens. Read the slope, judge the pace.', soon: 'Seaside Links, Desert Canyon and Tropical Island' } };
+const TOURS = { wacky: { name: 'Wacky Tour', blurb: 'Mini golf with things that bite back.', soon: '' }, real: { name: 'Real Tour', blurb: 'Proper greens. Read the slope, judge the pace.', soon: '' } };
 let screen = { k: 'main' };
-const WICON = { club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂' };
+const WICON = { club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂', house: '🏠', pirate: '🏴‍☠️', space: '🚀', links: '🌊', canyon: '🌵', island: '🏝️' };
 function iconFor(b) { const a = b.dataset.a, v = b.dataset.v; if (b.disabled && a !== 'round') return '🔒';
   return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳', records: '📋' })[a] || (a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
 /* Every menu screen goes through here: `sub` is "<b>Screen title</b> · the line under it". The title goes in the slim
@@ -259,7 +260,7 @@ function showTour(k) {
   for (const w of WORLDS.filter(w => w.tour === k)) { const open = unlocked(w), n = worldStars(w.id), cb = save.cb[w.id], par = holesOf(w.id).reduce((a, x) => a + x.par, 0);
     h += open ? `<button class="big wide" data-a="course" data-v="${w.id}">${w.name}<small>${w.blurb}</small><small>★ ${n} of 27${cb != null ? ` · best round ${cb} (${vsPar(cb - par)})` : ''}</small></button>`
       : `<button class="big wide" disabled>${w.name}<small>Locked: earn ${w.need} stars at ${worldOf(w.after).short}. You have ${worldStars(w.after)}.</small></button>`; }
-  h += `</div><p class="dim">On the way: ${T.soon}.</p><div class="row"><button data-a="main">Back</button></div>`;
+  h += `</div><div class="row"><button data-a="main">Back</button></div>`;
   menu(h, `<b>${T.name}</b> · ${T.blurb}`);
 }
 function showCourse(id) {
@@ -319,6 +320,8 @@ const LINES = {
   tar: ['Tar. Things that go in there stay in there.', 'Sticky. Dinosaurs had the same problem.'],
   bonk: ['Oof. That had the right of way.', 'Bonk. Nature is undefeated.', 'A collision. Neither party will apologise.'],
   tunnel: ['Down the hole it goes. We wait.', 'Gone underground. Bold.'],
+  cannon: ['Fire in the hole.', 'Boom. It has left the deck.', 'That is one way to cross water.'],
+  void: ['Lost in space. One stroke.', 'It will orbit forever. One stroke.'],
   air: ['It is airborne. Nobody panic.', 'Liftoff.', 'Full send. No plan. Respect.'],
   lipout: ['A lip-out. The cup has standards.', 'Too hot. It hopped the cup. That one had a family.', 'Over the top. The cup wanted nothing to do with it.'],
   yourturn: ['Your putt. Everyone is watching. Most are hoping.', 'You are up. Try to ignore them.', 'Your turn. The trash talk writes itself.'],

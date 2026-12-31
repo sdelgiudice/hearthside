@@ -3,11 +3,14 @@
    Deterministic on purpose. A putt is a few whole numbers (aim x, aim z, speed, hazard clock) and every device plays
    it out to the same resting spot, which is what ghosts, any-time matches and live play all rely on.
    RULE: nothing in this file may use Math.sin/cos/atan/pow/exp/random. Only + - * / and Math.sqrt
-   (those give identical answers in every browser). Fixed time step, no frame-rate dependence. */
+   (those give identical answers in every browser). Fixed time step, no frame-rate dependence.
+   Per hole: drag (green speed), grav (1 = normal; outer space uses less, so jumps hang). Tunnels with v and vy are cannons:
+   they fire the ball out at a fixed speed, into the air. Zones: sand, leaves, rug, tar, slick, boost {ax,az} (a fan), and
+   the ones that swallow a ball for a stroke: water, lava, void. */
 const Sim = (() => {
   const PV = 2, DT = 1 / 240, R = 0.11, CUP_R = 0.27, G = 30, WALL_H = 0.42, VMAX = 15, MAX_STEPS = 240 * 25;
-  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, slick: 1.2, tar: 24, boost: 4.2 };
-  const SINK = { water: 1, lava: 1 };
+  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, rug: 9.5, slick: 1.2, tar: 24, boost: 4.2 };
+  const SINK = { water: 1, lava: 1, void: 1 };
 
   /* ---- hole preparation: turn a hole definition into the shapes the physics uses ---- */
   function chaikin(P, n) {                                  // rounds a polygon's corners (pure arithmetic)
@@ -16,7 +19,7 @@ const Sim = (() => {
     return P;
   }
   function prep(def) {
-    const h = Object.assign({ terrain: [], zones: [], walls: [], posts: [], movers: [], poppers: [], tunnels: [], edge: 'rough', fringe: .55, drag: 1 }, def);
+    const h = Object.assign({ terrain: [], zones: [], walls: [], posts: [], movers: [], poppers: [], tunnels: [], edge: 'rough', fringe: .55, drag: 1, grav: 1 }, def);
     h.green = def.smooth ? chaikin(def.green, def.smooth) : def.green.slice();
     h.zones = h.zones.map(z => Object.assign({}, z, z.poly ? { poly: z.smooth ? chaikin(z.poly, z.smooth) : z.poly } : null));
     h.segs = h.walls.map(w => ({ x1: w[0], z1: w[1], x2: w[2], z2: w[3] }));
@@ -114,7 +117,7 @@ const Sim = (() => {
     s.clock++;
     const B = h.bounds;
     if (b.air) {
-      b.vy -= G * DT; b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT;
+      b.vy -= G * h.grav * DT; b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT;
       const gy = heightAt(h, b.x, b.z);
       collide(s, gy);
       if (b.x < B[0] || b.x > B[2] || b.z < B[1] || b.z > B[3]) { if (b.y < gy - 3) return end(s, 'oob'); return; }
@@ -127,7 +130,7 @@ const Sim = (() => {
     const e = .04, gx = (heightAt(h, b.x + e, b.z) - heightAt(h, b.x - e, b.z)) / (2 * e), gz = (heightAt(h, b.x, b.z + e) - heightAt(h, b.x, b.z - e)) / (2 * e);
     /* leaving the ground: the slope ahead falls away faster than gravity can follow */
     const vg = gx * b.vx + gz * b.vz;
-    if (b.vg - G * DT > vg + 1.2) { b.air = true; b.vy = b.vg; b.vg = 0; s.ev.push({ k: 'air' }); return; }
+    if (b.vg - G * h.grav * DT > vg + 1.2) { b.air = true; b.vy = b.vg; b.vg = 0; s.ev.push({ k: 'air' }); return; }
     b.vg = vg;
     const zn = zoneAt(h, b.x, b.z), surf = zn ? zn.s : h.edge === 'wall' || inPoly(h.green, b.x, b.z) ? 'green' : polyDist2(h.green, b.x, b.z) < h.fringe * h.fringe ? 'fringe' : 'rough';
     if (surf !== b.surf) { s.ev.push({ k: 'surf', s: surf }); b.surf = surf; }
@@ -140,7 +143,9 @@ const Sim = (() => {
     const k = (sp - drop) / sp; b.vx *= k; b.vz *= k; sp -= drop;
     b.x += b.vx * DT; b.z += b.vz * DT; b.roll += sp * DT;
     collide(s, b.y - R);
-    for (const t of h.tunnels) { const dx = b.x - t.x, dz = b.z - t.z; if (dx * dx + dz * dz < t.r * t.r) { const v = sp * .9 < 3.5 ? 3.5 : sp * .9; b.x = t.tx; b.z = t.tz; b.vx = t.dx * v; b.vz = t.dz * v; b.vg = 0; s.ev.push({ k: 'tunnel' }); break; } }
+    for (const t of h.tunnels) { const dx = b.x - t.x, dz = b.z - t.z; if (dx * dx + dz * dz < t.r * t.r) { const v = t.v ? t.v : sp * .9 < 3.5 ? 3.5 : sp * .9; b.x = t.tx; b.z = t.tz; b.vx = t.dx * v; b.vz = t.dz * v; b.vg = 0;
+      if (t.vy) { b.air = true; b.vy = t.vy; b.y = heightAt(h, b.x, b.z) + R; s.ev.push({ k: 'cannon' }); return; }
+      s.ev.push({ k: 'tunnel' }); break; } }
     /* the cup */
     const cx = h.cup.x - b.x, cz = h.cup.z - b.z, d2 = cx * cx + cz * cz;
     if (d2 < CUP_R * CUP_R) {

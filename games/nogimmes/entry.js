@@ -12,13 +12,19 @@ GAMES.push({
     { id: 'c-dino', n: 'Dinosaur Volcano', low: true, fmt: v => v + ' strokes' },
     { id: 'c-pines', n: 'Mountain Pines', low: true, fmt: v => v + ' strokes' },
     { id: 'c-park', n: 'Fall Parkland', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-house', n: 'Giant House', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-pirate', n: 'Pirate Cove', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-space', n: 'Outer Space', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-links', n: 'Seaside Links', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-canyon', n: 'Desert Canyon', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-island', n: 'Tropical Island', low: true, fmt: v => v + ' strokes' },
     { id: 'bankroll', n: 'Biggest bankroll', fmt: v => Number(v).toLocaleString() + ' chips' },
     { id: 'wins', n: 'Match wins', fmt: v => Number(v).toLocaleString() },
     { id: 'cups', n: 'Family Cups won', fmt: v => Number(v).toLocaleString() },
     { id: 'cardigan', n: "Champion's Cardigan", fmt: v => 'took it ' + new Date(v * 1000).toLocaleDateString() }   // the top row is wearing it
   ],
   summary(save) {
-    const n = save && save.best && typeof save.best === 'object' ? Object.keys(save.best).length : 0, base = n ? `${n} of 36 holes played` : null;
+    const n = save && save.best && typeof save.best === 'object' ? Object.keys(save.best).length : 0, base = n ? `${n} of 90 holes played` : null;
     try {
       const me = window.Hub && Hub.me && Hub.me(); if (!me || !save) return base;
       const K = 'nogimmes-turns-' + me.id; let c = null; try { c = JSON.parse(localStorage.getItem(K)); } catch (e) {}

@@ -15,7 +15,13 @@ const WORLDS = [
   { id: 'club', tour: 'wacky', name: 'Country Club Gone Wrong', short: 'Country Club', board: 'c-club', blurb: 'Gophers, runaway carts and very cross geese.' },
   { id: 'dino', tour: 'wacky', name: 'Dinosaur Volcano', short: 'Dino Volcano', board: 'c-dino', blurb: 'Lava leaps, rolling boulders and raptors.', need: 10, after: 'club' },
   { id: 'pines', tour: 'real', name: 'Mountain Pines', short: 'Mountain Pines', board: 'c-pines', blurb: 'Quick greens and big mountain slopes.' },
-  { id: 'park', tour: 'real', name: 'Fall Parkland', short: 'Fall Parkland', board: 'c-park', blurb: 'Slower greens, old oaks and leaf piles.', need: 10, after: 'pines' }
+  { id: 'park', tour: 'real', name: 'Fall Parkland', short: 'Fall Parkland', board: 'c-park', blurb: 'Slower greens, old oaks and leaf piles.', need: 10, after: 'pines' },
+  { id: 'house', tour: 'wacky', name: 'The Giant House', short: 'Giant House', board: 'c-house', blurb: 'You are tiny. Toy trains, a fan, and the cat.', need: 10, after: 'dino' },
+  { id: 'pirate', tour: 'wacky', name: 'Pirate Cove', short: 'Pirate Cove', board: 'c-pirate', blurb: 'Cannons that fire your ball, planks and crabs.', need: 10, after: 'house' },
+  { id: 'space', tour: 'wacky', name: 'Outer Space', short: 'Outer Space', board: 'c-space', blurb: 'Low gravity, wormholes and a long way down.', need: 10, after: 'pirate' },
+  { id: 'links', tour: 'real', name: 'Seaside Links', short: 'Seaside Links', board: 'c-links', blurb: 'Fast, firm and full of pot bunkers.', need: 10, after: 'park' },
+  { id: 'canyon', tour: 'real', name: 'Desert Canyon', short: 'Desert Canyon', board: 'c-canyon', blurb: 'Shelves, ridges and dry washes.', need: 10, after: 'links' },
+  { id: 'island', tour: 'real', name: 'Tropical Island', short: 'Tropical Island', board: 'c-island', blurb: 'Slow greens with water on every side.', need: 10, after: 'canyon' }
 ];
 const HOLES = (() => {
   const R = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
@@ -108,10 +114,84 @@ const HOLES = (() => {
     { name: 'Three Cushions', look: 'club', tip: 'Three walls. Call it.', need: { wall: 3 }, tee: [-2, 2], cup: [2, 2], green: R(-3, -3, 3, 3), walls: [[0, 3, 0, -1]] },
     { name: 'Lava Hopscotch', look: 'dino', tip: 'Two jumps. Do not look down.', need: { air: 1 }, tee: [0, 8], cup: [0, -10], green: R(-2, -12, 2, 9.5), terrain: [{ t: 'ramp', x: 0, z: 5.6, nx: 0, nz: -1, len: 2.2, w: 2, h: .5 }, { t: 'ramp', x: 0, z: -1.6, nx: 0, nz: -1, len: 2.2, w: 2, h: .5 }], zones: [{ s: 'lava', poly: R(-2, 1.4, 2, 3.3) }, { s: 'lava', poly: R(-2, -5.8, 2, -3.9) }] }
   ];
+  /* ---- the six later worlds ---- */
+  const cross = (z, per, kind, r, ph, hw) => ({ x1: -(hw || 1.9), z1: z, x2: hw || 1.9, z2: z, r: r || .45, per, ph: ph || 0, kind });
+  const along = (x, z1, z2, per, kind, r, ph) => ({ x1: x, z1, x2: x, z2, r: r || .4, per, ph: ph || 0, kind });
+  const oct = (hw, hz, c) => [[-hw + c, hz], [hw - c, hz], [hw, hz - c], [hw, -hz + c], [hw - c, -hz], [-hw + c, -hz], [-hw, -hz + c], [-hw, hz - c]];
+  const cannon = (x, z, tx, tz, dx, dz, v, vy) => ({ x, z, r: .42, tx, tz, dx, dz, v, vy });
+  const house = [
+    { name: 'Welcome Mat', par: 2, tee: [0, 7.5], cup: [.8, -7.4], green: R(-2.2, -9, 2.2, 9), zones: [{ s: 'rug', poly: R(-2.2, -2, 2.2, 3) }] },
+    { name: 'Train Set', par: 2, tee: [0, 7.5], cup: [-1, -7.5], green: R(-2.6, -9, 2.6, 9), movers: [cross(3, 500, 'train', .5), cross(-2, 380, 'train', .5, 120)] },
+    { name: 'Ceiling Fan', par: 3, tee: [0, 7.5], cup: [0, -7.4], green: R(-3, -9, 3, 9), zones: [{ s: 'boost', x: 0, z: 2.4, r: 2.2, ax: 10, az: 0 }, { s: 'boost', x: 0, z: -3, r: 2.1, ax: -10, az: 0 }], posts: [[-2.2, -.3, .25], [2.2, -.3, .25]] },
+    { name: 'The Bookshelf', par: 3, tee: [0, 6.8], cup: [0, -4.6], green: R(-3, -8, 3, 8), terrain: [{ t: 'ramp', x: 0, z: 2.4, nx: 0, nz: -1, len: 3, w: 1.5, h: .6, top: 5 }] },
+    { name: 'Marble Run', par: 3, tee: [0, 7.6], cup: [-3.7, -7.4], green: [[1.8, 9], [-1.8, 9], [-1.8, 3], [-5.5, -1], [-5.5, -9], [-1.9, -9], [-1.9, -2.6], [1.8, 1.4]], posts: [[0, 4.9, .2, 1.25], [-3.5, -1.3, .2, 1.25], [-4.6, -5.4, .2, 1.25]], zones: [{ s: 'rug', x: -3.7, z: -4, r: 1.2 }] },
+    { name: 'Under the Sofa', par: 2, tee: [0, 6.5], cup: [-1.6, -6], green: R(-3, -8, 3, 8), walls: [[-3, 0, 3, 0]], zones: [{ s: 'rug', x: 1.6, z: -5.6, r: 1.2 }], tunnels: [{ x: -1.5, z: 2, r: .38, tx: 1.5, tz: -1.6, dx: -.9, dz: -1.4 }, { x: 1.6, z: 2, r: .36, tx: -2.3, tz: -1.2, dx: 1.6, dz: -1 }] },
+    { name: 'Kitchen Tiles', par: 2, tee: [0, 7.5], cup: [.5, -7.5], green: R(-3, -9, 3, 9), zones: [{ s: 'slick', poly: R(-3, -3.4, 3, 4) }], posts: [[-1.2, .4, .26], [1.2, .4, .26], [-1.2, -5.2, .26], [1.3, -5.2, .26]] },
+    { name: 'Cat on the Prowl', par: 3, tee: [0, 6.6], cup: [0, -6.5], green: R(-4, -8, 4, 8), zones: [{ s: 'rug', poly: R(-4, -3.6, 4, -1.6) }, { s: 'boost', x: -2, z: 3, r: 1.6, ax: 0, az: 8 }], movers: [{ x1: -2.9, z1: .2, x2: 2.9, z2: .2, r: .7, per: 900, kind: 'cat' }] },
+    { name: 'The Staircase', par: 3, tee: [0, 8.5], cup: [.8, -9.4], green: R(-2.5, -11, 2.5, 10), terrain: [{ t: 'tier', x: 0, z: 3, nx: 0, nz: 1, w: 1.2, h: .5 }, { t: 'tier', x: 0, z: -1.5, nx: 0, nz: 1, w: 1.2, h: .5 }, { t: 'tier', x: 0, z: -6, nx: 0, nz: 1, w: 1.2, h: .5 }], zones: [{ s: 'rug', poly: R(-2.5, -8.4, 2.5, -6.8) }] }
+  ];
+  const pirate = [
+    { name: 'All Aboard', par: 2, tee: [0, 7.5], cup: [0, -7.5], green: [[-1.2, 9], [1.2, 9], [1.2, -5], [2.6, -6], [2.6, -9], [-2.6, -9], [-2.6, -6], [-1.2, -5]], terrain: [{ t: 'tilt', sx: .02 }] },
+    { name: 'Crab Walk', par: 2, tee: [0, 7.5], cup: [-.9, -7.5], green: R(-2.6, -9, 2.6, 9), movers: [cross(3.4, 300, 'crab', .36, 0, 2.1), cross(0, 260, 'crab', .36, 90, 2.1), cross(-3.4, 340, 'crab', .36, 40, 2.1)] },
+    { name: 'Cannon Shot', par: 3, tee: [0, 6.6], cup: [1.8, -7], green: R(-3, -10, 3, 8), zones: [{ s: 'water', poly: R(-3, -2, 3, 1) }], tunnels: [cannon(0, 3.2, 0, 2.3, 0, -1, 10, 6.5)], posts: [[-1.6, 4.4, .25], [1.6, 4.4, .25]] },
+    { name: 'Walk the Plank', par: 3, tee: [0, 7.5], cup: [1.6, -7], green: R(-3, -9, 3, 9), zones: [{ s: 'water', poly: R(-3, -3, -.65, 4) }, { s: 'water', poly: R(.65, -3, 3, 4) }] },
+    { name: 'Barrel Roll', par: 3, tee: [0, 7.6], cup: [0, -8], green: R(-2.6, -9.5, 2.6, 9), posts: [[0, 3.4, .3], [0, -1.2, .3], [0, -5.2, .3]], movers: [along(-1.3, 5, -6.4, 640, 'barrel', .42), along(1.3, -6.4, 5, 520, 'barrel', .42, 100)] },
+    { name: "Crow's Nest", par: 3, tee: [0, 6.8], cup: [1, -5.4], green: R(-3, -8.5, 3, 8), terrain: [{ t: 'ramp', x: 0, z: -2.3, nx: 0, nz: -1, len: .3, w: 2.2, h: .6, top: 4.6 }], tunnels: [cannon(0, 3.4, 0, 2.6, 0, -1, 8.5, 7)] },
+    { name: 'The Whirlpool', par: 3, tee: [0, 6.6], cup: [0, -6.4], green: R(-4, -8, 4, 8), terrain: [{ t: 'bump', x: 0, z: 0, r: 3.6, h: -.7 }], zones: [{ s: 'water', x: 0, z: 0, r: .85 }] },
+    { name: 'Powder Kegs', par: 3, tee: [0, 6.6], cup: [0, -6.3], green: oct(4, 8, 1.5), posts: [[-1.2, 3, .34, 1.35], [1.2, 3, .34, 1.35], [0, .6, .36, 1.35], [-2.2, -1.6, .34, 1.35], [2.2, -1.6, .34, 1.35], [0, -3.6, .34, 1.35]], movers: [cross(-5.2, 420, 'crab', .36, 0, 2.6)] },
+    { name: 'Treasure Island', par: 4, tee: [0, 7.6], cup: [-1.5, -9], green: R(-3.5, -11, 3.5, 9), zones: [{ s: 'water', poly: R(-3.5, -3, 3.5, 0) }, { s: 'sand', x: 1.9, z: -6.2, r: 1.3 }], tunnels: [cannon(-1.5, 3.4, -1.3, 2.6, .5, -1, 10, 6.5), cannon(1.6, 3.4, 1.6, 2.6, .1, -1, 11, 6.5)], movers: [cross(-7.6, 460, 'crab', .36, 0, 3)] }
+  ];
+  const space = [
+    { name: 'Liftoff', par: 2, tee: [0, 7.5], cup: [0, -7.5], green: R(-2.2, -9, 2.2, 9), terrain: [{ t: 'ramp', x: 0, z: 3, nx: 0, nz: -1, len: 2, w: 2.2, h: .4 }, { t: 'bump', x: 0, z: -7.5, r: 1.8, h: -.2 }] },
+    { name: 'Crater Field', par: 2, tee: [0, 7], cup: [1, -6.8], green: R(-3.5, -8.5, 3.5, 8.5), terrain: [{ t: 'bump', x: -1.5, z: 3, r: 1.7, h: -.4 }, { t: 'bump', x: 1.4, z: 0, r: 1.9, h: -.45 }, { t: 'bump', x: -1, z: -3.4, r: 1.7, h: -.4 }] },
+    { name: 'Asteroid Belt', par: 3, tee: [0, 7.5], cup: [.8, -7.6], green: R(-2.8, -9, 2.8, 9), movers: [cross(4.4, 700, 'asteroid', .45, 0, 2.3), cross(1.6, 560, 'asteroid', .5, 200, 2.3), cross(-1.4, 640, 'asteroid', .45, 90, 2.3), cross(-4.4, 500, 'asteroid', .5, 300, 2.3)] },
+    { name: 'Wormhole', par: 2, tee: [0, 6.5], cup: [-1, -6], green: R(-3.5, -8, 3.5, 8), walls: [[-3.5, -1, 3.5, -1]], terrain: [{ t: 'bump', x: -1, z: -6, r: 1.7, h: -.15 }], tunnels: [{ x: 0, z: 2.2, r: .38, tx: .2, tz: -2.4, dx: -.4, dz: -1.4 }, { x: -2.1, z: 2.2, r: .36, tx: 2.6, tz: -7, dx: -1, dz: .3 }, { x: 2.1, z: 2.2, r: .36, tx: -2.6, tz: -2, dx: 1, dz: -.1 }] },
+    { name: 'Moon Jump', par: 3, tee: [0, 7.6], cup: [.6, -8.6], green: R(-2.2, -11, 2.2, 9), terrain: [{ t: 'ramp', x: 0, z: 4.2, nx: 0, nz: -1, len: 2.4, w: 2.2, h: .5 }], zones: [{ s: 'void', poly: R(-2.2, -3.6, 2.2, 1.7) }] },
+    { name: 'Satellite Dish', par: 3, tee: [0, 6.5], cup: [0, -2], green: oct(5, 8, 2.2), terrain: [{ t: 'bump', x: 0, z: -2, r: 3.8, h: -.7 }, { t: 'bump', x: 0, z: -2, r: 1.1, h: .32 }] },
+    { name: 'Alien Parking', par: 3, tee: [0, 7], cup: [0, -6.8], green: R(-3.5, -8.5, 3.5, 8.5), poppers: [{ x: -1.6, z: 3.2, r: .42, per: 560, up: .5, kind: 'alien' }, { x: 1.6, z: 3.2, r: .42, per: 560, up: .5, ph: 280, kind: 'alien' }, { x: 0, z: .4, r: .42, per: 560, up: .5, ph: 140, kind: 'alien' }, { x: -1.6, z: -2.4, r: .42, per: 560, up: .5, ph: 420, kind: 'alien' }, { x: 1.6, z: -2.4, r: .42, per: 560, up: .5, kind: 'alien' }], posts: [[-2.6, .4, .3, 1.3], [2.6, .4, .3, 1.3]] },
+    { name: 'Zero-G Slalom', par: 3, tee: [0, 7.8], cup: [-1.6, -8], green: R(-2.8, -9.5, 2.8, 9), walls: [[2.8, 4, -.6, 4], [-2.8, 0, .6, 0], [2.8, -4, -.6, -4]], posts: [[-.6, 4, .2, 1.2], [.6, 0, .2, 1.2], [-.6, -4, .2, 1.2]] },
+    { name: 'The Mothership', par: 4, tee: [0, 7.8], cup: [-1.5, -10.2], green: R(-3, -12, 3, 9), walls: [[-3, -6.4, 3, -6.4]], terrain: [{ t: 'ramp', x: 0, z: 5.2, nx: 0, nz: -1, len: 2.2, w: 3, h: .45 }], zones: [{ s: 'void', poly: R(-3, -.6, 3, 2.9) }], tunnels: [{ x: -1.6, z: -4, r: .4, tx: 1.6, tz: -8, dx: -1, dz: -.7 }], movers: [cross(-9.4, 620, 'asteroid', .45, 0, 2.5)] }
+  ];
+  const links = [
+    { name: 'First Tee', par: 2, tee: [0, 6.4], cup: [-.8, -6], green: oval(3.5, 8, .6), terrain: [{ t: 'tilt', sx: .03 }], zones: [{ s: 'sand', x: -2.1, z: 1, r: .7 }, { s: 'sand', x: 1.8, z: -3, r: .7 }] },
+    { name: 'The Burn', par: 3, tee: [2.5, 6], cup: [2.5, -6], green: oval(5, 8, .6), terrain: [{ t: 'tilt', sx: -.015 }], zones: [{ s: 'water', poly: [[9, .9], [-1.2, .6], [-1.7, -.2], [-1.2, -1], [9, -.7]] }] },
+    { name: 'Humps and Hollows', par: 2, tee: [0, 6.8], cup: [1, -6.5], green: oval(4, 8.5, .5), terrain: [{ t: 'bump', x: -1.4, z: 3.4, r: 1.7, h: .35 }, { t: 'bump', x: 1.3, z: 1, r: 1.7, h: -.35 }, { t: 'bump', x: -1, z: -1.6, r: 1.7, h: .35 }, { t: 'bump', x: 1.4, z: -3.8, r: 1.7, h: -.3 }] },
+    { name: 'Pot Luck', par: 2, tee: [0, 6], cup: [0, -4.5], green: oval(4.5, 7.5, .6), zones: [{ s: 'sand', x: -1.5, z: -3.4, r: .6 }, { s: 'sand', x: 1.5, z: -3.4, r: .6 }, { s: 'sand', x: -1.6, z: -5.6, r: .6 }, { s: 'sand', x: 1.6, z: -5.6, r: .6 }, { s: 'sand', x: 0, z: -2.4, r: .55 }] },
+    { name: 'Cliff Edge', par: 2, tee: [1, 7.4], cup: [-1.2, -6.8], green: oval(3, 9, .6), terrain: [{ t: 'tilt', sx: .05 }], zones: [{ s: 'water', smooth: 2, poly: [[-6.8, 6.5], [-4.3, 6.5], [-4.3, -7.5], [-6.8, -7.5]] }] },
+    { name: 'The Spectacles', par: 2, tee: [0, 6.5], cup: [0, -5.6], green: oval(4.5, 8, .6), terrain: [{ t: 'ridge', x1: -5, z1: 2.6, x2: 5, z2: 2.6, r: 1.6, h: .35 }], zones: [{ s: 'sand', x: -1.75, z: -2, r: 1.3 }, { s: 'sand', x: 1.75, z: -2, r: 1.3 }] },
+    { name: 'The Long Carry', par: 3, tee: [0, 8.4], cup: [.6, -8], green: oval(3.2, 10, .6), terrain: [{ t: 'tilt', sz: -.02 }, { t: 'ridge', x1: -4, z1: 0, x2: 4, z2: 0, r: 1.8, h: .5 }] },
+    { name: 'Postage Stamp', par: 3, tee: [0, 6.6], cup: [.2, -4.2], green: oval(4, 8, .5), terrain: [{ t: 'bump', x: 0, z: -4, r: 2.8, h: .8 }], zones: [{ s: 'sand', x: -3, z: -4, r: .7 }, { s: 'sand', x: 3, z: -4, r: .7 }, { s: 'sand', x: 0, z: -7, r: .7 }] },
+    { name: 'Home Hole', par: 3, tee: [2, 8], cup: [-2, -7.5], green: oval(4.5, 9.5, .8), terrain: [{ t: 'tier', x: 0, z: 1, nx: 0, nz: -1, w: 2.4, h: .7 }, { t: 'tilt', sx: .025 }], zones: [{ s: 'water', x: 2.6, z: -3.6, r: 1 }, { s: 'sand', x: -3.4, z: 3, r: .8 }] }
+  ];
+  const canyon = [
+    { name: 'Sunrise', par: 2, tee: [0, 6.4], cup: [1, -6], green: oval(3.5, 8, .7), terrain: [{ t: 'tilt', sx: -.03 }, { t: 'bump', x: -1.4, z: -1.6, r: 2.6, h: .35 }] },
+    { name: 'Dry Wash', par: 2, tee: [0, 6.4], cup: [0, -6], green: oval(4, 8, .6), zones: [{ s: 'sand', poly: [[-6, 1.6], [6, -.9], [6, -2.2], [-6, .3]] }] },
+    { name: 'The Mesa', par: 3, tee: [1, 7], cup: [-1, -6.5], green: oval(4, 8.5, .5), terrain: [{ t: 'tier', x: 0, z: 2.6, nx: 0, nz: -1, w: 1.8, h: .6 }, { t: 'tier', x: 0, z: -2.4, nx: 0, nz: -1, w: 1.8, h: .6 }] },
+    { name: 'Balanced Rock', par: 2, tee: [0, 6.4], cup: [0, -6], green: oval(4, 8, .6), terrain: [{ t: 'tilt', sx: .025 }], posts: [[-.9, 1.4, .6, .5, 'rock'], [1.1, -2.4, .5, .5, 'rock']] },
+    { name: 'Slot Canyon', par: 3, tee: [0, 7.5], cup: [.3, -7], green: [[-1.5, 9], [1.5, 9], [2.6, 3], [.8, -2], [2, -8.5], [-1.4, -8.5], [-2.4, -3], [-.6, 2.6]], smooth: 2 },
+    { name: 'Rattlesnake Ridge', par: 2, tee: [-2.5, 5.5], cup: [2.5, -5.5], green: oval(5, 7, .6), terrain: [{ t: 'ridge', x1: -4, z1: 3, x2: 1, z2: .4, r: 1.8, h: .55 }, { t: 'ridge', x1: -1, z1: -.8, x2: 4, z2: -3.6, r: 1.8, h: .55 }] },
+    { name: 'The Gulch', par: 2, tee: [0, 7.4], cup: [.5, -7.3], green: oval(4, 9, .5), terrain: [{ t: 'bump', x: 0, z: 0, r: 3.6, h: -.7 }] },
+    { name: 'Switchbacks', par: 3, tee: [1.5, 7.6], cup: [-1.5, -7.5], green: oval(4.5, 9, .5), terrain: [{ t: 'ridge', x1: -5, z1: 4, x2: 1, z2: 4, r: 1.5, h: .5 }, { t: 'ridge', x1: -1, z1: 0, x2: 5, z2: 0, r: 1.5, h: .5 }, { t: 'ridge', x1: -5, z1: -4, x2: 1, z2: -4, r: 1.5, h: .5 }] },
+    { name: 'Rimrock', par: 3, tee: [-1.5, 8], cup: [1.5, -7], green: oval(4.5, 9.5, .6), terrain: [{ t: 'tier', x: 0, z: -1.6, nx: 0, nz: -1, w: 2, h: .9 }, { t: 'bump', x: -2, z: 3, r: 2.6, h: .4 }], zones: [{ s: 'water', smooth: 2, poly: [[-3.4, -12.7], [3.4, -12.7], [3.8, -11.2], [-3.8, -11.2]] }], posts: [[-2.6, -5, .55, .5, 'rock']] }
+  ];
+  const island = [
+    { name: 'The Lagoon', par: 2, tee: [-.5, 6.4], cup: [-1, -6], green: oval(3.5, 8, .7), terrain: [{ t: 'tilt', sx: -.03 }], zones: [{ s: 'water', smooth: 3, poly: [[4.6, 3], [7.4, 2], [7.6, -4], [4.8, -4.6], [5.4, -1]] }] },
+    { name: 'Coconut Grove', par: 2, tee: [0, 6.6], cup: [.6, -6.2], green: oval(4, 8, .6), terrain: [{ t: 'tilt', sx: .02 }], posts: [[-1.2, 2.6, .34, .5, 'trunk'], [1.3, .2, .34, .5, 'trunk'], [-.6, -2.8, .34, .5, 'trunk']] },
+    { name: 'The Sandbar', par: 2, tee: [0, 7.4], cup: [.3, -7], green: oval(1.8, 9, .4), zones: [{ s: 'water', poly: R(-7, -9, -3.7, 9) }, { s: 'water', poly: R(3.7, -9, 7, 9) }], bounds: [-7, -12.4, 7, 12.4] },
+    { name: 'Volcano Vent', par: 2, tee: [0, 6.6], cup: [0, -6.2], green: oval(4, 8, .6), terrain: [{ t: 'bump', x: 0, z: -1, r: 3.4, h: .8 }] },
+    { name: 'Tide Pools', par: 2, tee: [0, 6.6], cup: [.5, -6.4], green: oval(4.2, 8, .6), zones: [{ s: 'water', x: -1.2, z: 2.4, r: .8 }, { s: 'water', x: 1.4, z: -.4, r: .8 }, { s: 'water', x: -1, z: -3.4, r: .75 }] },
+    { name: 'The Hammock', par: 2, tee: [2, 6], cup: [-2, -5.8], green: oval(5, 7.5, .5), terrain: [{ t: 'bump', x: -2.5, z: 2, r: 2.6, h: .65 }, { t: 'bump', x: 2.5, z: -2, r: 2.6, h: .65 }] },
+    { name: 'Reef Break', par: 3, tee: [-4.2, 5.4], cup: [4.2, 5.4], green: [[-6, 7], [-2.4, 7], [-2.2, -1], [0, -3], [2.2, -1], [2.4, 7], [6, 7], [6.4, -2], [4, -7], [0, -8.4], [-4, -7], [-6.4, -2]], smooth: 2, terrain: [{ t: 'bump', x: -4.2, z: -1, r: 2.6, h: .3 }, { t: 'bump', x: 4.2, z: -1, r: 2.6, h: -.3 }], zones: [{ s: 'water', smooth: 2, poly: [[-1.1, 9], [1.1, 9], [1.1, .6], [0, -.9], [-1.1, .6]] }] },
+    { name: 'Monsoon', par: 3, tee: [0, 8.4], cup: [-1, -8], green: oval(3.2, 10, .6), terrain: [{ t: 'tier', x: 0, z: 3, nx: 0, nz: -1, w: 2, h: .6 }, { t: 'ridge', x1: -4, z1: -3, x2: 4, z2: -3, r: 1.6, h: .45 }], zones: [{ s: 'water', x: 2.4, z: -6.4, r: .9 }] },
+    { name: 'Sunset Point', par: 3, tee: [0, 8.4], cup: [0, -8], green: oval(4, 10, .6), terrain: [{ t: 'tier', x: 0, z: 0, nx: 0, nz: 1, w: 2.4, h: .7 }], zones: [{ s: 'water', smooth: 2, poly: [[-7.4, -3], [-4.9, -3.6], [-4.4, -13.2], [-7.4, -13.2]] }, { s: 'water', smooth: 2, poly: [[7.4, -3], [4.9, -3.6], [4.4, -13.2], [7.4, -13.2]] }, { s: 'water', smooth: 2, poly: [[-4.4, -13.3], [4.4, -13.3], [4, -11.4], [-4, -11.4]] }] }
+  ];
   const out = [];
   const add = (world, list, base) => list.forEach((h, i) => out.push(Object.assign({ id: world + '-' + (i + 1), world, n: i + 1 }, base, h)));
   add('club', club, { edge: 'wall' }); add('dino', dino, { edge: 'wall' });
   add('pines', pines, { edge: 'rough', smooth: 3, trees: 24 }); add('park', park, { edge: 'rough', smooth: 3, trees: 20, drag: 1.25 });
+  add('house', house, { edge: 'wall' }); add('pirate', pirate, { edge: 'wall' }); add('space', space, { edge: 'wall', grav: .35, drag: .85 });
+  add('links', links, { edge: 'rough', smooth: 3, trees: 12, drag: .88 }); add('canyon', canyon, { edge: 'rough', smooth: 3, trees: 16 }); add('island', island, { edge: 'rough', smooth: 3, trees: 22, drag: 1.12 });
+  /* trick shots stay last: the game finds the next trick by its place in this list */
   add('trick', trick, { edge: 'wall', par: 1 });
   return out;
 })();
