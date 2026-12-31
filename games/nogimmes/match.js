@@ -211,7 +211,7 @@ function closeOut(v) {                                         // a finished mat
   if (sole && window.ONLINE && v.P.some(p => p.bot == null && p.id !== v.me)) { const others = v.P.filter(p => p.id !== v.me), d = Math.min.apply(null, others.map(p => r.gap(p.id)));
     ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${r.sd ? 'in sudden death' : `by ${d} ${r.mp ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} at ${v.base.cup ? 'in ' + v.base.cup.name : worldOf(v.base.course).name}`.replace('at in ', 'in ') + (net > 0 ? ` and took ${net} chips.` : '.') + (p0 => p0 ? lowPoint(p0.name, v.sc[p0.id], v.H) : '')(others.find(p => p.bot == null)) }); }
   if (sole && v.base.cup && !save.cups.some(c => c.id === v.id)) {   // a cup won: a trophy for the cabinet
-    save.cups.unshift({ id: v.id, name: v.base.cup.name, ts: Date.now(), tot: r.tot[v.me], field: v.P.filter(p => p.id !== v.me).map(p => p.name), courses: v.base.cup.courses.slice() }); writeSave();
+    save.cups.unshift({ id: v.id, name: v.base.cup.name, ts: Date.now(), tot: r.tot[v.me], field: v.P.filter(p => p.id !== v.me).map(p => p.name), courses: v.base.cup.courses.slice() }); try { const C = matchCard(v); if (C) keepCard(C); } catch (e) {} /* a cup won hangs its scorecard beside the trophy */ writeSave();
     if (window.ONLINE) ONLINE.event('cup', { n: save.cups.length, human, text: `won ${v.base.cup.name} over ${v.N} holes, beating ${v.P.filter(p => p.id !== v.me).map(p => p.name).join(' and ')}.` }); }
   return r;
 }
@@ -306,12 +306,17 @@ function mtable(v, live) {
 }
 let NEW = null;
 function showH2H() {
-  screen = { k: 'h2h' }; prune(); const c = chips(), L = allMatches().map(v => ({ v, s: statusOf(v) })).sort((a, b) => (b.s.turn || 0) - (a.s.turn || 0) || (a.s.over || 0) - (b.s.over || 0) || (b.v.mine ? b.v.mine.ts : 0) - (a.v.mine ? a.v.mine.ts : 0));
+  screen = { k: 'h2h', all: screen.k === 'h2h' && screen.all }; prune(); const c = chips(), L = allMatches().map(v => ({ v, s: statusOf(v) })).sort((a, b) => (b.s.turn || 0) - (a.s.turn || 0) || (a.s.over || 0) - (b.s.over || 0) || (b.v.mine ? b.v.mine.ts : 0) - (a.v.mine ? a.v.mine.ts : 0));
   const lv = Live.available(); let h = '<div class="row">' + (lv ? '<button class="primary big" data-a="lnew">Live match<small>Everyone on their own phone, taking turns</small><small>Chips a hole, doubling, trash talk</small></button>' : '') + `<button class="${lv ? '' : 'primary '}big" data-a="newm">Full round<small>Challenge them to 9 or 18. You play your round, then they play theirs</small><small>Chips on the match</small></button></div>`;
   if (c < 100) h += `<div class="row"><button data-a="loan">Take a clubhouse loan (+${LOAN} chips)</button></div><p class="dim">Chips also come from the tours: ${STAR_CHIPS} for every star, and ${RIVAL_CHIPS} for beating a rival.</p>`;
-  h += '<div class="col">' + (L.length ? L.map(({ v, s }) => `<button class="big wide${s.turn ? ' due' : ''}" data-a="mopen" data-v="${v.id}">${esc(mshort(v.base))} · ${esc(namesOf(v, v.P.filter(p => p.id !== v.me)) || 'nobody')}<small>${esc(s.t)}</small></button>`).join('') : '<p class="dim">No matches yet.</p>') + '</div>';
+  /* matches in play are the big cards; finished ones sit underneath as a quiet results list (owner asked 2026-12-31) */
+  const act = L.filter(x => !x.s.over), fin = L.filter(x => x.s.over), vsNames = v => esc(namesOf(v, v.P.filter(p => p.id !== v.me)) || 'nobody');
+  h += '<p class="dim">In play</p><div class="col">' + (act.length ? act.map(({ v, s }) => `<button class="big wide${s.turn ? ' due' : ''}" data-a="mopen" data-v="${v.id}">${esc(mshort(v.base))} · ${vsNames(v)}<small>${esc(s.t)}</small></button>`).join('') : `<p class="dim">${fin.length ? 'Nothing in play. Start one above.' : 'No matches yet.'}</p>`) + '</div>';
+  if (fin.length) { const show = screen.all ? fin : fin.slice(0, 4);
+    h += '<p class="dim">Finished</p><div class="fins">' + show.map(({ v }) => { const r = settle(v), out = !v.mine || v.mine.out || !r.done, k = out ? 'o' : r.win.includes(v.me) ? r.win.length > 1 ? 't' : 'w' : 'l', n = out ? 0 : save.led[v.id] ? save.led[v.id][0] : r.net[v.me];
+      return `<button class="fin" data-a="mopen" data-v="${v.id}"><i class="${k}">${{ w: 'W', l: 'L', t: 'T', o: '–' }[k]}</i><span>${esc(mshort(v.base))} · ${vsNames(v)}</span><em>${n ? (n > 0 ? '+' : '') + n : ''}</em></button>`; }).join('') + (fin.length > show.length ? `<button class="fin more" data-a="hall">Show all ${fin.length} finished</button>` : '') + '</div>'; }
   if (lv) { const J = Live.joinable(); if (J.length) h += '<p class="dim">Live matches waiting for players</p><div class="row">' + J.map(j => `<button class="big due" data-a="ljoin" data-v="${j.code}"${j.full ? ' disabled' : ''}>Join ${esc(j.host)}<small>${j.players} of ${j.seats} players${j.full ? ' · full' : ''}</small></button>`).join('') + '</div>'; Live.watch(() => { if (screen.k === 'h2h' && !S.live) showH2H(); }); }
-  h += '<div class="row"><button data-a="newcup">Family Cup</button><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet' + (save.cups.length ? ' (' + save.cups.length + ')' : '') + '</button><button data-a="main">Back</button></div>';
+  h += '<div class="row"><button data-a="newcup">Family Cup</button><button data-a="grudge">Grudge book</button><button data-a="cups">Trophy cabinet' + (save.cups.length + save.keep.length ? ' (' + (save.cups.length + save.keep.length) + ')' : '') + '</button><button data-a="main">Back</button></div>';
   menu(h, `<b>Head to Head</b> · bankroll ${c.toLocaleString()} chips` + (save.loans ? ` · ${save.loans} loan${save.loans === 1 ? '' : 's'}` : ''));
   if (Date.now() - fetchedAt > 8000) fetchMatches().then(() => { allMatches().forEach(closeOut); if (screen.k === 'h2h') showH2H(); });
 }
@@ -333,7 +338,9 @@ function showNew() {
 }
 function showMatch(mid) {
   let v = mview(mid); if (!v) return showH2H(); screen = { k: 'match', v: mid }; if (v.mine) { ensureBots(v.mine); botsSuddenDeath(v.mine); v = mview(mid); closeOut(v); } const s = statusOf(v);
-  let h = mtable(v) + '<div class="row">';
+  const SC = s.over && v.mine && !v.mine.out && !v.void ? matchCard(v) : null;   /* a finished match is shown as its scorecard, ready to send */
+  let h = (SC ? snapEl(SC, 1) : mtable(v)) + '<div class="row">';
+  if (SC) h += `<button class="primary" data-a="stext" data-v="${esc(SC.id)}">Text the result</button><button data-a="spic" data-v="${esc(SC.id)}">Send the scorecard</button>` + (kept(SC.id) ? `<button data-a="sdrop" data-v="${esc(SC.id)}">In your cabinet ✓ (take it out)</button>` : `<button data-a="skeep" data-v="${esc(SC.id)}">Keep in trophy cabinet</button>`);
   if (v.invited) { const risk = v.P.filter(p => p.bot == null).length >= 2 ? v.base.bet : 0; h += `<button class="primary" data-a="mjoin" data-v="${mid}"${risk > Math.max(0, chips()) ? ' disabled' : ''}>Join${risk ? ` (risk ${risk} chips)` : ''}</button><button data-a="mdecline" data-v="${mid}">No thanks</button>`; }
   else if (canPlay(v)) h += `<button class="primary" data-a="mplay" data-v="${mid}">${v.mine.sc.length ? 'Carry on from hole ' + (v.mine.sc.length + 1) : 'Play your round'}</button>`;
   if (v.mine && !v.mine.out && !s.over) {                      /* calling it off needs everyone who has joined to agree */
@@ -346,12 +353,12 @@ function showMatch(mid) {
   if (!v.invited && !s.over && v.P.some(p => p.bot == null && p.id !== v.me)) h += `<button data-a="mlink" data-v="${mid}">Send them a link</button>`;
   h += '<button data-a="h2h">Back</button></div>';
   if (!v.invited && !s.over && !s.turn) h += '<p class="dim">The result shows here once everyone has played their round.</p>';
-  menu(h, `<b>${esc(mlabel(v.base))}</b> · ${esc(s.t)}`);
+  menu(h, `<b>${esc(mlabel(v.base))}</b> · ${esc(s.t)}`); if (SC) paintSnaps();
 }
 function matchAct(a, v) {
   const N = NEW, tog = (arr, x) => { const i = arr.indexOf(x); i < 0 ? arr.push(x) : arr.splice(i, 1); };
   if (a === 'h2h') showH2H(); else if (a === 'newm') { NEW = null; showNew(); } else if (a === 'newcup') { NEW = null; showNew(); NEW.cup = true; showNew(); }
-  else if (a === 'nf') { N.fmt = v; showNew(); } else if (a === 'ncn') { N.cupName = v; showNew(); } else if (a === 'ncc') { tog(N.courses, v); if (N.courses.length > 4) N.courses.shift(); showNew(); } else if (a === 'cups') showCups(); else if (a === 'mopen') showMatch(v);
+  else if (a === 'nf') { N.fmt = v; showNew(); } else if (a === 'ncn') { N.cupName = v; showNew(); } else if (a === 'ncc') { tog(N.courses, v); if (N.courses.length > 4) N.courses.shift(); showNew(); } else if (a === 'cups') showCups(); else if (a === 'hall') { screen.all = 1; showH2H(); } else if (a === 'mopen') showMatch(v);
   else if (a === 'loan') { save.loans = (save.loans || 0) + 1; chipsChanged(); writeSave(); if (window.ONLINE) ONLINE.event('broke', {}); showH2H(); }
   else if (a === 'nc') { N.course = v; if (!hasBack(v)) N.span = 'f'; showNew(); } else if (a === 'ns') { N.span = spanOf(v); showNew(); } else if (a === 'na') { N.ante = +v; showNew(); } else if (a === 'nt') { N.bet = +v; showNew(); }
   else if (a === 'nb') { tog(N.bots, v); showNew(); }
@@ -370,9 +377,11 @@ function rivalAct(w) {                                         // carry on the r
   startMatchHole(createMatch({ course: w, opp: [], bots: [RIVAL[w]], ante: 0, bet: 0, rival: w }));
 }
 function showCups() {
-  screen = { k: 'cups' }; const L = save.cups;
-  let h = '<div class="col">' + (L.length ? L.map(c => `<div class="gr"><b>🏆 ${esc(c.name)}</b><span>${c.tot}</span><small>${new Date(c.ts).toLocaleDateString()} · beat ${esc((c.field || []).join(', '))} · ${(c.courses || []).map(w => worldOf(w) ? worldOf(w).short : '').join(', ')}</small></div>`).join('') : '<p class="dim">Empty. Start a Family Cup and win it.</p>') + '</div>';
-  menu(h + '<div class="row"><button data-a="h2h">Back</button></div>', `<b>Trophy cabinet</b> · ${L.length} cup${L.length === 1 ? '' : 's'} won`);
+  screen = { k: 'cups' }; const L = save.cups, R = recordCards(), K = save.keep, wall = (A, none) => A.length ? '<div class="snaps">' + A.map(C => `<button class="snapb" data-a="snap" data-v="${esc(C.id)}">${snapEl(C)}</button>`).join('') + '</div>' : `<p class="dim">${none}</p>`;
+  let h = '<p class="dim">Cups</p><div class="col">' + (L.length ? L.map(c => `<div class="gr"><b>🏆 ${esc(c.name)}</b><span>${c.tot}</span><small>${new Date(c.ts).toLocaleDateString()} · beat ${esc((c.field || []).join(', '))} · ${(c.courses || []).map(w => worldOf(w) ? worldOf(w).short : '').join(', ')}</small></div>`).join('') : '<p class="dim">Empty. Start a Family Cup and win it.</p>') + '</div>';
+  h += '<p class="dim">Your course records and best rounds</p>' + wall(R, 'Play a full round, start to finish, and its card hangs here.') + '<p class="dim">Scorecards you kept</p>' + wall(K, 'None yet. Open a finished match and tap Keep in trophy cabinet.') + '<p class="dim">Tap a card to send it.</p>';
+  menu(h + '<div class="row"><button data-a="h2h">Back</button></div>', `<b>Trophy cabinet</b> · ${L.length} cup${L.length === 1 ? '' : 's'} · ${R.length + K.length} scorecard${R.length + K.length === 1 ? '' : 's'}`); paintSnaps();
+  if (window.ONLINE && !REC) ensureRecords().then(() => { if (screen.k === 'cups') showCups(); });
 }
 function startMatchHole(mid) {
   const v = mview(mid); if (!v || !canPlay(v)) return showMatch(mid); const k = v.mine.sc.length; S.round = null; S.match = { id: mid, k }; startHole(holeIndex(holeAt(v, k).id));
