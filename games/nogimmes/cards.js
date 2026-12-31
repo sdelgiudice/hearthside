@@ -22,7 +22,7 @@ function matchCard(v) {
   const r = settle(v); if (!r.done) return null; if (tnOf(v.base)) return tourneyCard(v, r); const mp = r.mp, N = v.N, cup = v.base.cup, w = worldOf(v.base.course), sole = r.win.length === 1, W = v.P.find(p => p.id === r.win[0]);
   const rows = v.P.map(p => { const sc = []; for (let i = 0; i < N; i++) sc.push(v.sc[p.id][i] || 8); return { name: realName(p), sc, tot: mp ? r.pts[p.id] : r.tot[p.id], win: r.win.includes(p.id) }; });
   const others = v.P.filter(p => p.id !== W.id), gap = sole ? Math.min.apply(null, others.map(p => mp ? r.pts[W.id] - r.pts[p.id] : r.tot[p.id] - r.tot[W.id])) : 0, unit = mp ? 'hole' : 'stroke';
-  const how = !sole ? '' : gap > 0 ? `by ${gap} ${unit}${gap === 1 ? '' : 's'}` : 'in sudden death', chipsWon = sole && W.bot == null ? r.net[W.id] : 0;
+  const how = !sole ? '' : r.dec ? `${r.dec[0]} and ${r.dec[1]}` : gap > 0 ? `by ${gap} ${unit}${gap === 1 ? '' : 's'}` : 'in sudden death', chipsWon = sole && W.bot == null ? r.net[W.id] : 0;
   const where = cup ? cup.name : w.name + (hasBack(w.id) ? ', ' + SPAN[spanOf(v.base.span)] : ''), loser = sole ? others.filter(p => p.bot == null)[0] || others[0] : null;
   const low = loser ? lowPoint(first(realName(loser)), v.sc[loser.id].slice(0, N), v.H).trim() : '';
   const C = { id: 'm:' + v.id, ts: save.led[v.id] ? save.led[v.id][2] : Date.now(), title: cup ? cup.name : w.name,

@@ -17,7 +17,7 @@ const LOOK0 = { bc: 'white', ba: 'red', bp: 'stripe', bt: 'none', hat: 'none', f
 /* the look actually worn: whoever holds the Champion's Cardigan wears it over their own pattern, like it or not */
 function myLook() { const L = Object.assign({}, save.look); if (save.card && save.card.id === meId().id) L.bp = 'cardigan'; return L; }
 function cleanLook(o) { const L = {}; for (const s in DSLOT) L[s] = o && typeof o[s] === 'string' && o[s] in DRIP[DSLOT[s][0]] ? o[s] : LOOK0[s]; if (o && o.bp === 'cardigan') L.bp = 'cardigan'; return L; }
-function owns(kind, v) { const c = DRIP[kind][v]; if (c === 0) return true; if (typeof c === 'string') return c === 'all' ? WORLDS.every(w => save.rv[w.id]) : !!save.rv[c]; return !!save.own[kind + ':' + v]; }
+function owns(kind, v) { const c = DRIP[kind][v]; if (c === 0) return true; if (typeof c === 'string') return c === 'all' ? WORLDS.slice(0, 10).every(w => save.rv[w.id]) : !!save.rv[c]; return !!save.own[kind + ':' + v]; }
 function spent() { let n = 0; for (const k in save.own) { const i = k.indexOf(':'), c = DRIP[k.slice(0, i)] && DRIP[k.slice(0, i)][k.slice(i + 1)]; if (typeof c === 'number') n += c; } return n; }
 function fixLook() { const L = save.look = Object.assign({}, LOOK0, save.look); for (const s in DSLOT) if (!(L[s] in DRIP[DSLOT[s][0]]) || !owns(DSLOT[s][0], L[s])) L[s] = LOOK0[s]; return L; }
 /* Loan chips are for betting, not shopping: what you can spend here leaves them out. */
@@ -31,7 +31,7 @@ function showLocker() {
   const L = save.look, c = shopChips(); let h = '';
   if (TRY) { const cost = DRIP[DSLOT[TRY.s][0]][TRY.val]; h += `<div class="buy"><b>Trying on: ${nice(TRY.val)} ${DSLOT[TRY.s][1].toLowerCase()}</b><div class="row"><button class="primary" data-a="dbuy">Buy for ${cost} chips</button><button data-a="dno">Put it back</button></div></div>`; }
   for (const s in DSLOT) { const kind = DSLOT[s][0]; h += `<p class="dim">${DSLOT[s][1]}</p><div class="row">` + Object.keys(DRIP[kind]).map(v => { const cost = DRIP[kind][v], have = owns(kind, v), on = TRY && TRY.s === s ? TRY.val === v : L[s] === v, lock = typeof cost === 'string' && !have;
-      const sw = kind === 'col' ? `<i class="sw" style="background:${View.COL[v]}"></i>` : '', tag = have ? '' : lock ? `<small>${cost === 'all' ? 'Beat all four rivals' : 'Beat the ' + worldOf(cost).short + ' rival'}</small>` : `<small>${cost} chips</small>`;
+      const sw = kind === 'col' ? `<i class="sw" style="background:${View.COL[v]}"></i>` : '', tag = have ? '' : lock ? `<small>${cost === 'all' ? 'Beat the first ten rivals' : 'Beat the ' + worldOf(cost).short + ' rival'}</small>` : `<small>${cost} chips</small>`;
       return `<button data-a="dset" data-v="${s}:${v}" class="${on ? 'lit' : ''}"${lock || (!have && cost > c) ? ' disabled' : ''}>${sw}${nice(v)}${tag}</button>`; }).join('') + '</div>'; }
   h += '<div class="row"><button class="primary" data-a="main">Done</button></div>';
   menu(h, `<b>Pro shop</b> · ${Math.max(0, c).toLocaleString()} chips to spend` + (save.loans ? ' · loan chips cannot be spent here' : ''));

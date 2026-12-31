@@ -9,7 +9,7 @@
    the ones that swallow a ball for a stroke: water, lava, void. */
 const Sim = (() => {
   const PV = 2, DT = 1 / 240, R = 0.11, CUP_R = 0.27, G = 30, WALL_H = 0.42, VMAX = 15, MAX_STEPS = 240 * 25;
-  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, rug: 9.5, slick: 1.2, tar: 24, boost: 4.2 };
+  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, rug: 9.5, slick: 1.2, tar: 24, boost: 4.2, ice: .7, deck: 4.2, belt: 8 };
   const SINK = { water: 1, lava: 1, void: 1 };
 
   /* ---- hole preparation: turn a hole definition into the shapes the physics uses ---- */
@@ -19,12 +19,15 @@ const Sim = (() => {
     return P;
   }
   function prep(def) {
-    const h = Object.assign({ terrain: [], zones: [], walls: [], posts: [], movers: [], poppers: [], tunnels: [], edge: 'rough', fringe: .55, drag: 1, grav: 1 }, def);
+    const h = Object.assign({ terrain: [], zones: [], walls: [], posts: [], movers: [], poppers: [], tunnels: [], gates: [], flippers: [], edge: 'rough', fringe: .55, drag: 1, grav: 1 }, def);
     h.green = def.smooth ? chaikin(def.green, def.smooth) : def.green.slice();
     h.zones = h.zones.map(z => Object.assign({}, z, z.poly ? { poly: z.smooth ? chaikin(z.poly, z.smooth) : z.poly } : null));
     h.segs = h.walls.map(w => ({ x1: w[0], z1: w[1], x2: w[2], z2: w[3] }));
     if (h.edge === 'wall') for (let i = 0; i < h.green.length; i++) { const a = h.green[i], b = h.green[(i + 1) % h.green.length]; h.segs.push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], rim: true }); }
     h.tunnels = h.tunnels.map(t => { const L = Math.sqrt(t.dx * t.dx + t.dz * t.dz) || 1; return Object.assign({}, t, { dx: t.dx / L, dz: t.dz / L }); });
+    /* flippers: a bat hinged at (x,z) that rests with its tip at (ax,az) and snaps to (bx,bz); a ball caught in the sweep is batted away */
+    h.flippers = h.flippers.map(f => { const ex = f.bx - f.x, ez = f.bz - f.z, L = Math.sqrt(ex * ex + ez * ez) || 1; let nx = -ez / L, nz = ex / L; if ((f.ax - f.x) * nx + (f.az - f.z) * nz > 0) { nx = -nx; nz = -nz; }
+      return Object.assign({}, f, { nx, nz, ux: ex / L, uz: ez / L, len: L, kick: f.kick || 9, tri: [[f.x, f.z], [f.ax, f.az], [f.bx, f.bz]] }); });
     h.tee = { x: def.tee[0], z: def.tee[1] }; h.cup = { x: def.cup[0], z: def.cup[1] };
     /* ramps and decks get one-way sides: you can roll off them, but not through them from below */
     for (const f of h.terrain) if (f.t === 'ramp') { const px = -f.nz, pz = f.nx, L = f.len + (f.top || 0), top = f.h;
@@ -64,7 +67,8 @@ const Sim = (() => {
     return m;
   }
   function inZone(zn, x, z) { if (zn.poly) return inPoly(zn.poly, x, z); const dx = x - zn.x, dz = z - zn.z; return dx * dx + dz * dz < zn.r * zn.r; }
-  function zoneAt(h, x, z) { for (const zn of h.zones) if (inZone(zn, x, z)) return zn; return null; }
+  /* a zone with `per` is only there part of the time (a drawbridge that is down); with no clock given it is treated as away */
+  function zoneAt(h, x, z, c) { for (const zn of h.zones) { if (zn.per && !(c != null && popperUp(zn, c))) continue; if (inZone(zn, x, z)) return zn; } return null; }
   function surfaceAt(h, x, z) {
     const zn = zoneAt(h, x, z); if (zn) return zn.s;
     if (h.edge === 'wall' || inPoly(h.green, x, z)) return 'green';
@@ -104,10 +108,14 @@ const Sim = (() => {
       if (d2 < R * R && d2 > 1e-12) bounce(s, nx, nz, Math.sqrt(d2), R, .72, 0, 0);
     }
     if (!low) return;
+    for (const g of h.gates) if (popperUp(g, s.clock)) segHit(s, g.x1, g.z1, g.x2, g.z2, .72, false);
+    for (const f of h.flippers) { const up = popperUp(f, s.clock); segHit(s, f.x, f.z, up ? f.bx : f.ax, up ? f.bz : f.az, .8, true); }
     for (const p of h.posts) { const nx = b.x - p[0], nz = b.z - p[1], rr = R + p[2], d2 = nx * nx + nz * nz; if (d2 < rr * rr && d2 > 1e-12) bounce(s, nx, nz, Math.sqrt(d2), rr, p[3] || .8, 0, 0, p[3] > 1); }
     for (const m of h.movers) { const q = moverAt(m, s.clock), nx = b.x - q.x, nz = b.z - q.z, rr = R + m.r, d2 = nx * nx + nz * nz; if (d2 < rr * rr && d2 > 1e-12) bounce(s, nx, nz, Math.sqrt(d2), rr, .7, q.vx, q.vz, true); }
     for (const p of h.poppers) if (popperUp(p, s.clock)) { const nx = b.x - p.x, nz = b.z - p.z, rr = R + p.r, d2 = nx * nx + nz * nz; if (d2 < rr * rr && d2 > 1e-12) bounce(s, nx, nz, Math.sqrt(d2), rr, .9, 0, 0, true); }
   }
+  function segHit(s, x1, z1, x2, z2, e, thing) { const b = s.b, ex = x2 - x1, ez = z2 - z1, L = ex * ex + ez * ez; let t = L > 0 ? ((b.x - x1) * ex + (b.z - z1) * ez) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const nx = b.x - x1 - ex * t, nz = b.z - z1 - ez * t, d2 = nx * nx + nz * nz; if (d2 < R * R && d2 > 1e-12) bounce(s, nx, nz, Math.sqrt(d2), R, e, 0, 0, thing); }
   function bounce(s, nx, nz, d, rr, e, mx, mz, thing) {
     const b = s.b; nx /= d; nz /= d; b.x += nx * (rr - d); b.z += nz * (rr - d);
     const vn = (b.vx - mx) * nx + (b.vz - mz) * nz;
@@ -135,15 +143,19 @@ const Sim = (() => {
     const vg = gx * b.vx + gz * b.vz;
     if (b.vg - G * h.grav * DT > vg + 1.2) { b.air = true; b.vy = b.vg; b.vg = 0; s.ev.push({ k: 'air' }); return; }
     b.vg = vg;
-    const zn = zoneAt(h, b.x, b.z), surf = zn ? zn.s : h.edge === 'wall' || inPoly(h.green, b.x, b.z) ? 'green' : polyDist2(h.green, b.x, b.z) < h.fringe * h.fringe ? 'fringe' : 'rough';
+    const zn = zoneAt(h, b.x, b.z, s.clock), surf = zn ? zn.s : h.edge === 'wall' || inPoly(h.green, b.x, b.z) ? 'green' : polyDist2(h.green, b.x, b.z) < h.fringe * h.fringe ? 'fringe' : 'rough';
     if (surf !== b.surf) { s.ev.push({ k: 'surf', s: surf }); b.surf = surf; }
     if (SINK[surf]) return end(s, surf);
     { const ex = b.x - b.nx, ez = b.z - b.nz; if (ex * ex + ez * ez > .2) { b.ox = b.nx; b.oz = b.nz; b.nx = b.x; b.nz = b.z; } }
     b.vx -= G * gx * DT; b.vz -= G * gz * DT;
     if (surf === 'boost') { b.vx += zn.ax * DT; b.vz += zn.az * DT; }
     let sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz); const drop = DECEL[surf] * (surf === 'green' || surf === 'fringe' ? h.drag : 1) * DT;
-    if (sp <= drop) { b.vx = b.vz = 0; return end(s, 'rest'); }
-    const k = (sp - drop) / sp; b.vx *= k; b.vz *= k; sp -= drop;
+    if (surf === 'belt') {                                   /* a conveyor: the ball grips the belt and is carried along at the belt's speed */
+      const rx = b.vx - zn.bx, rz = b.vz - zn.bz, rs = Math.sqrt(rx * rx + rz * rz); if (rs <= drop) { b.vx = zn.bx; b.vz = zn.bz; } else { const k = (rs - drop) / rs; b.vx = zn.bx + rx * k; b.vz = zn.bz + rz * k; } sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+    } else { if (sp <= drop) { b.vx = b.vz = 0; return end(s, 'rest'); }
+      const k = (sp - drop) / sp; b.vx *= k; b.vz *= k; sp -= drop; }
+    for (const f of h.flippers) if ((s.clock + (f.ph || 0)) % f.per === 0 && inPoly(f.tri, b.x, b.z)) {   /* batted by a flipper as it snaps up */
+      const t = (b.x - f.x) * f.ux + (b.z - f.z) * f.uz; b.x = f.x + f.ux * t + f.nx * (R + .03); b.z = f.z + f.uz * t + f.nz * (R + .03); b.vx = f.nx * f.kick; b.vz = f.nz * f.kick; sp = f.kick; s.ev.push({ k: 'bonk', v: f.kick }); s.ev.push({ k: 'flip' }); }
     b.x += b.vx * DT; b.z += b.vz * DT; b.roll += sp * DT;
     collide(s, b.y - R);
     for (const t of h.tunnels) { const dx = b.x - t.x, dz = b.z - t.z; if (dx * dx + dz * dz < t.r * t.r) { const v = t.v ? t.v : sp * .9 < 3.5 ? 3.5 : sp * .9; b.x = t.tx; b.z = t.tz; b.vx = t.dx * v; b.vz = t.dz * v; b.vg = 0;

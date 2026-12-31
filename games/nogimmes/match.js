@@ -31,7 +31,9 @@ const BOTS = { nan: { name: 'Old Nan', skill: .92 }, agatha: { name: 'Dame Agath
 Object.assign(BOTS, { chad: { name: 'Chadwick Sterling III', skill: .58, rival: 'club', line: 'He has never carried his own bag. Beat him over nine.' }, rex: { name: 'Rex Bogey', skill: .66, rival: 'dino', line: 'Tiny arms, huge ego. Beat him over nine.' }, lars: { name: 'Lumberjack Lars', skill: .72, rival: 'pines', line: 'Putts with an axe handle. Beat him over nine.' }, edna: { name: 'Edna Divot', skill: .8, rival: 'park', line: 'Eighty years of course records. Beat her over nine.' } });
 Object.assign(BOTS, { whiskers: { name: 'Mr. Whiskers', skill: .7, rival: 'house', line: 'The cat. It knocks things off tables for fun. Beat it over nine.' }, slice: { name: 'Captain Slice', skill: .74, rival: 'pirate', line: 'Has never hit it straight in his life, and still wins. Beat him over nine.' }, zorp: { name: 'Zorp', skill: .82, rival: 'space', line: 'Came four light years for this. Beat it over nine.' },
   angus: { name: 'Angus McPutt', skill: .76, rival: 'links', line: 'Born on this course. Possibly in a bunker. Beat him over nine.' }, sandy: { name: 'Sandy Gulch', skill: .8, rival: 'canyon', line: 'Reads greens like a map of water. Beat her over nine.' }, kai: { name: 'Kai Breakwater', skill: .86, rival: 'island', line: 'Putts barefoot and never misses. Beat him over nine.' } });
-const RIVAL = { club: 'chad', dino: 'rex', pines: 'lars', park: 'edna', house: 'whiskers', pirate: 'slice', space: 'zorp', links: 'angus', canyon: 'sandy', island: 'kai' };
+Object.assign(BOTS, { tilt: { name: 'Tilt McGee', skill: .78, rival: 'arcade', line: 'Has the high score on every machine and will tell you so. Beat him over nine.' }, fudge: { name: 'Baron von Fudge', skill: .8, rival: 'candy', line: 'Owns the factory. Eats the profits. Beat him over nine.' }, yeti: { name: 'Big Gus the Yeti', skill: .84, rival: 'yeti', line: 'Eight feet tall, soft hands round the cup. Beat him over nine.' },
+  hana: { name: 'Hana Stillwater', skill: .84, rival: 'blossom', line: 'Has not three-putted since the last century. Beat her over nine.' }, bjorn: { name: 'Bjorn Coldsnap', skill: .88, rival: 'aurora', line: 'Putts in the dark, in mittens, and still beats you. Beat him over nine.' } });
+const RIVAL = { arcade: 'tilt', candy: 'fudge', yeti: 'yeti', blossom: 'hana', aurora: 'bjorn', club: 'chad', dino: 'rex', pines: 'lars', park: 'edna', house: 'whiskers', pirate: 'slice', space: 'zorp', links: 'angus', canyon: 'sandy', island: 'kai' };
 /* A Family Cup is an any-time match over two to four courses, with a named trophy for the winner.
    mholes(m) = the holes a match is played over, in order: nine for a normal match, 18 to 36 for a cup. */
 const CUP_NAMES = ['The Family Cup', 'The Grudge Cup', 'The Backyard Open', 'The Big One', 'The Holiday Classic', 'The Loser Buys Cup'];
@@ -192,14 +194,16 @@ function mview(mid) {
 const holeDone = (v, id, k) => k < 0 || v.sc[id].length > k || !!v.stale[id];
 const laggards = (v, k) => v.P.filter(p => p.id !== v.me && !holeDone(v, p.bot != null ? v.base.host.id : p.id, k));
 const holeAt = (v, k) => k < v.N ? v.H[k] : v.H[(k - v.N) % 9];   // extra holes go round the first course again
-function canPlay(v) { if (!v.mine || v.mine.out || v.void || v.stale[v.me]) return false; const k = v.mine.sc.length; if (k < v.N) return true; /* a full round: play it whenever you like, start to finish */ const r = settle(v); return !!r.po && r.po.ids.includes(v.me) && k === r.po.hole; }
+function canPlay(v) { if (!v.mine || v.mine.out || v.void || v.stale[v.me]) return false; const k = v.mine.sc.length; if (k < v.N) return !settle(v).dec; /* a full round: play it whenever you like, start to finish; match play stops once it is decided */ const r = settle(v); return !!r.po && r.po.ids.includes(v.me) && k === r.po.hole; }
 function settle(v) {
   const HP = v.P.filter(p => p.bot == null), n = HP.length >= 2 ? HP.length : 0, ante = n && !v.base.full ? v.base.ante : 0, bet = n ? v.base.bet : 0, net = {}, tot = {}, pts = {}, mp = v.base.fmt === 'match'; v.P.forEach(p => { net[p.id] = p.bot == null ? -bet : 0; tot[p.id] = 0; pts[p.id] = 0; });
-  const upto = Math.min(v.N, Math.min.apply(null, v.P.map(p => v.stale[p.id] ? v.N : v.sc[p.id].length))); let pot = 0, win = [], po = null, sd = false;
+  let dec = null, upto = Math.min(v.N, Math.min.apply(null, v.P.map(p => v.stale[p.id] ? v.N : v.sc[p.id].length))), pot = 0, win = [], po = null, sd = false;
   for (let k = 0; k < upto; k++) { pot += ante * n; let lo = 99, who = [], hlo = 99, hwho = [];
     for (const p of v.P) { const s = v.sc[p.id][k] || 8; tot[p.id] += s; if (s < lo) { lo = s; who = [p.id]; } else if (s === lo) who.push(p.id); if (p.bot == null) { net[p.id] -= ante; if (s < hlo) { hlo = s; hwho = [p.id]; } else if (s === hlo) hwho.push(p.id); } }
-    if (who.length === 1) pts[who[0]]++; if (n && hwho.length === 1) { net[hwho[0]] += pot; pot = 0; } }
-  const reg = upto >= v.N, rank = p => mp ? -pts[p.id] : tot[p.id];   // lower rank is better
+    if (who.length === 1) pts[who[0]]++; if (n && hwho.length === 1) { net[hwho[0]] += pot; pot = 0; }
+    /* real match play: it is over as soon as nobody can catch the leader with the holes that are left */
+    if (mp && v.P.length > 1 && k < v.N - 1) { const o = v.P.map(p => pts[p.id]).sort((a, b) => b - a), left = v.N - 1 - k; if (o[0] - o[1] > left) { dec = [o[0] - o[1], left]; upto = k + 1; break; } } }
+  const reg = upto >= v.N || !!dec, rank = p => mp ? -pts[p.id] : tot[p.id];   // lower rank is better
   let done = false;
   if (reg) { let lo = 1e9; for (const p of v.P) { if (rank(p) < lo) { lo = rank(p); win = [p.id]; } else if (rank(p) === lo) win.push(p.id); }
     let j = v.N; const cap = v.N + 9;                           // sudden death among the tied leaders
@@ -211,7 +215,7 @@ function settle(v) {
         const each = Math.floor((pot + bet * n) / pay.length); pay.forEach(id => net[id] += each); } pot = 0; } else { po = { hole: j, ids: win.slice() }; sd = true; } }
   /* gap(id) = how far I beat that player by: strokes, or holes in match play. Positive means I am ahead. */
   const gap = id => { const d = mp ? pts[v.me] - pts[id] : tot[id] - tot[v.me]; return d || !done ? d : win.includes(v.me) && !win.includes(id) ? 1 : win.includes(id) && !win.includes(v.me) ? -1 : 0; };   // level on the card but settled in sudden death still counts as a win
-  return { done, reg, po, sd, net, tot, pts, mp, pot, win, upto, gap, nh: n, ante, bet };
+  return { done, reg, po, sd, net, tot, pts, mp, pot, win, upto, gap, nh: n, ante, bet, dec };
 }
 /* A finished tournament: no chips, no win or loss on the match record, no cardigan. The winner takes the
    travelling trophy (the newest row on the hidden board 'tz-<theme>' is the holder, like the cardigan). A tie goes to a playoff. */
@@ -239,7 +243,7 @@ function closeOut(v) {                                         // a finished mat
   if (sole && v.mine.rival && !save.rv[v.mine.rival]) { save.rv[v.mine.rival] = 1; if (window.ONLINE) ONLINE.event('matchwon', { text: `beat ${BOTS[RIVAL[v.mine.rival]].name}, the rival at ${worldOf(v.mine.rival).name}.` }); }
   chipsChanged(); writeSave();
   if (sole && window.ONLINE && v.P.some(p => p.bot == null && p.id !== v.me)) { const others = v.P.filter(p => p.id !== v.me), d = Math.min.apply(null, others.map(p => r.gap(p.id)));
-    ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${r.sd ? 'in sudden death' : `by ${d} ${r.mp ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} at ${v.base.cup ? 'in ' + v.base.cup.name : worldOf(v.base.course).name}`.replace('at in ', 'in ') + (net > 0 ? ` and took ${net} chips.` : '.') + (p0 => p0 ? lowPoint(p0.name, v.sc[p0.id], v.H) : '')(others.find(p => p.bot == null)) }); }
+    ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${r.sd ? 'in sudden death' : r.dec ? `${r.dec[0]} and ${r.dec[1]}` : `by ${d} ${r.mp ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} at ${v.base.cup ? 'in ' + v.base.cup.name : worldOf(v.base.course).name}`.replace('at in ', 'in ') + (net > 0 ? ` and took ${net} chips.` : '.') + (p0 => p0 ? lowPoint(p0.name, v.sc[p0.id], v.H) : '')(others.find(p => p.bot == null)) }); }
   if (sole && v.base.cup && !save.cups.some(c => c.id === v.id)) {   // a cup won: a trophy for the cabinet
     save.cups.unshift({ id: v.id, name: v.base.cup.name, ts: Date.now(), tot: r.tot[v.me], field: v.P.filter(p => p.id !== v.me).map(p => p.name), courses: v.base.cup.courses.slice() }); try { const C = matchCard(v); if (C) keepCard(C); } catch (e) {} /* a cup won hangs its scorecard beside the trophy */ writeSave();
     if (window.ONLINE) ONLINE.event('cup', { n: save.cups.length, human, text: `won ${v.base.cup.name} over ${v.N} holes, beating ${v.P.filter(p => p.id !== v.me).map(p => p.name).join(' and ')}.` }); }

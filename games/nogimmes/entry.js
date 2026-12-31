@@ -38,6 +38,21 @@ GAMES.push({
     { id: 'c-island-a', n: 'Tropical Island · 18 holes', low: true, fmt: v => v + ' strokes' },
     { id: 'c-island', n: 'Tropical Island · front 9', low: true, fmt: v => v + ' strokes' },
     { id: 'c-island-b', n: 'Tropical Island · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-arcade-a', n: 'Neon Arcade · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-arcade', n: 'Neon Arcade · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-arcade-b', n: 'Neon Arcade · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-candy-a', n: 'Candy Factory · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-candy', n: 'Candy Factory · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-candy-b', n: 'Candy Factory · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-yeti-a', n: 'Yeti Peak · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-yeti', n: 'Yeti Peak · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-yeti-b', n: 'Yeti Peak · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-blossom-a', n: 'Cherry Blossom · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-blossom', n: 'Cherry Blossom · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-blossom-b', n: 'Cherry Blossom · back 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-aurora-a', n: 'Northern Lights · 18 holes', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-aurora', n: 'Northern Lights · front 9', low: true, fmt: v => v + ' strokes' },
+    { id: 'c-aurora-b', n: 'Northern Lights · back 9', low: true, fmt: v => v + ' strokes' },
     { id: 'bankroll', n: 'Biggest bankroll', fmt: v => Number(v).toLocaleString() + ' chips' },
     { id: 'wins', n: 'Match wins', fmt: v => Number(v).toLocaleString() },
     { id: 'cups', n: 'Family Cups won', fmt: v => Number(v).toLocaleString() },
@@ -76,7 +91,10 @@ async function nogimmesTurns(save, me) {
       const TN = { gopher: 27, timber: 27, brawl: 27, marathon: 36, grand: 72 }[base.tn]; if (TN && now > (base.created || 0) + (base.days || 0) * 864e5) continue;   /* a tournament past its closing time */
       const N = TN ? TN : base.cup && Array.isArray(base.cup.courses) ? 9 * base.cup.courses.length : base.span === 'a' ? 18 : 9, k = Array.isArray(mine.sc) ? mine.sc.length : 0;
       if (!mine.del && joined.some(p => p.id !== me && all[p.id].del) && P.some(p => len(p) < N && !quiet(p))) { n++; continue; }   /* someone asked to call it off */
-      if (k < N) n++;                                                                        /* my round to play or finish */
+      /* match play is over once nobody can catch the leader (same rule as settle() in match.js) */
+      let over = false; if (base.fmt === 'match' && P.length > 1) { const sc = p => { const r = p.bot != null ? (base.bots || {})[p.id] : all[p.id]; return r && Array.isArray(r.sc) ? r.sc : []; }, up = Math.min.apply(null, P.map(p => quiet(p) ? N : len(p))), pts = P.map(() => 0);
+        for (let i = 0; i < Math.min(up, N - 1) && !over; i++) { let lo = 99, who = -1, tie = false; P.forEach((p, j) => { const s = sc(p)[i] || 8; if (s < lo) { lo = s; who = j; tie = false; } else if (s === lo) tie = true; }); if (!tie) pts[who]++; const o = pts.slice().sort((a, b) => b - a); if (o[0] - o[1] > N - 1 - i) over = true; } }
+      if (k < N && !over) n++;                                                               /* my round to play or finish */
     } catch (e) {}
   }
   return n;

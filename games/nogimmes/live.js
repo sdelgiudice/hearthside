@@ -45,7 +45,7 @@ const Live = (() => {
     const net = Math.round(G.net[me()] - (quit ? G.bet : 0)), won = !quit && G.win && G.win.length === 1 && G.win[0] === me();
     const opp = G.P.filter(p => p.id !== me()).map(p => [p.id, p.name, gap(p.id), 0]);
     save.led['L' + G.id] = [net, won ? 1 : 0, now(), quit ? [] : opp]; chipsChanged(); writeSave(); if (won) cardiganCheck(opp.map(x => x[0]), opp.map(x => x[1]).join(' and '));
-    if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => gap(p.id))); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${G.po ? 'in sudden death' : `by ${d} ${G.fmt === 'match' ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} live at ${worldOf(G.course).name}${spanOf(G.span) === 'f' ? '' : ' (' + SPAN[G.span] + ')'}` + (net > 0 ? ` and took ${net} chips.` : '.') + (others[0] ? lowPoint(others[0].name, G.sc[others[0].id] || [], LH()) : '') }); }
+    if (won) { const others = G.P.filter(p => p.id !== me()), d = Math.min.apply(null, others.map(p => gap(p.id))); ONLINE.event('matchwon', { text: `beat ${others.map(p => p.name).join(' and ')} ${G.po ? 'in sudden death' : G.dec ? `${G.dec[0]} and ${G.dec[1]}` : `by ${d} ${G.fmt === 'match' ? 'hole' : 'stroke'}${d === 1 ? '' : 's'}`} live at ${worldOf(G.course).name}${spanOf(G.span) === 'f' ? '' : ' (' + SPAN[G.span] + ')'}` + (net > 0 ? ` and took ${net} chips.` : '.') + (others[0] ? lowPoint(others[0].name, G.sc[others[0].id] || [], LH()) : '') }); }
   }
 
   /* ---------- the shared state arrives ---------- */
@@ -111,6 +111,7 @@ const Live = (() => {
     for (const p of G.P) { const r = res[p.id], b = G.balls[p.id]; if (!r) continue; const pen = r[2] !== 'rest' && r[2] !== 'holed';
       if (p.id === id) { b[2]++; if (b[3] === 0) { b[0] = h.tee.x; b[1] = h.tee.z; b[3] = 1; } if (r[2] === 'holed') { b[3] = 2; sunk = true; } else if (pen) b[2]++; else { b[0] = r[0]; b[1] = r[1]; } if (b[3] !== 2 && b[2] >= 8) { b[2] = 8; b[3] = 3; } }
       else if (r[2] === 'holed') { b[3] = 2; if (b[2] < 1) b[2] = 1; } else if (!pen) { b[0] = r[0]; b[1] = r[1]; } }
+    { const bs = lastBs || []; lastBs = null; if (!G.bs) G.bs = {}; const t = G.bs[id] || (G.bs[id] = [0, 0, 0]); for (const x of bs) { if (x[1] === 'away') t[0]++; else if (x[1] === 'off') t[1]++; else if (x[1] === 'carom') t[2]++; } }
     G.last = { n: G.n, id, sunk, res: res[id] ? res[id][2] : 'rest' }; setTurn(); commit();
   }
   function suddenHole() { G.k = G.po.n % 9; G.turn = null; G.stake = 0; G.dbl = []; G.rdy = {}; G.sb = {}; for (const p of G.P) G.balls[p.id] = [0, 0, 0, 0]; G.ph = 'play'; setTurn(); }
@@ -123,6 +124,7 @@ const Live = (() => {
     }
     let lo = 99, who = []; for (const p of G.P) { const b = G.balls[p.id], s = G.out[p.id] ? 8 : Math.max(1, Math.min(8, b[2])); G.sc[p.id][G.k] = s; if (G.out[p.id]) continue; if (s < lo) { lo = s; who = [p.id]; } else if (s === lo) who.push(p.id); }
     G.hw = who.length === 1 ? who[0] : null; G.hp = G.pot; if (G.hw) { G.net[G.hw] += G.pot; G.pot = 0; G.hwins[G.hw] = (G.hwins[G.hw] || 0) + 1; }
+    if (G.fmt === 'match') { const o = act().map(p => G.hwins[p.id] || 0).sort((a, b) => b - a), left = LH().length - 1 - G.k; if (o.length > 1 && left > 0 && o[0] - o[1] > left) G.dec = [o[0] - o[1], left]; }   /* real match play: over once nobody can catch the leader */
     G.turn = null; G.ph = 'end'; G.until = now() + 7000;
   }
   function finish() {
@@ -135,7 +137,7 @@ const Live = (() => {
   function hostTick() {
     if (!room.isHost || !G || roll || waiting) return; const t = now();
     if (G.ph === 'bet' && t > G.until) { endBet(); commit(); }
-    else if (G.ph === 'end' && t > G.until) { if (G.po) { if (act().length < 2) finish(); else suddenHole(); } else if (G.k >= LH().length - 1 || act().length < 2) finish(); else beginHole(G.k + 1); commit(); }
+    else if (G.ph === 'end' && t > G.until) { if (G.po) { if (act().length < 2) finish(); else suddenHole(); } else if (G.k >= LH().length - 1 || act().length < 2 || G.dec) finish(); else beginHole(G.k + 1); commit(); }
     else if (G.ph === 'play' && t > G.until) { const s = sims[G.turn], h = S.hole; if (!s) { setTurn(); return commit(); }       // shot clock ran out: a gentle nudge at the cup
       const q = { n: G.n, dx: Math.round((h.cup.x - s.b.x) * 1000) || 1, dz: Math.round((h.cup.z - s.b.z) * 1000), sp: 4500, t: S.clock }; room.send('putt', q); startRoll(q); talk(`${nameOf(G.turn)} ran out of time.`); }
   }
@@ -149,13 +151,14 @@ const Live = (() => {
   function startRoll(q) {
     if (!G || roll) return; if (q.n !== G.n || G.ph !== 'play') { if (q.n > G.n) queued = q; return; }
     const s = sims[G.turn]; if (!s) return; roll = { n: q.n, id: G.turn, L: G.P.map(p => sims[p.id]).filter(Boolean), ids: G.P.filter(p => sims[p.id]).map(p => p.id) };
-    for (const x of roll.L) { x.result = null; x.knocked = false; } Sim.shoot(s, q); S.sim = s; S.mode = 'roll'; S.acc = 0; S.drag = null; S.power = 0; View.setAim(s.b, 0, 0, 0); if (G.turn !== me()) Snd.putt(.5); ui();
+    for (const x of roll.L) { x.result = null; x.knocked = false; x.pre = [x.b.x, x.b.z]; } Sim.shoot(s, q); S.sim = s; S.mode = 'roll'; S.acc = 0; S.drag = null; S.power = 0; View.setAim(s.b, 0, 0, 0); if (G.turn !== me()) Snd.putt(.5); ui();
   }
   function rolled() {
     const res = {}; roll.L.forEach((s, i) => { res[roll.ids[i]] = [+s.b.x.toFixed(3), +s.b.z.toFixed(3), s.result || 'rest']; });
-    const roll_id = roll.id, mineRes = res[roll.id][2], mine = roll.id === me(), n = roll.n; lastRes = { n, res }; roll = null; S.mode = 'watch'; S.clock = S.sim.clock;
+    const roll_id = roll.id, mineRes = res[roll.id][2], mine = roll.id === me(), n = roll.n, bs = bashes(roll, mineRes); lastRes = { n, res, bs }; roll = null; S.mode = 'watch'; S.clock = S.sim.clock;
+    bashShow(roll_id, bs);
     if (mineRes === 'holed') { View.dropBall(); Snd.cup(); { const c = S.hole.cup; View.burst(c.x, Sim.heightAt(S.hole, c.x, c.z), c.z, lookOf(roll_id).fx); } if (mine) { Snd.clap(8); say('livein'); } else say('theirin'); } else if (mineRes !== 'rest') say(mineRes); else { const h = S.hole, d = Math.hypot(h.cup.x - S.sim.b.x, h.cup.z - S.sim.b.z); if (d < .75) { say('close'); Snd.groan(); } }
-    if (room.isHost && G.n === n) setTimeout(() => { if (room && G && G.n === n) hostApply(res); }, mineRes === 'holed' ? 900 : 350);
+    if (room.isHost && G.n === n) setTimeout(() => { if (room && G && G.n === n) { lastBs = bs; hostApply(res); } }, mineRes === 'holed' ? 900 : 350);
     else if (waiting) setTimeout(() => { if (waiting) { G = waiting; sync(); } }, mineRes === 'holed' ? 900 : 350);
   }
   function onMsg(kind, d, pl) {
@@ -165,6 +168,27 @@ const Live = (() => {
     if (!room.isHost || !(id in G.net) || G.out[id]) return;
     if (kind === 'dbl') double(id); else if (kind === 'rdy') { if (G.ph === 'bet') { G.rdy[id] = 1; tryEndBet(); commit(); } }
   }
+  /* ---------- bashing: what a putt did to the other balls ----------
+     A ball knocked somewhere else on the course stays there. One knocked into water or off the course goes back where it
+     was, at no cost, so a wild smash gains nothing and a measured nudge does. Holing out off another ball is a carom. */
+  let lastBs = null;
+  function bashes(R, mineRes) {
+    const h = S.hole, out = []; let touched = null;
+    R.L.forEach((s, i) => { const id = R.ids[i]; if (id === R.id || !s.knocked || !s.pre) return; touched = touched || id; const d0 = Math.hypot(h.cup.x - s.pre[0], h.cup.z - s.pre[1]), d1 = Math.hypot(h.cup.x - s.b.x, h.cup.z - s.b.z), r = s.result || 'rest';
+      out.push([id, r === 'holed' ? 'in' : r !== 'rest' ? 'off' : d1 - d0 > .3 ? 'away' : d0 - d1 > .3 ? 'closer' : 'nudge', +(d1 - d0).toFixed(1)]); });
+    if (touched && mineRes === 'holed') out.push([touched, 'carom', 0]);
+    return out;
+  }
+  function bashShow(by, bs) {
+    if (!bs.length) return; const pr = { carom: 6, off: 5, in: 4, away: 3, closer: 2, nudge: 1 }, x = bs.slice().sort((a, b) => pr[b[1]] - pr[a[1]])[0], v = nameOf(x[0]), p = nameOf(by), k = x[1]; if (k === 'nudge') return;
+    const big = k === 'carom' ? 'CAROM!' : k === 'off' ? 'BASHED OFF!' : k === 'away' ? 'BASHED!' : k === 'in' ? 'CHARITY' : 'TOO KIND';
+    const line = k === 'carom' ? `${p} holes it off ${v}. Filthy.` : k === 'off' ? `${v} went for a swim and gets put back. All that muscle for nothing, ${p}.` : k === 'away' ? `${p} sends ${v} ${x[2]} paces further from the cup. It stays there.` : k === 'in' ? `${p} knocked ${v} into the cup. It counts.` : `${p} bumped ${v} ${-x[2]} paces closer. Thanks, pal.`;
+    let el = $('bashPop'); if (!el) { el = document.createElement('div'); el.id = 'bashPop'; document.body.appendChild(el); }
+    el.innerHTML = `<b>${big}</b><span>${esc(line)}</span>`; el.className = ''; void el.offsetWidth; el.className = 'on ' + k; clearTimeout(bashShow.t); bashShow.t = setTimeout(() => { el.className = ''; }, 3600);
+    if (k === 'carom') { Snd.clap(14); const c = S.hole.cup, y = Sim.heightAt(S.hole, c.x, c.z); for (let i = 0; i < 2; i++) setTimeout(() => View.burst(c.x, y, c.z, 'fireworks'), 250 + i * 350); } else if (k === 'away') Snd.clap(5); else if (k === 'off' || k === 'closer') Snd.groan();
+  }
+  function bashLine() { const B = G.bs || {}, L = G.P.map(p => [p, B[p.id] || [0, 0, 0]]).filter(x => x[1][0] + x[1][1] + x[1][2]); if (!L.length) return ''; L.sort((a, b) => b[1][0] + b[1][2] * 2 - a[1][0] - a[1][2] * 2);
+    return '<p class="dim">Bashing: ' + L.map(x => `<b style="color:${LCSS[seat(x[0].id)]}">${esc(x[0].name)}</b> ${x[1][0]} bashed away` + (x[1][2] ? `, ${x[1][2]} carom${x[1][2] === 1 ? '' : 's'}` : '') + (x[1][1] ? `, ${x[1][1]} wasted off the course` : '')).join(' · ') + '</p>'; }
   function double(id) { if (G.ph !== 'bet' || G.dbl.length >= 2 || G.dbl.includes(id)) return; G.dbl.push(id); G.stake *= 2; G.rdy = {}; G.until = now() + 8000; commit(); }
 
 
@@ -208,7 +232,7 @@ const Live = (() => {
       const L = G || setup; sub = st === 'connecting' ? 'Connecting…' : `Code ${esc(room.code || '')} · others tap Join in the Hearthside room, or in Head to Head here`;
       h = '<p>' + P.map((p, i) => `<b style="color:${LCSS[i % 4]}">${esc(String(p.name).slice(0, 16))}</b>`).join(' · ') + '</p>';
       const opt = (a, v, label, on) => `<button data-l="${a}" data-v="${v}" class="${on ? 'lit' : ''}"${iAm ? '' : ' disabled'}>${label}</button>`;
-      h += '<p class="dim">Course</p><div class="row">' + WORLDS.map(w => opt('course', w.id, w.short, L.course === w.id)).join('') + '</div><p class="dim">Holes</p><div class="row">' + opt('span', 'f', 'Front 9', spanOf(L.span) === 'f') + (hasBack(L.course) ? opt('span', 'b', 'Back 9', L.span === 'b') + opt('span', 'a', 'All 18', L.span === 'a') : '') + '</div><p class="dim">Scoring</p><div class="row">' + opt('fmt', 'stroke', 'Stroke play', L.fmt !== 'match') + opt('fmt', 'match', 'Match play', L.fmt === 'match') + `</div><p class="dim">${L.fmt === 'match' ? 'Most holes won takes the match. A tied hole goes to nobody.' : 'Fewest total strokes wins.'}</p>` + '<p class="dim">Chips on each hole (can be doubled before every hole)</p><div class="row">' + ANTES.map(a => opt('ante', a, a || 'None', L.ante === a)).join('') + '</div><p class="dim">Chips on the whole match</p><div class="row">' + BETS.map(a => opt('bet', a, a || 'None', L.bet === a)).join('') + '</div>';
+      h += '<p class="dim">Balls bash. Knock a rival further from the cup and it stays there. Knock them off the course and they just get put back, so use some touch. Hole it off their ball for a carom.</p><p class="dim">Course</p><div class="row">' + WORLDS.map(w => opt('course', w.id, w.short, L.course === w.id)).join('') + '</div><p class="dim">Holes</p><div class="row">' + opt('span', 'f', 'Front 9', spanOf(L.span) === 'f') + (hasBack(L.course) ? opt('span', 'b', 'Back 9', L.span === 'b') + opt('span', 'a', 'All 18', L.span === 'a') : '') + '</div><p class="dim">Scoring</p><div class="row">' + opt('fmt', 'stroke', 'Stroke play', L.fmt !== 'match') + opt('fmt', 'match', 'Match play', L.fmt === 'match') + `</div><p class="dim">${L.fmt === 'match' ? 'Most holes won takes the match. A tied hole goes to nobody.' : 'Fewest total strokes wins.'}</p>` + '<p class="dim">Chips on each hole (can be doubled before every hole)</p><div class="row">' + ANTES.map(a => opt('ante', a, a || 'None', L.ante === a)).join('') + '</div><p class="dim">Chips on the whole match</p><div class="row">' + BETS.map(a => opt('bet', a, a || 'None', L.bet === a)).join('') + '</div>';
       h += '<div class="row">' + (iAm ? `<button class="primary" data-l="start"${P.length < 2 ? ' disabled' : ''}>${P.length < 2 ? 'Waiting for players' : 'Start with ' + P.length}</button>` : `<span class="dim">Waiting for ${esc(host ? host.name : 'the host')} to start.</span>`) + '<button data-l="link">Send invite link</button><button data-l="quit">Leave</button></div>';
       key = 'lobby' + P.map(p => p.id).join() + JSON.stringify(L) + iAm + st;
     } else if (G.ph === 'bet') {
@@ -220,8 +244,8 @@ const Live = (() => {
     } else if (G.ph === 'end') {
       const d = def(); title = `Hole ${d.n} done`; sub = G.hw ? `${nameOf(G.hw)} takes it` + (G.hp ? ` and ${G.hp} chips` : '') : 'Tied' + (G.hp ? `: ${G.hp} chips carry over` : ''); h = table() + '<p class="dim">Next hole in <span id="liveCount"></span>s</p>'; key = 'end' + G.k;
     } else if (G.ph === 'done') {
-      const w = G.win || []; title = w.includes(me()) ? w.length > 1 ? 'Match tied' : 'You win!' : w.length ? `${nameOf(w[0])} wins` : 'Match over'; const n = Math.round(G.net[me()] || 0); sub = n ? `You ${n > 0 ? 'won' : 'lost'} ${Math.abs(n)} chips` : 'No chips changed hands';
-      h = table() + '<div class="row"><button class="primary" data-l="quit">Main menu</button></div>'; key = 'done';
+      const w = G.win || []; title = w.includes(me()) ? w.length > 1 ? 'Match tied' : 'You win!' : w.length ? `${nameOf(w[0])} wins` : 'Match over'; const n = Math.round(G.net[me()] || 0); sub = (G.dec ? `Won ${G.dec[0]} and ${G.dec[1]} · ` : '') + (n ? `You ${n > 0 ? 'won' : 'lost'} ${Math.abs(n)} chips` : 'No chips changed hands');
+      h = table() + bashLine() + '<div class="row"><button class="primary" data-l="quit">Main menu</button></div>'; key = 'done';
     }
     const show = !!h; ov.classList.toggle('on', show); if (show && key !== panel) { $('liveT').textContent = title; body.innerHTML = h; } if (show) $('liveS').textContent = sub; panel = show ? key : ''; if (show) tick();
     /* the strip of players, and what a watcher can do */

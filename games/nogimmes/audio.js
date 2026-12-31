@@ -22,6 +22,11 @@ const Snd = (() => {
     links: { bpm: 84, key: 50, style: 'lounge', prog: [[0, 4, 7, 11], [7, 11, 14, 16], [9, 12, 16, 19], [5, 9, 12, 16]] },
     canyon: { bpm: 90, key: 52, style: 'lounge', prog: [[0, 3, 7, 10], [5, 8, 12, 15], [10, 14, 17, 20], [7, 10, 14, 17]] },
     island: { bpm: 104, key: 58, style: 'jaunty', prog: [[0, 4, 7], [5, 9, 12], [0, 4, 7], [7, 11, 14]] },
+    arcade: { bpm: 132, key: 57, style: 'jaunty', prog: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]] },
+    candy: { bpm: 124, key: 67, style: 'jaunty', prog: [[0, 4, 7], [5, 9, 12], [2, 5, 9], [7, 11, 14]] },
+    yeti: { bpm: 92, key: 52, style: 'tribal', prog: [[0, 3, 7], [5, 8, 12], [0, 3, 7], [7, 10, 14]] },
+    blossom: { bpm: 70, key: 57, style: 'lounge', prog: [[0, 2, 7, 9], [5, 7, 12, 14], [9, 12, 14, 19], [7, 9, 14, 16]] },
+    aurora: { bpm: 62, key: 48, style: 'lounge', prog: [[0, 7, 14, 16], [9, 12, 16, 19], [5, 12, 16, 19], [7, 14, 17, 21]] },
     live: { bpm: 108, key: 52, style: 'tense', prog: [[0, 3, 7, 10], [0, 3, 7, 10], [5, 8, 12, 15], [7, 10, 14, 17]] }
   };
   let mus = null, mTrack = null, mOn = true, mStep = 0, mNext = 0, mTimer = null;
