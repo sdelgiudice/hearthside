@@ -25,17 +25,28 @@
   function add(g, geo, m, x, y, z) { const o = new T.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; }
 
   /* ---------- the moving furniture every new course can use: gates, flippers, timed bridges, belts, plungers ---------- */
-  let A = { gates: [], flips: [], decks: [], belts: [], waves: [], pulse: [], wi: 0 }, P = null;
+  let A = { gates: [], flips: [], decks: [], belts: [], spins: [], waves: [], pulse: [], wi: 0 }, P = null;
   const hazardTex = () => tex(64, 32, (g) => { g.fillStyle = '#f2c230'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#26262b'; for (let i = -2; i < 5; i++) { g.beginPath(); g.moveTo(i * 32, 32); g.lineTo(i * 32 + 16, 32); g.lineTo(i * 32 + 32, 0); g.lineTo(i * 32 + 16, 0); g.fill(); } }, 1, 1);
+  EXT.reset = [() => { A = { gates: [], flips: [], decks: [], belts: [], spins: [], waves: [], pulse: [], wi: 0 }; P = null; }];   /* runs as a hole starts loading, before anything is built */
   EXT.build.push((h, root, th) => {
-    A = { gates: [], flips: [], decks: [], belts: [], waves: [], pulse: [], wi: 0 }; P = null;
-    for (const q of h.gates) {
+    for (const z of h.zones) if (z.s === 'spin') {            /* a turntable: a painted disc that turns with the hazard clock */
+      const cols = th.spinc || ['#e0463c', '#fff3e0', '#d4a017'], t = tex(256, 256, (c) => { c.translate(128, 128); for (let i = 0; i < 12; i++) { c.fillStyle = cols[i % 2]; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 126, i * PI / 6, (i + 1) * PI / 6); c.fill(); } c.strokeStyle = cols[2]; c.lineWidth = 10; c.beginPath(); c.arc(0, 0, 121, 0, 7); c.stroke(); c.fillStyle = cols[2]; c.beginPath(); c.arc(0, 0, 26, 0, 7); c.fill(); for (let i = 0; i < 12; i++) { c.beginPath(); c.arc(Math.cos(i * PI / 6 + .26) * 96, Math.sin(i * PI / 6 + .26) * 96, 7, 0, 7); c.fill(); } });
+      const side = mat(cols[2], { flatShading: false, metalness: .4, roughness: .4 }), top = new T.MeshStandardMaterial({ map: t, roughness: .6, emissive: new T.Color(th.glow ? '#ffffff' : '#000000'), emissiveMap: th.glow ? t : null, emissiveIntensity: .35 });
+      const d = new T.Mesh(new T.CylinderGeometry(z.r, z.r, .05, 40), [side, top, side]); d.position.set(z.x, Sim.heightAt(h, z.x, z.z) + .028, z.z); d.receiveShadow = true; root.add(d); A.spins.push({ d, w: z.w });
+    }
+    for (const q of h.gates) if (th.gate === 'laser') {       /* a laser fence: beams between two emitters, off when the way is clear */
+      const dx = q.x2 - q.x1, dz = q.z2 - q.z1, L = Math.hypot(dx, dz), g = new T.Group(), y = Math.max(Sim.heightAt(h, q.x1, q.z1), Sim.heightAt(h, q.x2, q.z2)), beams = new T.Group();
+      for (const s of [-1, 1]) { cyl(g, .1, .13, .62, '#3a4250', s * (L / 2 + .04), .31, 0, { flatShading: false, metalness: .6, roughness: .35 }); sph(g, .09, '#ff3b3b', s * (L / 2 + .04), .66, 0, lit('#ff3b3b', 1.4)); }
+      for (let i = 0; i < 3; i++) { add(beams, new T.BoxGeometry(L, .035, .035), basic('#ff3b3b'), 0, .14 + i * .17, 0); add(beams, new T.BoxGeometry(L, .1, .1), basic('#ff3b3b', { transparent: true, opacity: .22, blending: T.AdditiveBlending, depthWrite: false }), 0, .14 + i * .17, 0); }
+      g.add(beams); g.position.set((q.x1 + q.x2) / 2, y, (q.z1 + q.z2) / 2); g.rotation.y = -Math.atan2(dz, dx); root.add(g); A.gates.push({ q, beams, k: 1 });
+    } else {
       const dx = q.x2 - q.x1, dz = q.z2 - q.z1, L = Math.hypot(dx, dz), g = new T.Group(), y = Math.max(Sim.heightAt(h, q.x1, q.z1), Sim.heightAt(h, q.x2, q.z2));
       const t = hazardTex(); t.repeat.set(Math.max(1, Math.round(L / .5)), 1);
       const bar = new T.Mesh(new T.BoxGeometry(L, Sim.WALL_H + .14, .16), new T.MeshStandardMaterial({ map: t, roughness: .6, emissive: new T.Color(th.glow ? '#f2c230' : '#000'), emissiveMap: th.glow ? t : null, emissiveIntensity: .5 })); bar.castShadow = true; g.add(bar);
       const slot = box(g, L + .1, .03, .26, '#2a2a30', 0, .015, 0); slot.castShadow = false;
       for (const s of [-1, 1]) { cyl(g, .09, .11, Sim.WALL_H + .3, th.trim || '#55555c', s * (L / 2 + .06), (Sim.WALL_H + .3) / 2, 0, SM); }
       const lamp = sph(g, .07, '#3dff7a', L / 2 + .06, Sim.WALL_H + .38, 0, lit('#3dff7a', 1.2));
+      if (th.gate === 'door') { bar.geometry.dispose(); bar.geometry = new T.BoxGeometry(L, 1.15, .14); bar.material.dispose(); bar.material = mat(th.gatec || '#5a3a22', { flatShading: false }); for (const s of [-1, 1]) for (const yy of [-.3, .25]) { const pn = box(g, L * .36, .4, .03, th.gatec2 || '#3a2418', 0, 0, 0); bar.add(pn); pn.position.set(s * L * .22, yy, .075); } const kn = sph(g, .05, '#d4a017', 0, 0, 0, { metalness: .7, roughness: .3 }); bar.add(kn); kn.position.set(L * .42, 0, .1); bar.userData.hh = 1.15; }
       g.position.set((q.x1 + q.x2) / 2, y, (q.z1 + q.z2) / 2); g.rotation.y = -Math.atan2(dz, dx); root.add(g); A.gates.push({ q, bar, lamp, k: 1 });
     }
     for (const f of h.flippers) {
@@ -64,7 +75,7 @@
       const tri = T.ShapeUtils.triangulateShape(P2.map(p => new T.Vector2(p[0], p[1])), []), pos = [], uv = [], ix = [];
       for (const p of P2) { pos.push(p[0], Sim.heightAt(h, p[0], p[1]) + .02, p[1]); uv.push((p[0] * ux + p[1] * uz) / .9, (p[1] * ux - p[0] * uz) / .9); }
       for (const f of tri) ix.push(f[0], f[1], f[2]);
-      const bt = tex(64, 64, (c) => { c.fillStyle = th.beltc || '#2c2c34'; c.fillRect(0, 0, 64, 64); c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 2; for (let i = 4; i < 64; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 64); c.stroke(); } c.strokeStyle = th.belta || '#ffd23a'; c.lineWidth = 9; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(20, 12); c.lineTo(42, 32); c.lineTo(20, 52); c.stroke(); }, 1, 1);
+      const bt = tex(64, 64, (c) => { if (th.beltPaint) return th.beltPaint(c); c.fillStyle = th.beltc || '#2c2c34'; c.fillRect(0, 0, 64, 64); c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 2; for (let i = 4; i < 64; i += 8) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 64); c.stroke(); } c.strokeStyle = th.belta || '#ffd23a'; c.lineWidth = 9; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); c.moveTo(20, 12); c.lineTo(42, 32); c.lineTo(20, 52); c.stroke(); }, 1, 1);
       const bg = new T.BufferGeometry(); bg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); bg.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); bg.setIndex(ix); bg.computeVertexNormals();
       const m = new T.Mesh(bg, new T.MeshStandardMaterial({ map: bt, roughness: .7, side: T.DoubleSide, emissive: new T.Color(th.glow ? '#ffffff' : '#000000'), emissiveMap: th.glow ? bt : null, emissiveIntensity: .45 })); m.receiveShadow = true; root.add(m); A.belts.push({ t: bt, sp });
     }
@@ -79,7 +90,8 @@
   });
   EXT.tick.push((clock, dt, h, cam, th) => {
     const now = performance.now() / 1000, snap = dt ? 0 : 1;
-    for (const o of A.gates) { const up = Sim.popperUp(o.q, clock) ? 1 : 0; o.k += (up - o.k) * Math.min(1, dt * 12 + snap); o.bar.position.y = (Sim.WALL_H + .14) / 2 - (1 - o.k) * (Sim.WALL_H + .1); o.lamp.material.color.set(up ? '#ff3b3b' : '#3dff7a'); o.lamp.material.emissive.set(up ? '#ff3b3b' : '#3dff7a'); }
+    for (const o of A.spins) o.d.rotation.y = -o.w * clock / 240;
+    for (const o of A.gates) { const up = Sim.popperUp(o.q, clock) ? 1 : 0; if (o.beams) { o.beams.visible = !!up; continue; } o.k += (up - o.k) * Math.min(1, dt * 12 + snap); { const hh = o.bar.userData.hh || Sim.WALL_H + .14; o.bar.position.y = hh / 2 - (1 - o.k) * (hh - .04); } o.lamp.material.color.set(up ? '#ff3b3b' : '#3dff7a'); o.lamp.material.emissive.set(up ? '#ff3b3b' : '#3dff7a'); }
     for (const o of A.flips) { const up = Sim.popperUp(o.f, clock) ? 1 : 0; o.k += (up - o.k) * Math.min(1, dt * (up ? 45 : 9) + snap); o.g.rotation.y = o.a0 + o.da * o.k; }
     for (const o of A.decks) { const z = o.z, u = ((clock + (z.ph || 0)) % z.per) / z.per, down = u < z.up, warn = down && u > z.up * .82; o.k += ((down ? 0 : 1) - o.k) * Math.min(1, dt * 7 + snap); o.arm.rotation.x = o.k * 1.25;
       const c = !down ? '#ff3b3b' : warn ? (Math.floor(now * 6) % 2 ? '#ffb020' : '#553a00') : '#3dff7a'; for (const l of o.lamps) { l.material.color.set(c); l.material.emissive.set(c); } }
@@ -102,6 +114,7 @@
   }
 
   /* ---------- zone painters any course can use ---------- */
+  ZP.spin = (g, z, o) => { g.fillStyle = '#3a3a42'; g.fill(); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = o.k * .12; g.stroke(); };
   ZP.belt = (g, z, o) => { g.fillStyle = '#26262c'; g.fill(); g.setLineDash([o.k * .3, o.k * .3]); g.strokeStyle = '#f2c230'; g.lineWidth = o.k * .1; g.stroke(); g.setLineDash([]); };
   function icePaint(base, streak, edge, crack) { return (g, z, o) => { const { k, r, c } = o; g.fillStyle = base; g.fill(); g.save(); g.clip(); g.lineCap = 'round';
     for (let i = 0; i < 70; i++) { const x = r() * c.width, y = r() * c.height, L = k * (.5 + r() * 1.6); g.strokeStyle = streak[i % streak.length]; g.lineWidth = k * (.04 + r() * .14); g.beginPath(); g.moveTo(x, y); g.lineTo(x + L * .55, y - L); g.stroke(); }
@@ -318,6 +331,7 @@
       particles(ctx, { n: 110, cols: ['#ffffff', '#cfe6ff'], size: .09, vy: -.6, sx: .3, sw: .5 });
     }
   };
+  View.ext.kit = { SM, PI, lit, tex, box, cyl, sph, cone, ico, pick, basic, add, floor, ringAt, put, scatter, nightKit, particles, dots, zbox, fringe, peak, snowPine, hazardTex, pulse: o => A.pulse.push(o), wave: f => A.waves.push(f), next: () => A.wi++ };
   TREES.nightpine = (x, y, z, s, r) => { const g = snowPine(s, r, true); g.position.set(x, y, z); g.rotation.y = r() * 6; return g; };
   POSTS.iceblock = (p) => { const g = new T.Group(), r = p[2], s = r * 1.55; const b = box(g, s, s, s, '#bfe6fb', 0, s / 2, 0, { transparent: true, opacity: .78, roughness: .06, flatShading: false, emissive: new T.Color('#3fd0ff'), emissiveIntensity: .25 }); b.rotation.y = p[0] + p[1]; const c = box(g, s * .6, s * .5, s * .6, '#d8f1ff', s * .1, s * 1.22, 0, { transparent: true, opacity: .8, roughness: .06, flatShading: false }); c.rotation.y = p[0]; return g; };
   POSTS.cairn = (p) => { const g = new T.Group(), r = p[2]; let y = 0; for (let i = 0; i < 4; i++) { const q = r * (1 - i * .2), b = ico(g, q, ['#5a6478', '#4a5468', '#667086'][i % 3], (i % 2 ? .06 : -.05) * r, y + q * .45, 0, null, 0); b.scale.y = .55; b.rotation.y = i * 1.3; y += q * .8; } const s = sph(g, r * .32, '#f1f6ff', 0, y + r * .02, 0, { roughness: 1 }); s.scale.y = .5; return g; };

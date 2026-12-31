@@ -242,7 +242,7 @@ function toMenu() { leavePlay(); showMenu(); }
 /* ---------- menus: clubhouse, tour, course ---------- */
 const TOURS = { wacky: { name: 'Wacky Tour', blurb: 'Mini golf with things that bite back.', soon: '' }, real: { name: 'Real Tour', blurb: 'Proper greens. Read the slope, judge the pace.', soon: '' } };
 let screen = { k: 'main' };
-const WICON = { arcade: '🕹️', candy: '🍭', yeti: '❄️', sunken: '🐙', castle: '🏰', blossom: '🌸', aurora: '🌌', vineyard: '🍇', terraces: '🌾', bayou: '🐊', club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂', house: '🏠', pirate: '🏴‍☠️', space: '🚀', links: '🌊', canyon: '🌵', island: '🏝️' };
+const WICON = { carnival: '🎡', manor: '👻', mine: '⛏️', robots: '🤖', rooftops: '🏙️', arcade: '🕹️', candy: '🍭', yeti: '❄️', sunken: '🐙', castle: '🏰', blossom: '🌸', aurora: '🌌', vineyard: '🍇', terraces: '🌾', bayou: '🐊', club: '🏌️', dino: '🌋', pines: '🌲', park: '🍂', house: '🏠', pirate: '🏴‍☠️', space: '🚀', links: '🌊', canyon: '🌵', island: '🏝️' };
 function iconFor(b) { const a = b.dataset.a, v = b.dataset.v; if (b.disabled && a !== 'round') return '🔒';
   return ({ resume: '▶', h2h: '🆚', tricks: '🎯', locker: '✨', round: '▶', rival: '😈', newm: '🆚', newcup: '🏆', newtn: '🏟️', lnew: '📡', ljoin: '📡', fav: '🎬', mopen: '⛳', records: '📋' })[a] || (a === 'ntt' && TOURNEYS[v] ? TOURNEYS[v].icon : a === 'tour' ? (v === 'wacky' ? '🎡' : '⛳') : a === 'course' ? WICON[v] : '⛳'); }
 /* Every menu screen goes through here: `sub` is "<b>Screen title</b> · the line under it". The title goes in the slim

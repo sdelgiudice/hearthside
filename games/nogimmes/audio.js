@@ -27,6 +27,11 @@ const Snd = (() => {
     yeti: { bpm: 92, key: 52, style: 'tribal', prog: [[0, 3, 7], [5, 8, 12], [0, 3, 7], [7, 10, 14]] },
     blossom: { bpm: 70, key: 57, style: 'lounge', prog: [[0, 2, 7, 9], [5, 7, 12, 14], [9, 12, 14, 19], [7, 9, 14, 16]] },
     aurora: { bpm: 62, key: 48, style: 'lounge', prog: [[0, 7, 14, 16], [9, 12, 16, 19], [5, 12, 16, 19], [7, 14, 17, 21]] },
+    carnival: { bpm: 126, key: 60, style: 'jaunty', prog: [[0, 4, 7], [7, 11, 14], [5, 9, 12], [7, 11, 14]] },
+    manor: { bpm: 76, key: 50, style: 'tense', prog: [[0, 3, 7, 10], [8, 11, 15, 18], [5, 8, 12, 15], [7, 11, 14, 17]] },
+    mine: { bpm: 100, key: 52, style: 'tribal', prog: [[0, 4, 7], [5, 9, 12], [0, 4, 7], [7, 10, 14]] },
+    robots: { bpm: 120, key: 54, style: 'tense', prog: [[0, 3, 7, 10], [5, 8, 12, 15], [3, 7, 10, 14], [10, 14, 17, 20]] },
+    rooftops: { bpm: 88, key: 58, style: 'lounge', prog: [[0, 3, 7, 10], [5, 9, 12, 15], [8, 12, 15, 19], [10, 14, 17, 20]] },
     live: { bpm: 108, key: 52, style: 'tense', prog: [[0, 3, 7, 10], [0, 3, 7, 10], [5, 8, 12, 15], [7, 10, 14, 17]] }
   };
   let mus = null, mTrack = null, mOn = true, mStep = 0, mNext = 0, mTimer = null;

@@ -98,7 +98,7 @@ const View = (() => {
   function loadHole(h) {
     hole = h; theme = THEMES[h.look || h.world] || THEMES.pines;
     if (root) { scene.remove(root); root.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const m of o.material ? [].concat(o.material) : []) { if (m.map && m.map !== ballTex) m.map.dispose(); m.dispose(); } }); }
-    root = new T.Group(); scene.add(root);
+    root = new T.Group(); scene.add(root); for (const f of EXT.reset || []) f();
     document.body.style.background = `linear-gradient(${theme.sky[0]}, ${theme.sky[1]})`;
     const B = h.bounds, bw = B[2] - B[0], bd = B[3] - B[1], st = .25, nx = Math.ceil(bw / st), nz = Math.ceil(bd / st), base = -1.6;
     /* terrain */
@@ -185,7 +185,7 @@ const View = (() => {
   function buildThings(h) {
     movers = h.movers.map(m => { const g = (KINDS[m.kind] || KINDS.boulder)(m.r); root.add(g); return { m, g }; });
     poppers = h.poppers.map(p => { const g = (KINDS[p.kind] || KINDS.gopher)(p.r); g.position.set(p.x, 0, p.z); root.add(g); return { p, g, k: 0 }; });
-    for (const t of h.tunnels) { if (t.vy) {                   /* a cannon, pointing where it will fire */
+    for (const t of h.tunnels) { if (theme.tunnelFx && theme.tunnelFx(t, h, root, theme)) continue; if (t.vy) {                   /* a cannon, pointing where it will fire */
         const cg = new T.Group(), y = Sim.heightAt(h, t.x, t.z); const b = part(cg, new T.CylinderGeometry(.3, .4, 1.3, 12), '#2b2b30', 0, .55, .25, { flatShading: false }); b.rotation.x = .95; part(cg, new T.TorusGeometry(.31, .05, 6, 14), '#d4a017', 0, .95, .82, { flatShading: false }).rotation.x = .95 + Math.PI / 2; for (const sx of [-1, 1]) { const w = part(cg, new T.CylinderGeometry(.28, .28, .1, 12), '#6b4526', sx * .42, .28, 0); w.rotation.z = Math.PI / 2; }
         cg.position.set(t.x, y, t.z); cg.rotation.y = Math.atan2(t.dx, t.dz); root.add(cg); continue; }
       const ring = new T.Mesh(new T.TorusGeometry(t.r, .09, 8, 18), mat('#6b4a2e', { flatShading: false })); ring.rotation.x = Math.PI / 2; ring.position.set(t.x, Sim.heightAt(h, t.x, t.z) + .04, t.z); root.add(ring);

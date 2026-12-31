@@ -9,7 +9,7 @@
    the ones that swallow a ball for a stroke: water, lava, void. */
 const Sim = (() => {
   const PV = 2, DT = 1 / 240, R = 0.11, CUP_R = 0.27, G = 30, WALL_H = 0.42, VMAX = 15, MAX_STEPS = 240 * 25;
-  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, rug: 9.5, slick: 1.2, tar: 24, boost: 4.2, ice: .7, deck: 4.2, belt: 8 };
+  const DECEL = { green: 4.2, fringe: 6.5, rough: 12, sand: 20, leaves: 9.5, rug: 9.5, slick: 1.2, tar: 24, boost: 4.2, ice: .7, deck: 4.2, belt: 8, spin: 8 };
   const SINK = { water: 1, lava: 1, void: 1 };
 
   /* ---- hole preparation: turn a hole definition into the shapes the physics uses ---- */
@@ -150,8 +150,9 @@ const Sim = (() => {
     b.vx -= G * gx * DT; b.vz -= G * gz * DT;
     if (surf === 'boost') { b.vx += zn.ax * DT; b.vz += zn.az * DT; }
     let sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz); const drop = DECEL[surf] * (surf === 'green' || surf === 'fringe' ? h.drag : 1) * DT;
-    if (surf === 'belt') {                                   /* a conveyor: the ball grips the belt and is carried along at the belt's speed */
-      const rx = b.vx - zn.bx, rz = b.vz - zn.bz, rs = Math.sqrt(rx * rx + rz * rz); if (rs <= drop) { b.vx = zn.bx; b.vz = zn.bz; } else { const k = (rs - drop) / rs; b.vx = zn.bx + rx * k; b.vz = zn.bz + rz * k; } sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+    if (surf === 'belt' || surf === 'spin') {                /* a conveyor: the ball grips the belt and is carried along at the belt's speed */
+      let bx = zn.bx, bz = zn.bz; if (surf === 'spin') { /* a turntable (x,z,r) turning at w: it carries the ball round and slowly flings it outward */ const ox = b.x - zn.x, oz = b.z - zn.z, od = Math.sqrt(ox * ox + oz * oz); if (od < .02) { b.vx = b.vz = 0; return end(s, 'rest'); } bx = -zn.w * oz + ox / od * 1.4; bz = zn.w * ox + oz / od * 1.4; }
+      const rx = b.vx - bx, rz = b.vz - bz, rs = Math.sqrt(rx * rx + rz * rz); if (rs <= drop) { b.vx = bx; b.vz = bz; } else { const k = (rs - drop) / rs; b.vx = bx + rx * k; b.vz = bz + rz * k; } sp = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     } else { if (sp <= drop) { b.vx = b.vz = 0; return end(s, 'rest'); }
       const k = (sp - drop) / sp; b.vx *= k; b.vz *= k; sp -= drop; }
     for (const f of h.flippers) if ((s.clock + (f.ph || 0)) % f.per === 0 && inPoly(f.tri, b.x, b.z)) {   /* batted by a flipper as it snaps up */
