@@ -221,7 +221,7 @@ async function openNight(o) {
 function startNight() {
   if (!room || !G || G.ph !== 'lobby' || !amJudge()) return;
   const o = G.o; let players = room.players().map(p => ({ id: p.id, name: p.name })); if (G.host) players = players.filter(p => p.id !== G.host);
-  if (players.length < (G.host ? 1 : 2)) return note(G.host ? 'Wait for at least one player to join.' : 'Wait for at least one more player to join.');
+  if (players.length < (G.host || o.pack === 'ai' ? 1 : 2)) return note(G.host ? 'Wait for at least one player to join.' : 'Wait for at least one more player to join.');      // an AI board may be played alone
   let g, src;
   if (o.pack === 'family') {
     const p = save.fam.find(f => f.id === G.famId), F = p && famClean(p); if (!F || !F.cats.length) return note('That pack has no finished clues yet.');
@@ -289,7 +289,7 @@ function drawGame() {
   }
   if (!g || !g.ph) return { title: 'Game night', top: '', rest: `<div class="stage"><div class="say">Joining…</div>${btn('menu', 'Main menu', 'plain')}</div>` };
   if (g.ph === 'lobby') {
-    const L = room.players(), need = g.host ? 2 : 2, canStart = amJudge(), ai = g.o.pack === 'ai', aiReady = !ai || !!AIB[g.o.aiId], aiBad = ai && aiFail[g.o.aiId];
+    const ai = g.o.pack === 'ai', L = room.players(), need = ai ? 1 : 2, canStart = amJudge(), aiReady = !ai || !!AIB[g.o.aiId], aiBad = ai && aiFail[g.o.aiId];
     title = esc(g.o.name) + ' · ' + (g.o.len === 2 ? 'Full' : 'Quick');
     rest = `<div class="stage"><div class="say">Game night</div><p class="sub">${g.o.pack === 'family' ? (g.host === me.id ? 'Your family pack. You host and sit out.' : 'A family pack. ' + name(g.host) + ' wrote it and hosts.') : ai ? 'A fresh board written by AI for tonight. ' + ({ kids: 'Kids level, no points lost.', family: 'Family level.', buffs: 'Trivia buff level.' }[g.o.level] || '') : esc(PACKS[g.o.pack].d)}${g.o.pack === 'pub' || ai ? (g.o.typed ? ' Typed answers.' : ' Four choices.') : ''}</p>
       ${ai ? `<div class="panel"><b>${aiBad ? esc(aiBad) : aiReady ? 'The board is ready.' : 'The AI is writing and checking your board. This takes about a minute…'}</b></div>` : ''}
@@ -397,7 +397,7 @@ const SCREENS = {
       <div class="panel"><h2>Or start one</h2>${Object.keys(PACKS).map(k => btn('setpack', esc(PACKS[k].n) + ' <small>' + esc(PACKS[k].d) + '</small>', k === p ? 'on' : '', `data-p="${k}"`)).join('')}${fams.map(f => btn('setpack', esc(f.n) + ' <small>Your family pack. You host and sit out.</small>', p === 'fam:' + f.id ? 'on' : '', `data-p="fam:${esc(f.id)}"`)).join('')}${aiOn ? btn('setpack', 'AI board <small>' + (Q.pot_empty ? 'This month\'s budget is used up' : Q.left > 0 ? 'Pick the topics. ' + Q.left + ' left today' : 'No more today') + '</small>', p === 'ai' ? 'on' : '', 'data-p="ai"' + (Q.pot_empty || Q.left < 1 ? ' disabled' : '')) : ''}</div>
       ${p === 'ai' ? `<div class="panel"><h2>Topics</h2><span class="small dim">Type up to six, like "90s cartoons" or "Italian food". Leave some blank and the AI picks.</span>${[0, 1, 2, 3, 4, 5].map(i => `<label class="field"><input id="ai-t${i}" maxlength="40" placeholder="Topic ${i + 1} (optional)" autocomplete="off"></label>`).join('')}</div>
       <div class="panel"><h2>Level</h2><div class="rowb">${[['kids', 'Kids'], ['family', 'Family'], ['buffs', 'Trivia buffs']].map(([k, n]) => btn('ailevel', n, (S.level || 'family') === k ? 'on' : '', `data-v="${k}"`)).join('')}</div></div>
-      <div class="panel"><h2>Answers</h2><div class="rowb">${btn('aityped', 'Type them', S.aiTyped !== false ? 'on' : '', 'data-v="1"')}${btn('aityped', 'Four choices', S.aiTyped === false ? 'on' : '', 'data-v="0"')}</div><span class="small dim">AI clues can be wrong now and then. Each board is double-checked, and the Challenge vote covers the rest.</span></div>` : ''}
+      <div class="panel"><h2>Answers</h2><div class="rowb">${btn('aityped', 'Type them', S.aiTyped !== false ? 'on' : '', 'data-v="1"')}${btn('aityped', 'Four choices', S.aiTyped === false ? 'on' : '', 'data-v="0"')}</div><span class="small dim">AI clues can be wrong now and then. Each board is double-checked, and the Challenge vote covers the rest. You can start alone or wait for others.</span>${Q.owner && Q.spent != null ? `<span class="small dim">Only you see this: $${Number(Q.spent).toFixed(2)} of $${Number(Q.month_cap)} spent this month${Q.average != null ? ', about $' + Number(Q.average).toFixed(2) + ' a board' : ''}.</span>` : ''}</div>` : ''}
       ${p === 'pub' ? `<div class="panel"><h2>Answers</h2><div class="rowb">${btn('pubtyped', 'Four choices', save.set.pubTyped ? '' : 'on', 'data-v="0"')}${btn('pubtyped', 'Type them', save.set.pubTyped ? 'on' : '', 'data-v="1"')}</div></div>` : ''}
       <div class="panel"><h2>How long?</h2><div class="rowb">${btn('setlen', 'Quick', len === 1 ? 'on' : '', 'data-l="1"')}${btn('setlen', 'Full', len === 2 ? 'on' : '', 'data-l="2"')}</div><span class="small dim">${len === 1 ? 'One board and a final clue. About 20 minutes.' : 'Two boards and a final clue. About 40 minutes.'}</span></div>
       ${btn('gonight', 'Open the game', 'primary')}${back}` };
