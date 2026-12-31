@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2b170a">
+<title>Buzzed In</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Fredoka:wght@600;700&family=Nunito:wght@700;900&family=Orbitron:wght@700;900&family=Permanent+Marker&family=Rubik:wght@500;700;900&family=Yellowtail&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612302112">
+</head>
+<body>
+<div id="app">
+  <header id="top"><div id="title"></div><button id="bPause" aria-label="Pause"></button></header>
+  <main id="view"></main>
+  <form id="ansForm" autocomplete="off"><input id="ans" maxlength="60" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Your answer" placeholder="Type your answer"><button id="ansGo">Answer</button></form>
+</div>
+<div id="note" role="status"></div>
+<div class="ov" id="ovPause"><div class="card">
+  <h1>Paused</h1><p class="dim" id="savedNote">Saved</p>
+  <div class="col"><button class="primary" id="bResume">Resume</button><button id="bSound"></button><button id="bMenu">Main menu</button><button id="bFb">Send feedback</button><button class="onl" id="bHub">Back to hub</button></div>
+</div></div>
+
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612302112"></script>
+<script src="../../sb.js?v=202612302112"></script>
+<script src="../../api.js?v=202612302112"></script>
+<script src="online.js?v=202612302112"></script>
+<!-- The game -->
+<script src="rules.js?v=202612302112"></script>
+<script src="packs/classic.js?v=202612302112"></script>
+<script src="packs/kids.js?v=202612302112"></script>
+<script src="packs/daily.js?v=202612302112"></script>
+<script src="app.js?v=202612302112"></script>
+</body>
+</html>
