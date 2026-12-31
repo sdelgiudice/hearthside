@@ -11,7 +11,7 @@ function color(p){if(!p)return'#8a7a6a';if(AVC[p.avatar])return AVC[p.avatar];
   const i=S.members.slice().sort((a,b)=>a.created_at<b.created_at?-1:1).findIndex(x=>x.id===p.id);return AVC[AUTO[Math.max(0,i)%AUTO.length]]}
 const av=(p,cls='',online)=>`<span class="av ${cls}" style="--c:${color(p&&(prof(p.id)||S.members.find(m=>m.username===p.username))||p)}">${esc(((p&&p.display)||'?').slice(0,1).toUpperCase())}${online?'<i class="on"></i>':''}</span>`;
 const ago=t=>{const s=(Date.now()-new Date(t).getTime())/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
-const TABS=[['home','Room'],['feed','Notes'],['boards','Scores'],['friends','Players'],['me','Me']];
+const TABS=[['home','Room'],['feed','Photos'],['boards','Scores'],['friends','Players'],['me','Me']];
 let tab='home',S={members:[],friends:[],feed:[],wall:[],recent:[],champs:[],saves:{},events:[],posters:[],quota:{},room:false,matches:[],daily:false,dgames:[],dres:[],fbOK:false,fb:[]},unsub=null,unroom=null,unlive=null,unhouse=null,hb=null;
 const game0=GAMES[0];let bsel={game:game0.id,board:game0.boards[0].id,cls:''};
 
@@ -73,7 +73,7 @@ function render(){if(tab==='home')return $('#stage')&&rHome();const m=$('#main')
 const ROOM=`${ART.defs}<div id="floor"></div><div id="cut" aria-hidden="true"></div>
   <h1 id="sign" class="lamp" aria-label="Hearthside">${ART.lamp()}</h1>
   <section id="here" aria-label="Who's here"></section><section id="tv" aria-label="On the TV"></section><section id="shelf" aria-label="Games"></section><section id="pc" aria-label="House chat"></section><section id="print" aria-label="Game news"></section><section id="news" aria-label="The Daily"></section><section id="ideas" aria-label="Suggestion box and family call"></section>
-  <section id="pegs" aria-label="Away"></section><section id="notes" aria-label="Notes"></section>
+  <section id="pegs" aria-label="Away"></section><section id="snaps" aria-label="Photos"></section>
   <div id="win" role="img"></div><div id="kin"></div><div id="wall"><div id="cal"></div><div id="posts" aria-label="Posters"></div></div><div id="swagL" aria-hidden="true"></div><div id="swagR" aria-hidden="true"></div><div id="boom" aria-hidden="true">${ART.boom()}</div><div id="bean" aria-hidden="true">${ART.bean()}</div><div id="fl"></div><div id="eggs"></div>`;
 let wide=true,onTV=null;
 const typing=()=>{const a=document.activeElement;return!!a&&/INPUT|TEXTAREA/.test(a.tagName)};
@@ -113,9 +113,9 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
   /* pegs: people who are away, and always one empty peg for someone new */
   const pm=off.length>4?3:off.length,peg=off.slice(0,pm);
   put('#pegs',`<div class="rail"></div><div class="row">${peg.map(p=>`<button class="peg" data-act="who" data-id="${esc(p.id)}" aria-label="${esc(p.display)} is away"><span class="nm" style="font-size:${Math.max(14,nameSize(p.display,18,66))}px">${esc(p.display)}</span>${ART.hung(color(p))}</button>`).join('')}${off.length>pm?`<button class="peg" data-tab2="friends"><span class="nm" style="font-size:18px">+${off.length-pm} more</span>${ART.hung('#8a7a6a')}</button>`:''}<button class="peg" data-act="invite" aria-label="Invite someone new"><span class="nm" style="font-size:18px">invite</span>${ART.spare()}</button></div>`);
-  /* chalkboard */
-  const N=notes().slice(0,wide?2:3);
-  put('#notes',`<div class="slate"><div class="chalks">${N.map(x=>`<button class="chalk${x.photo?' pic':''}" data-act="note" data-id="${x.id}">${img(x,'thumb')}<b style="color:color-mix(in srgb,${color(prof(x.user_id))} 45%,#fff)">${esc(who(x.user_id))}</b> <small>${ago(x.created_at)}${x.replies.length?` · ${x.replies.length} back`:''}${x.hearts.length?` · ${x.hearts.length} ♥`:''}</small><span>${esc(x.meta.note||'')}</span></button>`).join('')||'<p class="chalk">The board is all clean. Be the first to write on it!</p>'}</div><div class="bar"><button data-act="write">✎ Leave a note</button><button data-tab2="feed">See all</button></div></div><div class="tray"></div>`);
+  /* photos pegged to a string, newest first, and one empty spot to add yours */
+  const pics=notes().filter(x=>x.photo),N=pics.slice(0,3),sag=N.length<2?[8,14]:N.length<3?[8,14,8]:[7,13,13,7];
+  put('#snaps',photosOK||N.length?`<svg class="twine" viewBox="0 0 340 30" preserveAspectRatio="none" aria-hidden="true"><path d="M3 4Q170 30 337 4" fill="none" stroke="#f0dcae" stroke-width="2.500" vector-effect="non-scaling-stroke"/></svg><div class="hang">${N.map((x,i)=>`<button class="pol" data-act="note" data-id="${x.id}" style="--y:${sag[i]}px;--r:${[-3,2,-1.500][i]}deg" aria-label="Photo from ${esc(who(x.user_id))}${x.meta.note?': '+esc(x.meta.note):''}">${img(x,'thumb')}<span>${esc(who(x.user_id))}${x.hearts.length?` <i>♥${x.hearts.length}</i>`:''}</span></button>`).join('')}${photosOK?`<button class="pol blank" data-act="write" style="--y:${sag[N.length]}px;--r:2deg"><b>+</b><span>${N.length?'add a photo':'hang the first photo'}</span></button>`:''}</div>${pics.length>3?'<button class="allpics" data-tab2="feed">See all the photos</button>':''}`:'');
   develop();
   rPc();rPrint();
   put('#news',paperTile());put('#ideas',boxTile()+callTile());$('#stage').classList.toggle('rings',!!$('#ideas .phone'));$('#stage').classList.toggle('press',!!$('#news button'));put('#cal',calTile());put('#posts',wallPosters());hangArt();const swag=fete.swag&&!(dress.kin&&folks.length>4);put('#swagL',swag?fete.swag(0):'');put('#swagR',swag?fete.swag(1):'');
@@ -125,11 +125,11 @@ function rHome(){const me=Hub.me(),env=ART.outside(),date=PARTY.today(),fete=PAR
 /* the house computer: the last few messages, and a box to type in. On a touch screen the box opens the full chat instead. */
 let readT=0;const finger=matchMedia('(pointer:coarse)').matches,line=m=>`<p><b style="color:color-mix(in srgb,${color(prof(m.user))} 50%,#fff)">${m.me?'You':esc(who(m.user))}</b> ${esc(m.text)}</p>`;
 function rPc(){const e=$('#pc');if(!e)return;if(!e.firstChild)e.innerHTML=`<div class="crt"><div class="glass"><button class="log" data-act="house" aria-label="Open the house chat"><span class="top"></span><span class="says"></span></button>${finger?'<button class="fake" data-act="house" data-type="1">Say something<i></i></button>':'<form data-form="house"><input maxlength="300" placeholder="Say something" aria-label="Message to everyone" autocomplete="off"><button>Send</button></form>'}</div><i class="led"></i></div><div class="plank"></div>`;
-  const L=Hub.house.list(),n=Hub.house.unread();put('#pc .top',`<span>HOUSE CHAT</span>${n?`<em>${n} NEW</em>`:''}`);clearTimeout(readT);if(n&&n<4)readT=setTimeout(()=>pcSeen()&&Hub.house.seen(),6000);put('#pc .says',L.slice(-6).reverse().map(line).join('')||'<p>It\'s quiet in here. Say hi, and everyone sees it, even in the middle of a game.</p>')}
+  const L=Hub.house.list(),n=Hub.house.unread();put('#pc .top',`<span>HOUSE CHAT</span>${n?`<em>${n} NEW</em>`:''}`);clearTimeout(readT);if(n&&n<4)readT=setTimeout(()=>pcSeen()&&Hub.house.seen(),6000);put('#pc .says',L.slice(-12).reverse().map(line).join('')||'<p>It\'s quiet in here. Say hi, and everyone sees it, even in the middle of a game.</p>')}
 /* game news on printer paper: the latest moments, and every third day somebody's funny award */
 const cheers=id=>{const h={};for(const x of S.wall)if(x.kind==='heart'&&x.meta&&x.meta.to===id&&!(x.user_id in h))h[x.user_id]=!!x.meta.on;return Object.keys(h).filter(k=>h[k])};
-function rPrint(){const n=wide?3:4,day=Math.floor((PARTY.today()-PARTY.today().getTimezoneOffset()*6e4)/864e5),A=day%3?[]:funny(),aw=A[day%Math.max(1,A.length)],L=S.feed.slice(0,aw?n-1:n);
-  put('#print',`<div class="slot"></div><div class="sheet">${L.map(a=>{const c=cheers(a.id).length;return`<button class="ln" data-act="news" data-id="${a.id}"><span><b>${esc(who(a.user_id))}</b> ${esc(a.text)}</span><small>${c?`<i>♥ ${c}</i> `:''}${ago(a.created_at).replace(' ago','').replace('just ','')}</small></button>`}).join('')}${aw?`<button class="ln" data-act="flag" data-i="${A.indexOf(aw)}"><span><b>★ ${esc(aw.t)}:</b> ${esc(aw.p.display)}</span></button>`:''}${L.length?'<button class="all" data-act="allnews">See all the news</button>':'<p class="ln">Big wins, new records and rare catches print out here.</p>'}</div>`)}
+function rPrint(){const n=5,day=Math.floor((PARTY.today()-PARTY.today().getTimezoneOffset()*6e4)/864e5),A=day%3?[]:funny(),aw=A[day%Math.max(1,A.length)],L=S.feed.slice(0,aw?n-1:n);
+  put('#print',`<div class="slot"></div><div class="sheet"><div class="lines">${aw?`<button class="ln" data-act="flag" data-i="${A.indexOf(aw)}"><span><b>★ ${esc(aw.t)}:</b> ${esc(aw.p.display)}</span></button>`:''}${L.map(a=>{const c=cheers(a.id).length;return`<button class="ln" data-act="news" data-id="${a.id}"><span><b>${esc(who(a.user_id))}</b> ${esc(a.text)}</span><small>${c?`<i>♥ ${c}</i> `:''}${ago(a.created_at).replace(' ago','').replace('just ','')}</small></button>`}).join('')}</div>${L.length?'<button class="all" data-act="allnews">See all the news</button>':'<p class="ln">Big wins, new records and rare catches print out here.</p>'}</div>`)}
 /* the full chat */
 function houseLog(){const e=$('#houselog');if(!e)return;const L=Hub.house.list(),low=e.scrollHeight-e.scrollTop-e.clientHeight<60;let d='',u='';
   e.innerHTML=L.map(m=>{const t=new Date(m.at),k=t.toDateString();let h='';if(k!==d){d=k;u='';h=`<h3>${k===new Date().toDateString()?'Today':t.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</h3>`}const f=m.user!==u;u=m.user;
@@ -152,7 +152,7 @@ function funny(){const M=S.members,F=S.feed,out=[],top=(t,art,why,f,src)=>{const
   const away=M.filter(p=>!Hub.isOnline(p)&&p.id!==Hub.me().id&&Date.now()-new Date(p.last_seen)>2*864e5).sort((a,b)=>new Date(a.last_seen)-new Date(b.last_seen))[0];
   if(away)out.push({t:'Longest Snack Break',art:'fries',p:away,why:`Last seen ${ago(away.last_seen)}. Hope it was a good snack.`});
   top('Boss Botherer','barrel',n=>`${n} boss${n===1?'':'es'} bothered, permanently.`,a=>a.kind==='boss');
-  top('Chatterbox','owl',n=>`${n} thing${s(n)} written on the board.`,a=>a.kind==='note'||a.kind==='reply',S.wall);
+  top('Chatterbox','owl',n=>`${n} thing${s(n)} said in the house chat.`,()=>true,Hub.house.list().map(m=>({user_id:m.user})));
   const nu=M.slice().sort((a,b)=>a.created_at<b.created_at?1:-1)[0];
   if(nu)out.push({t:'Newest Player',art:'fries',p:nu,why:`Joined ${ago(nu.created_at)}. Save them a spot on the couch.`});
   return out}
@@ -180,14 +180,14 @@ async function shrink(file){const url=URL.createObjectURL(file);try{const im=new
     let size=1280,q=.8,out=at(size,q);while(out.length>420000&&size>500){size*=.85;q=Math.max(.6,q-.05);out=at(size,q)}
     return{img:out,thumb:at(220,.7),w:im.naturalWidth,h:im.naturalHeight}}
   catch(e){const x=new Error("That photo couldn't be opened. Try a JPG or a screenshot of it.");x.user=true;throw x}finally{URL.revokeObjectURL(url)}}
-const compose=rows=>`<textarea maxlength="280" rows="${rows}" placeholder="What's new?" aria-label="Your note"></textarea><div class="snap"></div><div class="row">${photosOK?'<label class="addpic"><input type="file" accept="image/*">Add a photo</label>':''}<button class="primary">Put it up</button></div>`;
+const compose=()=>`<label class="addpic"><input type="file" accept="image/*" aria-label="Choose a photo">Choose a photo</label><div class="snap"></div><textarea maxlength="280" rows="2" placeholder="Add a caption, if you like" aria-label="Caption"></textarea><button class="primary">Hang it up</button>`;
 document.addEventListener('change',async e=>{const i=e.target.closest('.addpic input');if(!i||!i.files[0])return;const f=i.closest('form'),file=i.files[0],b=f.querySelector('.primary');i.value='';b.disabled=true;
   try{f._photo=await shrink(file);f.querySelector('.snap').innerHTML=`<img class="print" alt="Your photo"><button type="button" class="link" data-unpic>Remove photo</button>`;f.querySelector('.snap img').src=f._photo.img}catch(x){fail(x)}b.disabled=false});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-unpic]');if(b){const f=b.closest('form');f._photo=null;f.querySelector('.snap').innerHTML=''}});
 
 /* ---- close-ups ---- */
 const sheet=$('#sheet');
-function open(html){sheet.classList.remove('chatting');sheet.innerHTML=`<div class="paper">${html}<button class="x" data-act="close" aria-label="Close">✕</button></div>`;if(!sheet.open)sheet.showModal();sheet.scrollTop=0;sheet.dataset.design='';develop();hangArt()}
+function open(html){sheet.classList.remove('chatting');sheet.innerHTML=`<div class="paper">${html}</div><button class="x" data-act="close" aria-label="Close">✕</button>`;if(!sheet.open)sheet.showModal();sheet.dataset.design='';develop();hangArt()}
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close()});sheet.addEventListener('close',()=>{sheet.dataset.note=''});
 const card=(p,o)=>`<div class="prof"><span class="mini">${ART.pad(color(p),o)}</span><div><h2>${esc(p.display)}</h2><p class="dim">@${esc(p.username)}</p></div></div>`;
 const ACT={...EXTRA,
@@ -207,21 +207,21 @@ const ACT={...EXTRA,
     open(`<h2>Asked!</h2><p>${esc(p.display)} just got a pop-up with a <b>Join</b> button.</p><p>${drop?`Head in, and you'll see them when they arrive.`:`Go in and open a live match. ${esc(k.how||'')} ${esc(p.display)} is taken to it after tapping Join.`}</p><button class="primary" data-act="play" data-id="${g.id}">Go to ${esc(g.name)}</button> <button class="ghost" data-act="close">Stay here</button>`)},
   scores(d){sheet.close();bsel={game:d.g,board:d.b,cls:''};go('boards')},
   flag(d){const x=funny()[d.i];if(x)open(`<h2>${esc(x.t)}</h2><p><b>${esc(x.p.display)}</b></p><p>${esc(x.why)}</p>`)},
-  write(){open(`<h2>Leave a note</h2><form data-form="note">${compose(4)}</form>`);sheet.querySelector('textarea').focus()},
+  write(){open(`<h2>Hang a photo</h2><form data-form="note">${compose()}</form>`)},
   note(d){noteSheet(+d.id)},
-  async heart(d){const x=notes().find(n=>n.id===+d.id);if(!x)return;await social('heart','hearted a note',{to:x.id,on:!x.hearts.includes(Hub.me().id)})},
-  async unnote(d){if(d.sure!=='1'){open(`<h2>Take this note down?</h2><p>It comes off the board for everyone.</p><button class="primary" data-act="unnote" data-id="${d.id}" data-sure="1">Take it down</button> <button class="ghost" data-act="close">Keep it</button>`);return}
+  async heart(d){const x=notes().find(n=>n.id===+d.id);if(!x)return;await social('heart','hearted a photo',{to:x.id,on:!x.hearts.includes(Hub.me().id)})},
+  async unnote(d){if(d.sure!=='1'){open(`<h2>Take this down?</h2><p>It comes down for everyone, and can't be brought back.</p><button class="primary" data-act="unnote" data-id="${d.id}" data-sure="1">Take it down</button> <button class="ghost" data-act="close">Keep it</button>`);return}
     const x=notes().find(n=>n.id===+d.id);sheet.close();if(x&&x.photo)await Hub.removePhoto(x.photo);
-    if(await social('unnote','took down a note',{to:+d.id})){await Hub.removeActivity(+d.id).catch(()=>{});film.clear()}},
+    if(await social('unnote','took something down',{to:+d.id})){await Hub.removeActivity(+d.id).catch(()=>{});film.clear()}},
 };
 sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)Promise.resolve(ACT[b.dataset.act](b.dataset,b)).catch(fail)});
 addEventListener('submit',async e=>{const f=e.target.closest('[data-form]');if(!f)return;e.preventDefault();if(f.dataset.form==='house'){const i=f.querySelector('input'),b=f.querySelector('button'),t=i.value;if(!t.trim()||b.disabled)return;b.disabled=true;try{await Hub.house.send(t);i.value=''}catch(x){fail(x)}b.disabled=false;return}
-  const i=f.querySelector('textarea,input'),t=i.value.trim(),b=f.querySelector('button.primary,button.sm'),pic=f._photo,isNote=f.dataset.form==='note';if(!t&&!pic||b.disabled)return;b.disabled=true;let ok=false,pid=null;
+  const i=f.querySelector('textarea,input:not([type=file])'),t=i.value.trim(),b=f.querySelector('button.primary,button.sm'),pic=f._photo,isNote=f.dataset.form==='note';if(b.disabled)return;if(isNote&&!pic){f.querySelector('.snap').innerHTML='<p class="err" role="alert">Choose a photo first.</p>';return}if(!isNote&&!t)return;b.disabled=true;let ok=false,pid=null;
   try{if(pic)pid=await Hub.addPhoto(pic);
-    ok=isNote?await social('note',t?`left a note: “${t.slice(0,150)}”`:'shared a photo',pic?{note:t,photo:pid,w:pic.w,h:pic.h}:{note:t}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
+    ok=isNote?await social('note','shared a photo',{note:t,photo:pid,w:pic.w,h:pic.h}):await social('reply',`wrote back: “${t.slice(0,150)}”`,{note:t,to:+f.dataset.id});
     if(!ok&&pid)Hub.removePhoto(pid).catch(()=>{})}catch(x){fail(x)}
   b.disabled=false;if(ok){i.value='';i.blur();f._photo=null;const n=f.querySelector('.snap');if(n)n.innerHTML='';if(isNote&&sheet.open)sheet.close();render()}});
-const hearth=x=>{const mine=x.hearts.includes(Hub.me().id);return`<button class="heart${mine?' on':''}" data-act="heart" data-id="${x.id}" aria-pressed="${mine}" aria-label="Heart this note">♥ ${x.hearts.length||''}</button>`};
+const hearth=x=>{const mine=x.hearts.includes(Hub.me().id);return`<button class="heart${mine?' on':''}" data-act="heart" data-id="${x.id}" aria-pressed="${mine}" aria-label="Heart this">♥ ${x.hearts.length||''}</button>`};
 const thread=x=>`<div class="nhead">${av(prof(x.user_id),'sm')}<b>${esc(who(x.user_id))}</b><small class="dim">${ago(x.created_at)}</small></div>${img(x,'img')}${x.meta.note?`<p class="ntext">${esc(x.meta.note)}</p>`:''}${x.replies.map(r=>`<p class="reply"><b>${esc(who(r.user_id))}</b> ${esc(r.meta.note)}</p>`).join('')}
   <div class="nacts">${hearth(x)}${x.user_id===Hub.me().id?`<button class="link" data-act="unnote" data-id="${x.id}">Take down</button>`:''}</div>
   <form class="row" data-form="reply" data-id="${x.id}"><input maxlength="200" placeholder="Write back" aria-label="Write back"><button class="sm">Send</button></form>`;
@@ -262,10 +262,10 @@ function rFriends(m){const me=Hub.me(),fr=myF(),inc=incoming(),out=outgoing(),fi
 /* ---------------- feed ---------------- */
 function feedList(L){return L.length?`<div class="list feed">${L.map(a=>{const p=a.profiles||prof(a.user_id)||{};const g=GAMES.find(x=>x.id===a.game);
   return`<div class="item k-${esc(a.kind)}">${av(p,'sm')}<div class="body"><b>${esc(p.display||'?')}</b> ${esc(a.text)}${g?` <span class="dim small">· ${esc(g.name)}</span>`:''}</div><span class="time">${ago(a.created_at)}</span></div>`}).join('')}</div>`:`<div class="empty">Nothing yet. Boss kills, legendary finds and Hardcore deaths will show up here.</div>`}
-function rFeed(m){const N=notes(),draft=m.querySelector('.compose');
-  m.innerHTML=`<h1>Notes</h1><form class="card compose" data-form="note">${compose(2)}</form>
-  <div class="notes">${N.length?N.map(x=>`<article class="card note">${thread(x)}</article>`).join(''):'<div class="empty">Nothing on the board yet.</div>'}</div>
-  <h2>What everyone's been up to</h2>${feedList(S.feed.slice(0,60))}`;if(draft)m.querySelector('.compose').replaceWith(draft);// keep a half-written note when the board updates
+function rFeed(m){const N=notes(),P=N.filter(x=>x.photo),old=N.filter(x=>!x.photo),draft=m.querySelector('.compose'),wasOpen=(m.querySelector('.oldnotes')||{}).open,cards=L=>L.map(x=>`<article class="card note">${thread(x)}</article>`).join('');
+  m.innerHTML=`<h1>Photos</h1>${photosOK?`<form class="card compose" data-form="note">${compose()}</form>`:''}
+  <div class="notes">${P.length?cards(P):'<div class="empty">No photos on the string yet.</div>'}</div>
+  ${old.length?`<details class="oldnotes"${wasOpen?' open':''}><summary>Notes from the old blackboard (${old.length})</summary><div class="notes">${cards(old)}</div></details>`:''}`;if(draft&&m.querySelector('.compose'))m.querySelector('.compose').replaceWith(draft);// keep a half-finished photo when the page updates
   wire(m);develop()}
 
 /* ---------------- profile ---------------- */

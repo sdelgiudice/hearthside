@@ -81,6 +81,10 @@ function live(){
     async hideDesign(id){await q(sb.rpc('hide_design',{p_id:id}))},
     async design(id){return q(sb.from('designs').select('svg,status,note').eq('id',id).maybeSingle())},
     async startDesign(d){const{data,error}=await sb.functions.invoke('poster',{body:d});if(error)err('The poster machine is not answering. Try again in a minute.');if(data.error)err(data.error);return data.id},
+    /* Buzzed In: quiz boards written by AI (supabase/functions/quiz; in Supabase it is named quiz and its address is swift-action). The board is read back with quizBoard once its status is 'done'. */
+    async quizQuota(){return q(sb.rpc('quiz_quota'))},
+    async quizStart(d){const{data,error}=await sb.functions.invoke('swift-action',{body:d});if(error)err('The quiz writer is not answering. Try again in a minute.');if(data.error)err(data.error);return data.id},
+    async quizBoard(id){return q(sb.from('quiz_boards').select('id,user_id,status,note,board,level,rounds').eq('id',id).maybeSingle())},
     watchRoom(cb){const ch=sb.channel('hub-room').on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>{B._used(1);cb()}).on('postgres_changes',{event:'*',schema:'public',table:'posters'},()=>{B._used(1);cb()}).subscribe();return()=>sb.removeChannel(ch)},
     async recent(){return q(sb.from('saves').select('game,updated_at').eq('user_id',me.id))},
     async members(){return q(sb.from('profiles').select('*').order('display'))},
@@ -187,6 +191,12 @@ function mock(){
     async hideDesign(id){const d=db();d.designs.find(x=>x.id===id).hidden=true;put(d)},
     async design(id){return delay((db().designs||[]).find(x=>x.id===id)||null)},
     // Test mode never calls Claude: it hands back a stand-in picture (or a polite no, if you ask for "fail").
+    /* test mode: a pretend AI board a few seconds later ("fail" in a topic pretends it could not be written) */
+    async quizQuota(){const d=db(),n=(d.quiz||[]).filter(x=>x.user_id===me.id&&x.status!=='failed').length;return delay({owner:(d.profiles[0]||{}).id===me.id,everyone:true,on:true,per_day:5,left:Math.max(0,5-n),pot_empty:false,spent:null,average:null,month_cap:10})},
+    async quizStart(p){const d=db(),id=d.seq++,T=(p.topics||[]).filter(Boolean).slice(0,6),R=p.rounds===2?2:1;(d.quiz=d.quiz||[]).push({id,user_id:me.id,status:'writing',level:p.level,rounds:R});put(d);
+      setTimeout(()=>{const e=db(),x=e.quiz.find(x=>x.id===id);if(T.some(t=>/fail/i.test(t)))Object.assign(x,{status:'failed',note:'Test mode: pretending that board could not be written.'});
+        else{const names=Array.from({length:6*R},(_,i)=>T[i%6]&&i<6?T[i]:'Test topic '+(i+1));x.status='done';x.board={v:1,checked:true,cats:names.map((n,i)=>({n:String(n).slice(0,26),c:[1,2,3,4,5].map(k=>k===5&&i===1?null:{q:'This is test clue '+k+' about '+n,a:'answer '+(i+1)+'-'+k,alt:[],w:['wrong one','wrong two','wrong three']})})),final:{n:'Test final',q:'This is the test final clue',a:'final answer',alt:[],w:['wrong one','wrong two','wrong three']}}}put(e)},3000);return delay(id)},
+    async quizBoard(id){return delay((db().quiz||[]).find(x=>x.id===id)||null)},
     async startDesign(p){const d=db(),id=d.seq++;(d.designs=d.designs||[]).push({id,user_id:me.id,prompt:p.prompt,mood:p.mood,status:'drawing',created_at:new Date().toISOString()});put(d);
       setTimeout(()=>{const e=db(),x=e.designs.find(x=>x.id===id),h=id*67%360;if(/fail/.test(p.prompt))Object.assign(x,{status:'failed',note:'Test mode: pretending that one could not be drawn.'});else Object.assign(x,{status:'done',svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 280"><rect width="200" height="280" fill="hsl(${h} 60% 30%)"/><circle cx="100" cy="120" r="64" fill="hsl(${h+150} 80% 65%)"/><text x="100" y="250" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="24" fill="#fff">TEST ART</text></svg>`});put(e)},4000);return delay(id)},
     watchRoom(){return()=>{}},
