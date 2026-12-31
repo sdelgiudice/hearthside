@@ -22,7 +22,7 @@
   /* ---------- the hub's room ---------- */
   function startHub() {
     let r = null;
-    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room('nibblenook', { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'a' }, chat: { over: true, max: 90, button: false, quick: me.says || [] } }); } catch (e) {}
+    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room('nibblenook', { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'a' }, chat: { over: true, max: 90, button: false, quick: me.says || [], at: me.head } }); } catch (e) {}
     if (!r) return false; hub = r; palKey = JSON.stringify(me.pal || 0);
     const put = pl => { if (!pl || pl.me || typeof pl.id !== 'string') return null; let p = peers.get(pl.id), fresh = !p;
       if (!p) { p = { id: pl.id, name: 'Friend', pal: null, state: null, seen: 0 }; peers.set(pl.id, p); }

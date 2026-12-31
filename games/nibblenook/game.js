@@ -954,6 +954,8 @@
     if (m.me) { AU.sfx('pop'); return true; } if (p.area !== G.area) return false; AU.sfx('pop'); if (uiOpen()) return false;
     const v = new THREE.Vector3(av.position.x, av.position.y + 3, av.position.z).project(cam); return v.z < 1 && Math.abs(v.x) < .85 && Math.abs(v.y) < .9 && Math.hypot(av.position.x - G.px, av.position.z - G.pz) < 24;
   }
+  /* where the typing bubble goes: just above your own head, in screen pixels */
+  function headAt() { const v = new THREE.Vector3(me.position.x, me.position.y + 2.9, me.position.z).project(cam); return { x: (v.x + 1) / 2 * cv.clientWidth, y: (1 - v.y) / 2 * cv.clientHeight }; }
   function sayIt(text) { if (!SAYS.includes(text)) return; bubbleOn(me, text); AU.sfx('pop'); if (NET) NET.event('say', { text }); }
   function placePeer(p) { const sc = p.area === G.area ? G.scene : null; if (p.g.parent && p.g.parent !== sc) p.g.parent.remove(p.g); if (sc && p.g.parent !== sc) sc.add(p.g); }
   function peerView(id) {
@@ -1084,7 +1086,7 @@
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
     for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
-    if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; netInfo.says = SAYS; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
+    if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; netInfo.says = SAYS; netInfo.head = headAt; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
     X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';
   }
