@@ -26,6 +26,8 @@ const openingDone = () => PREVIEW || save.skipped || save.learned >= 6;
 const landOpen = k => PREVIEW || (k === 0 ? openingDone() : !!save.camp[LANDS[k - 1].boss.id]);
 const stopOpen = f => PREVIEW || (landOpen(f.k) && (f.j === 0 || !!save.camp[LANDS[f.k].all[f.j - 1].id]));
 const nextStop = () => { for (const l of LANDS) for (const f of l.all) if (!save.camp[f.id]) return stopOpen(f) ? f : null; return null; };
+/* Deck points: 60 to start, and 2 more for every land guardian you have beaten, so the deck grows with the journey (70 at the end). */
+const cap = () => LIMIT.points + 2 * LANDS.filter((l, k) => LANDS[k + 1] && save.camp[l.boss.id]).length;
 const known = c => !!save.coll[c.id] || Object.values(FOES).some(f => f.card === c.id && save.camp[f.id]);
 const newId = () => Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
 function giveStarter() {
@@ -165,7 +167,7 @@ function finish() {
   } else btns.push('<button class="primary" data-k="again">Play again</button>', '<button data-k="map">Choose a rival</button>');
   if ((prize || (stop && !won)) && free()) btns.push('<button data-k="decks">My decks</button>'); btns.push('<button data-k="menu">Main menu</button>');
   const got = prize ? `<div class="prize big">${card(prize, { id: 1 })}</div><p>${rare ? `<b>A rare card!</b> ${esc(r.name)} only parts with <b>${esc(BY[prize].name)}</b> for the best players.` : stop && r.boss && prize === r.card ? `${esc(r.name)} hands over a card nobody else has: <b>${esc(BY[prize].name)}</b>.` : `<b>${esc(BY[prize].name)}</b> flies out of Pandora's box. It's yours!`}</p>` : won && !L && !stop ? '<p>You have every card they can give. Pandora is speechless.</p>' : '';
-  const tale = !stop ? '' : won ? (newLand ? `<p><b>${esc(newLand.name)}</b> opens on the map.</p>` : firstStop && r.boss ? '<p><b>You reached the bottom of the box.</b> Every creature is home, and Hope travels in your deck. Pandora promises to keep the lid shut this time.</p>' : firstStop ? `<p style="color:var(--dim)">${esc(r.name)} will now play you in free play, where every win earns a card.</p>` : '<p style="color:var(--dim)">You had already won here. Cards are won in free play.</p>')
+  const tale = !stop ? '' : won ? (newLand ? `<p><b>${esc(newLand.name)}</b> opens on the map, and your decks can now hold <b>${cap()} points</b>.</p>` : firstStop && r.boss ? '<p><b>You reached the bottom of the box.</b> Every creature is home, and Hope travels in your deck. Pandora promises to keep the lid shut this time.</p>' : firstStop ? `<p style="color:var(--dim)">${esc(r.name)} will now play you in free play, where every win earns a card.</p>` : '<p style="color:var(--dim)">You had already won here. Cards are won in free play.</p>')
     : `<p class="rule"><b>Pandora:</b> ${esc(r.hint || 'Stuck? Win a few cards from rivals you have already beaten in free play, then come back with a stronger deck.')}</p>`;
   overlay(`<div class="pfb">${faceOf(r)}</div><h1>${won ? 'You win!' : draw_ ? 'A draw' : r.name + ' wins'}</h1><p>“${esc(say)}”</p><p style="color:var(--dim)">${esc(r.name)} and you: ${tot}</p>
     ${got}${tale}
@@ -252,8 +254,8 @@ function pause(v) {
   if (!G.S || G.S.over) return; if (v && G.paused) return; G.paused = v;
   if (!v) { closeOv(); if (resumeWait) { const r = resumeWait; resumeWait = null; r(); } return; }
   writeSave();
-  overlay(`<h1>Paused</h1><p style="color:var(--dim)">Saved. You can leave any time and carry on later.</p><div class="btns"><button class="primary" data-k="go">Resume</button><button data-k="how">How to play</button><button data-k="snd">Sound: ${save.mute ? 'off' : 'on'}</button><button data-k="menu">Main menu</button><button class="onl" data-k="fb">Send feedback</button><button class="onl" data-k="hub">Back to hub</button></div>`,
-    { go: () => pause(false), how: () => howTo(() => { G.paused = false; pause(true); }), snd: b => { save.mute = !save.mute; writeSave(); b.textContent = 'Sound: ' + (save.mute ? 'off' : 'on'); }, menu: () => leaveTo(menu), fb: feedback, hub: toHub });
+  overlay(`<h1>Paused</h1><p style="color:var(--dim)">Saved. You can leave any time and carry on later.</p><div class="btns"><button class="primary" data-k="go">Resume</button><button data-k="how">How to play</button><button data-k="ask">Ask Pandora</button><button data-k="snd">Sound: ${save.mute ? 'off' : 'on'}</button><button data-k="menu">Main menu</button><button class="onl" data-k="fb">Send feedback</button><button class="onl" data-k="hub">Back to hub</button></div>`,
+    { go: () => pause(false), how: () => howTo(() => { G.paused = false; pause(true); }), ask: () => askPandora(() => { G.paused = false; pause(true); }, { match: 1 }), snd: b => { save.mute = !save.mute; writeSave(); b.textContent = 'Sound: ' + (save.mute ? 'off' : 'on'); }, menu: () => leaveTo(menu), fb: feedback, hub: toHub });
 }
 function feedback() { if (window.Hub && Hub.openFeedback) Hub.openFeedback('pandorasdeck'); }
 function toHub() { writeSave(); if (window.ONLINE) ONLINE.exit(); }
@@ -269,8 +271,8 @@ function menu() {
     <div class="side"><div class="btns">${save.run ? `<button class="primary" data-k="cont">Continue against ${esc(lc(rivalOf(save.run.mode.who).name))}</button>` : ''}
     <button class="${save.run ? '' : 'primary'}" data-k="play">${fresh ? 'Learn to play' : opening ? `Lesson ${n + 1}: ${esc(RIVALS[n].title)}` : nx ? (Object.keys(save.camp).length ? 'Continue the journey' : 'Begin the journey') : 'Free play'}</button>
     ${fresh ? '' : (opening || !nx ? '<button data-k="jr">The journey</button>' : '') + (free() && !nx && !opening ? '' : `<button data-k="map">${free() ? 'Free play' : 'Lessons'}</button>`)}${free() ? '<button data-k="decks">My decks and cards</button>' : ''}</div>
-    <div class="sml"><button class="quiet" data-k="how">How to play</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : '<button class="quiet" data-k="book">Journal</button>'}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
-    { cont: resumeMatch, map: mapScreen, jr: journeyScreen, book: journalScreen, decks: deckScreen, how: () => howTo(closeOv), skip: skipAll, fb: feedback, hub: toHub,
+    <div class="sml"><button class="quiet" data-k="how">How to play</button><button class="quiet" data-k="ask">Ask Pandora</button>${fresh ? '<button class="quiet" data-k="skip">I know how to play</button>' : '<button class="quiet" data-k="book">Journal</button>'}<button class="quiet onl" data-k="fb">Send feedback</button><button class="quiet onl" data-k="hub">Back to hub</button></div></div></div>`,
+    { cont: resumeMatch, map: mapScreen, jr: journeyScreen, book: journalScreen, decks: deckScreen, how: () => howTo(closeOv), ask: () => askPandora(closeOv, {}), skip: skipAll, fb: feedback, hub: toHub,
       play: () => opening ? replaceRun(() => startMatch({ kind: 'lesson', who: RIVALS[n].id })) : nx ? journeyScreen() : mapScreen() });
   for (const c of $('screen').querySelectorAll('.fan .c')) { c.tabIndex = -1; c.style.pointerEvents = 'none'; }
 }
@@ -300,7 +302,7 @@ function mapScreen() {
       vs: b => { if (deckProblem()) return; replaceRun(() => startMatch({ kind: 'rival', who: b.dataset.r, level: save.level || 0 })); } });
 }
 function deckProblem() {
-  const e = PD.check(activeDeck().cards); if (!e) return false;
+  const e = PD.check(activeDeck().cards, cap()); if (!e) return false;
   overlay(`<h1>Your deck isn't ready</h1><p>${esc(activeDeck().name)}: ${esc(e)}.</p><div class="btns"><button class="primary" data-k="d">Fix it</button><button data-k="x">Close</button></div>`, { d: () => { closeOv(); editDeck(activeDeck()); }, x: closeOv }); return true;
 }
 
@@ -322,10 +324,10 @@ function journeyScreen() {       // one illustrated map; the stops are buttons l
 }
 function fitMap() { const b = $('mapbox'); if (!b) return; const u = b.clientWidth / PD.MAP.W; b.style.setProperty('--tk', Math.round(Math.max(36, 46 * u)) + 'px'); b.style.setProperty('--lb', Math.max(10, 10.5 * u).toFixed(1) + 'px'); }
 function stopIntro(f) {
-  const d = activeDeck(), e = PD.check(d.cards), l = LANDS[f.k], done = save.camp[f.id];
+  const d = activeDeck(), e = PD.check(d.cards, cap()), l = LANDS[f.k], done = save.camp[f.id];
   overlay(`<div class="pfb">${faceOf(f)}</div><h1>${esc(f.name)}</h1><p style="color:var(--dim)">${f.boss ? (LANDS[f.k + 1] ? 'Guardian of ' + esc(l.name) : 'The last one in the box') : `${esc(l.name)}, stop ${f.j + 1} of ${l.all.length}`} · plays ${LEVELS[f.lv]}</p><p>“${esc(f.hi)}”</p>
     ${f.twist ? `<p class="rule"><b>${f.boss ? "The guardian's rule" : 'Here'}:</b> ${esc(f.twist)}</p>` : ''}
-    <p style="color:var(--dim)">${done ? 'Already beaten. Play again for fun: cards are won in free play.' : f.boss ? `Win to earn <b style="color:var(--ink)">${esc(BY[f.card].name)}</b>, a card nobody else has.` : 'Win to earn one of their cards.'}<br>Your deck: <b style="color:var(--ink)">${esc(d.name)}</b>${e ? ` <span style="color:#ffb39c">(${esc(e)})</span>` : ''}</p>
+    <p style="color:var(--dim)">${done ? 'Already beaten. Play again for fun: cards are won in free play.' : f.boss ? `Win to earn <b style="color:var(--ink)">${esc(BY[f.card].name)}</b>, a card nobody else has${LANDS[f.k + 1] ? ', and 2 more deck points' : ''}.` : 'Win to earn one of their cards.'}<br>Your deck: <b style="color:var(--ink)">${esc(d.name)}</b>${e ? ` <span style="color:#ffb39c">(${esc(e)})</span>` : ''}</p>
     <div class="btns"><button class="primary" data-k="go">Start</button><button data-k="dk">Change my deck</button><button data-k="x">Back</button></div>`,
     { go: () => { if (deckProblem()) return; replaceRun(() => startMatch({ kind: 'stop', who: f.id, level: f.lv })); }, dk: () => { closeOv(); deckScreen(); }, x: closeOv });
 }
@@ -342,8 +344,8 @@ function journalScreen() {
 function deckScreen() {
   status('building a deck'); const own = CARDS.filter(c => save.coll[c.id]).length;
   screen(`<div class="wrap"><div class="top"><button data-k="back">Menu</button><h2>My decks</h2><button data-k="map">Rivals</button></div><p>You have ${own} of ${CARDS.length} different cards.</p>
-    <div class="list">${save.decks.map(d => { const e = PD.check(d.cards), on = d === activeDeck(), f = {}; d.cards.forEach(i => { const k = BY[i].fam; if (k !== 'any') f[k] = (f[k] || 0) + 1; }); const top = Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => FAMS[x[0]].name).join(' and ');
-      return `<div class="dk ${on ? 'on' : ''}"><div><h3>${esc(d.name)}</h3><p>${top || 'Empty'} · ${PD.points(d.cards)} of 60 points${e ? ` · <span style="color:#ffb39c">${esc(e)}</span>` : ''}</p></div><div class="btns">${on ? '<button disabled style="opacity:.8">In use</button>' : `<button class="primary" data-k="use" data-d="${d.id}">Use this</button>`}<button data-k="edit" data-d="${d.id}">Change</button>${save.decks.length > 1 ? `<button class="quiet" data-k="del" data-d="${d.id}">Delete</button>` : ''}</div></div>`; }).join('')}</div>
+    <div class="list">${save.decks.map(d => { const e = PD.check(d.cards, cap()), on = d === activeDeck(), f = {}; d.cards.forEach(i => { const k = BY[i].fam; if (k !== 'any') f[k] = (f[k] || 0) + 1; }); const top = Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => FAMS[x[0]].name).join(' and ');
+      return `<div class="dk ${on ? 'on' : ''}"><div><h3>${esc(d.name)}</h3><p>${top || 'Empty'} · ${PD.points(d.cards)} of ${cap()} points${e ? ` · <span style="color:#ffb39c">${esc(e)}</span>` : ''}</p></div><div class="btns">${on ? '<button disabled style="opacity:.8">In use</button>' : `<button class="primary" data-k="use" data-d="${d.id}">Use this</button>`}<button data-k="edit" data-d="${d.id}">Change</button>${save.decks.length > 1 ? `<button class="quiet" data-k="del" data-d="${d.id}">Delete</button>` : ''}</div></div>`; }).join('')}</div>
     <div class="top">${save.decks.length < 8 ? '<button data-k="new">New deck</button><button data-k="auto">Build one for me</button>' : ''}</div></div>`,
     { back: menu, map: mapScreen, use: b => { save.active = b.dataset.d; writeSave(); deckScreen(); }, edit: b => editDeck(save.decks.find(d => d.id === b.dataset.d)),
       new: () => editDeck(addDeck('New deck', [])), auto: pickLean,
@@ -353,23 +355,46 @@ function addDeck(name, cards) { const d = { id: newId(), name, cards, at: Date.n
 function pickLean() {
   const fs = Object.keys(FAMS).filter(f => f !== 'any').map(f => [f, CARDS.filter(c => c.fam === f).reduce((n, c) => n + (save.coll[c.id] || 0), 0)]).filter(x => x[1] > 2);
   overlay(`<h1>Build one for me</h1><p>Which family should it lean on? I'll use the best of what you own.</p><div class="btns">${fs.map(([f, n]) => `<button data-k="f" data-f="${f}">${FAMS[f].name} (${n} cards)</button>`).join('')}<button class="quiet" data-k="x">Cancel</button></div>`,
-    { x: closeOv, f: b => { closeOv(); editDeck(addDeck(FAMS[b.dataset.f].name + ' deck', PD.autoDeck(save.coll, b.dataset.f))); } });
+    { x: closeOv, f: b => { closeOv(); editDeck(addDeck(FAMS[b.dataset.f].name + ' deck', PD.autoDeck(save.coll, b.dataset.f, cap()))); } });
 }
-function editDeck(d, fam = 'all') {
-  const n = i => d.cards.filter(x => x === i).length;
-  const bar = () => { const e = PD.check(d.cards), p = PD.points(d.cards); $('meter').innerHTML = `<span><b class="${d.cards.length === 20 ? 'ok' : ''}">${d.cards.length}</b> of 20 cards</span><span><b class="${p > 60 ? 'bad' : 'ok'}">${p}</b> of 60 points</span><span class="${e ? 'bad' : 'ok'}">${e ? esc(e) : 'Ready to play'}</span>`; };
-  const list = () => CARDS.filter(c => fam === 'all' ? true : fam === 'in' ? n(c.id) : c.fam === fam).sort((a, b) => (save.coll[b.id] ? 1 : 0) - (save.coll[a.id] ? 1 : 0));
+/* What is wrong with a deck, in plain words (used by the deck builder and by Ask Pandora). */
+function deckWhy(d) {
+  const C = cap(), n = i => d.cards.filter(x => x === i).length, sp = CARDS.flatMap(c => Array(Math.max(0, Math.min(2, save.coll[c.id] || 0) - n(c.id))).fill(c)).sort((a, b) => a.n - b.n);
+  const e = PD.check(d.cards, C), p = PD.points(d.cards), room = C - p, need = 20 - d.cards.length, least = sp.slice(0, Math.max(0, need)).reduce((a, c) => a + c.n, 0), free0 = sp.filter(c => c.n === 0), big = d.cards.map(i => BY[i]).sort((a, b) => b.n - a.n)[0];
+  const why = p > C ? `You are ${p - C} point${p - C > 1 ? 's' : ''} over. Take out a big card${big ? `, like ${big.name} (${big.n})` : ''}, or swap it for something smaller.`
+    : need < 0 ? `That is ${-need} card${need < -1 ? 's' : ''} too many. A deck is exactly 20.`
+    : need > 0 && sp.length < need ? `You need ${need} more card${need > 1 ? 's' : ''}, but you don't own enough yet. Win some in free play.`
+    : need > 0 && least > room ? `You need ${need} more card${need > 1 ? 's' : ''} but only have ${room} point${room === 1 ? '' : 's'} left. ${free0.length ? `Cards that cost 0, like ${free0[0].name}, always fit. Or t` : 'T'}ake out one big card${big ? ` (${big.name} is ${big.n})` : ''} and add two small ones.`
+    : need > 0 ? `${need} more to go, with ${room} point${room === 1 ? '' : 's'} to spend.` : e ? e + '.' : '';
+  return { e, why, p, C, canFix: !!e && sp.length >= need, label: need > 0 && p <= C && least <= room ? 'Finish it for me' : 'Fix it for me' };
+}
+function editDeck(d, fam = 'all', cheap = false) {
+  const n = i => d.cards.filter(x => x === i).length, C = cap(); let undo = null, told = '';
+  const bar = () => {
+    const w = deckWhy(d);
+    $('meter').innerHTML = `<span><b class="${d.cards.length === 20 ? 'ok' : ''}">${d.cards.length}</b> of 20 cards</span><span><b class="${w.p > C ? 'bad' : 'ok'}">${w.p}</b> of ${C} points</span><span class="${w.e ? 'bad' : 'ok'}">${w.e ? esc(w.e) : 'Ready to play'}</span>`;
+    $('fix').innerHTML = (told ? `<p>${esc(told)}</p>` : w.why ? `<p>${esc(w.why)}</p>` : '') + `<div>${w.canFix ? `<button class="primary" data-k="fix">${w.label}</button>` : ''}${undo ? '<button data-k="undo">Undo</button>' : ''}</div>`;
+  };
+  const list = () => CARDS.filter(c => fam === 'all' ? true : fam === 'in' ? n(c.id) : c.fam === fam).sort((a, b) => (save.coll[b.id] ? 1 : 0) - (save.coll[a.id] ? 1 : 0) || (cheap ? a.n - b.n : 0));
   const cell = c => { const o = Math.min(2, save.coll[c.id] || 0); return `<div class="cell" data-c="${c.id}">${card(c.id, { id: 1, cls: o ? '' : ' none' })}${o ? `<div class="stepr"><button data-k="m" aria-label="Remove one ${esc(c.name)}" ${n(c.id) ? '' : 'disabled style="opacity:.35"'}>−</button><span>${n(c.id)}/${o}</span><button data-k="p" aria-label="Add one ${esc(c.name)}" ${n(c.id) < o ? '' : 'disabled style="opacity:.35"'}>+</button></div>` : '<span style="color:var(--dim);font-size:14px;min-height:44px">Not won yet</span>'}</div>`; };
-  screen(`<div class="wrap"><div class="edbar"><div class="l"><input id="dname" maxlength="24" value="${esc(d.name)}" aria-label="Deck name"><button class="primary" data-k="done">Done</button></div><div class="meter" id="meter"></div>
-    <div class="tabs">${[['all', 'All'], ['in', 'In this deck'], ...Object.entries(FAMS).map(([k, f]) => [k, f.name])].map(([k, t]) => `<button data-k="tab" data-f="${k}" class="${k === fam ? 'on' : ''}">${t}</button>`).join('')}</div></div><div class="grid" id="grid">${list().map(cell).join('')}</div></div>`,
-    { done: () => { writeSave(); deckScreen(); }, tab: b => { fam = b.dataset.f; editDeck(d, fam); } });
-  bar(); $('dname').oninput = e => { d.name = e.target.value.trim() || 'My deck'; d.at = Date.now(); writeSave(); };
+  const grid = () => { $('grid').innerHTML = list().map(cell).join(''); };
+  screen(`<div class="wrap"><div class="edbar"><div class="l"><input id="dname" maxlength="24" value="${esc(d.name)}" aria-label="Deck name"><button data-k="ask" aria-label="Ask Pandora">?</button><button class="primary" data-k="done">Done</button></div><div class="meter" id="meter"></div><div class="fix" id="fix"></div>
+    <div class="tabs">${[['all', 'All'], ['in', 'In this deck'], ...Object.entries(FAMS).map(([k, f]) => [k, f.name])].map(([k, t]) => `<button data-k="tab" data-f="${k}" class="${k === fam ? 'on' : ''}">${t}</button>`).join('')}<button data-k="sort" class="${cheap ? 'on' : ''}" aria-pressed="${cheap}">Smallest first</button></div></div><div class="grid" id="grid"></div></div>`,
+    { done: () => { writeSave(); deckScreen(); }, tab: b => editDeck(d, b.dataset.f, cheap), sort: () => editDeck(d, fam, !cheap), ask: () => askPandora(closeOv, { deck: d }) });
+  grid(); bar(); $('dname').oninput = e => { d.name = e.target.value.trim() || 'My deck'; d.at = Date.now(); writeSave(); };
+  $('fix').onclick = e => {
+    const b = e.target.closest('[data-k]'); if (!b) return; SND.tap();
+    if (b.dataset.k === 'undo') { d.cards = undo; undo = null; told = ''; }
+    else { const was = d.cards.slice(), now = PD.fixDeck(d.cards, save.coll, C), diff = (a, z) => { const r = z.slice(); return a.filter(i => { const k = r.indexOf(i); if (k < 0) return true; r.splice(k, 1); return false; }).map(i => BY[i].name); }, out = diff(was, now), inn = diff(now, was);
+      d.cards = now; undo = was; told = (out.length ? `Took out ${out.join(', ')}. ` : '') + (inn.length ? `Added ${inn.join(', ')}.` : '') || 'Nothing needed changing.'; }
+    d.at = Date.now(); writeSave(); grid(); bar();
+  };
   $('grid').onclick = e => {
     const c = e.target.closest('.cell'); if (!c) return; const id = c.dataset.c, b = e.target.closest('[data-k]'); if (!b) { if (e.target.closest('.c')) zoom(id); return; }
     if (b.dataset.k === 'p') d.cards.push(id); else d.cards.splice(d.cards.lastIndexOf(id), 1);
-    SND.tap(); d.at = Date.now(); writeSave(); c.outerHTML = cell(BY[id]); bar();
+    SND.tap(); d.at = Date.now(); undo = null; told = ''; writeSave(); c.outerHTML = cell(BY[id]); bar();
   };
-  if (!save.seen.builder) { save.seen.builder = 1; writeSave(); coach([['This is where you build a deck: exactly 20 cards, and no more than 2 of the same one.'], ["Add up the numbers on your cards. That total can't go over 60, so mix big cards with small clever ones.", '#meter'], ['Tip: pick one or two families that help each other. Tap any card to read it up close.', '#grid .cell']]); }
+  if (!save.seen.builder) { save.seen.builder = 1; writeSave(); coach([['This is where you build a deck: exactly 20 cards, and no more than 2 of the same one.'], [`Add up the numbers on your cards. That total can't go over ${C}, so mix big cards with small clever ones. Every guardian you beat adds 2 more points.`, '#meter'], ['Tip: pick one or two families that help each other. Tap any card to read it up close.', '#grid .cell'], ['Stuck? I will tell you why up here, and Fix it for me sorts it out. You can always undo.', '#fix']]); }
 }
 
 /* ---------- boot ---------- */

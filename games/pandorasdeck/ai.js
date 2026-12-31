@@ -34,17 +34,40 @@
     for (let i = 0; i < N; i++) { const G = guess(S, me), o = loose(G, 1 - me); if (!o) continue; opts.forEach((c, k) => { t[k] += imagine(G, me, c.u, o.u, level === 2); }); }
     return opts[t.indexOf(Math.max(...t))].u;
   }
-  function autoDeck(own, lean) {   // "Build one for me": best legal deck from the cards you own
+  function autoDeck(own, lean, cap = 60) {   // "Build one for me": best legal deck from the cards you own
     const have = Object.entries(own).filter(([i, n]) => BY[i] && n > 0), str = {};
     for (const [i, n] of have) str[BY[i].fam] = (str[BY[i].fam] || 0) + BY[i].w * Math.min(2, n);
     const main = lean || Object.keys(str).filter(f => f !== 'any').sort((a, b) => str[b] - str[a])[0];
     const pool = have.flatMap(([i, n]) => Array(Math.min(2, n)).fill(i)).map(i => ({ i, v: BY[i].w - BY[i].n * .55 + (BY[i].fam === main ? 2.2 : BY[i].fam === 'any' ? .4 : 0) })).sort((a, b) => b.v - a.v).map(x => x.i);
     const d = pool.slice(0, 20), rest = pool.slice(20);
-    for (let guard = 0; guard < 60 && PD.points(d) > 60; guard++) {   // swap the priciest cards for cheaper spares until it fits
+    for (let guard = 0; guard < 60 && PD.points(d) > cap; guard++) {   // swap the priciest cards for cheaper spares until it fits
       const hi = d.reduce((m, x, k) => BY[x].n > BY[d[m]].n ? k : m, 0), r = rest.map((x, k) => [BY[x].n, k]).sort((a, b) => a[0] - b[0])[0]; if (!r || r[0] >= BY[d[hi]].n) break;
       const out = d[hi]; d[hi] = rest.splice(r[1], 1)[0]; rest.push(out);
     }
+    for (let guard = 0; guard < 40 && cap > 60; guard++) {            // points earned on the journey: trade weak cards up for stronger spares that now fit
+      let best = null; const room = cap - PD.points(d);
+      d.forEach((x, k) => rest.forEach((y, j) => { const gain = BY[y].w - BY[x].w; if (gain > 0 && BY[y].n - BY[x].n <= room && (!best || gain > best[2])) best = [k, j, gain]; }));
+      if (!best) break; const out = d[best[0]]; d[best[0]] = rest.splice(best[1], 1)[0]; rest.push(out);
+    }
     return d;
   }
-  Object.assign(root.PD, { choosePlay, chooseDrop: drop, autoDeck });
+  /* The deck builder's "Fix it for me": the fewest changes that make a deck legal. Takes out the biggest cards while it is over,
+     then fills the gaps with the best cards you own that still leave room for the rest. Returns the new list (the old one is untouched). */
+  function fixDeck(cards, own, cap = 60) {
+    const d = cards.filter(i => BY[i]), n = i => d.filter(x => x === i).length, left = i => Math.min(2, own[i] || 0) - n(i), keep = c => c.w - c.n * .55;
+    const dropBig = () => { let k = 0; d.forEach((x, j) => { const a = BY[x], b = BY[d[k]]; if (a.n > b.n || (a.n === b.n && a.w < b.w)) k = j; }); d.splice(k, 1); };
+    for (let g = 0; g < 300; g++) {
+      const extra = d.findIndex(i => n(i) > Math.min(2, own[i] || 0)); if (extra >= 0) { d.splice(extra, 1); continue; }
+      if (d.length > 20) { let k = 0; d.forEach((x, j) => { if (keep(BY[x]) < keep(BY[d[k]])) k = j; }); d.splice(k, 1); continue; }
+      if (PD.points(d) > cap) { dropBig(); continue; }
+      if (d.length === 20) break;
+      const need = 20 - d.length, room = cap - PD.points(d), pool = CARDS.filter(c => left(c.id) > 0), costs = pool.flatMap(c => Array(left(c.id)).fill(c.n)).sort((a, b) => a - b);
+      if (costs.length < need) break;                                  // you do not own enough cards yet
+      const fits = c => { const rest = costs.slice(); rest.splice(rest.indexOf(c.n), 1); return c.n + rest.slice(0, need - 1).reduce((a, b) => a + b, 0) <= room; };
+      const pick = pool.filter(fits).sort((a, b) => (b.w - b.n * .2) - (a.w - a.n * .2))[0];
+      if (pick) d.push(pick.id); else if (d.length) dropBig(); else break;
+    }
+    return d;
+  }
+  Object.assign(root.PD, { choosePlay, chooseDrop: drop, autoDeck, fixDeck });
 })(typeof window === 'undefined' ? globalThis : window);

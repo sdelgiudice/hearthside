@@ -83,10 +83,10 @@
   };
   const LIMIT = { size: 20, copies: 2, points: 60 };
   const points = ids => ids.reduce((a, i) => a + BY[i].n, 0);
-  function check(ids) {            // -> null if fine, else a plain-language problem
+  function check(ids, cap = LIMIT.points) {   // -> null if fine, else a plain-language problem. cap grows on the journey (game.js cap())
     if (ids.length !== LIMIT.size) return ids.length < LIMIT.size ? `Add ${LIMIT.size - ids.length} more` : `Remove ${ids.length - LIMIT.size}`;
     const n = {}; for (const i of ids) { if (!BY[i]) return 'Unknown card'; if ((n[i] = (n[i] || 0) + 1) > LIMIT.copies) return `Only ${LIMIT.copies} of ${BY[i].name}`; }
-    const p = points(ids); return p > LIMIT.points ? `${p - LIMIT.points} points over` : null;
+    const p = points(ids); return p > cap ? `${p - cap} point${p - cap > 1 ? 's' : ''} over` : null;
   }
   const deck = o => Object.entries(o).flatMap(([id, n]) => Array(n).fill(id));
   root.PD = Object.assign(root.PD || {}, { FAMS, CARDS: C, BY, WORDS, LIMIT, points, check, deck });

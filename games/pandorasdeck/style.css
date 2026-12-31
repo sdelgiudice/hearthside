@@ -149,3 +149,8 @@ body:not(.port) .menu{grid-template-columns:1fr 1fr;column-gap:30px;max-width:10
 .jl h3{font-size:16px}.jl small{color:var(--gold);font-size:13px}.jl p{font-size:14.5px;line-height:1.3}.jl.un,.jl.un p{color:var(--dim)}.jl .nm{display:none}
 .jl .q{width:60px;height:80px;border-radius:8px;border:2px dashed var(--line);display:grid;place-items:center;font:900 26px Cinzel,Georgia,serif;color:var(--line)}
 @media (max-height:480px){body:not(.port) .menu .btns{grid-template-columns:1fr 1fr;width:min(430px,100%)}body:not(.port) .menu .btns .primary{grid-column:1/-1}}
+.fix{display:grid;gap:6px}.fix:empty{display:none}.fix p{font-size:14.5px;line-height:1.3;background:#f6ecd6;color:#23130f;border-radius:10px;padding:7px 10px}.fix div{display:flex;gap:8px;flex-wrap:wrap}.fix div:empty{display:none}.fix button{padding:7px 14px;min-height:40px;font-size:14px}
+.ask{width:100%;display:grid;gap:8px;text-align:left}.ask .row{display:flex;gap:8px}.ask input{flex:1;min-width:0;font:600 16px Spectral,Georgia,serif;color:#23130f;background:#f6ecd6;border:0;border-radius:12px;padding:10px 12px;min-height:44px;user-select:text;-webkit-user-select:text}
+.ask h3{font-size:14px;color:var(--gold);margin-top:6px}.ask .qs{display:grid;gap:6px}.ask .qs button{text-align:left;font:600 15px/1.25 Spectral,Georgia,serif;padding:9px 12px;min-height:44px}
+.ans{background:#f6ecd6;color:#23130f;border-radius:14px;padding:12px 14px;text-align:left;display:grid;gap:8px;font-size:16px;line-height:1.35;width:100%}.ans b{font-weight:700}
+.edbar .l button[data-k=ask]{padding:0;width:44px;font-size:20px}
