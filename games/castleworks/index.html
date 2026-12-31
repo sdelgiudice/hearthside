@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0c0907">
+<title>Castleworks</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=202612302210">
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud" hidden>
+  <div id="top"><button id="bar" aria-label="Stores and town"></button><button id="bSpeed" aria-label="Speed"></button><button id="bPause" aria-label="Pause and menu">II</button></div>
+  <div id="goals"></div>
+  <div id="advice" role="status"></div>
+  <div id="cards"></div>
+  <div id="bottom"><div id="tray"></div><div id="tabs"></div></div>
+</div>
+<div id="sheet"></div>
+<div id="ov"></div>
+<!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
+<script src="../../config.js?v=202612302210"></script>
+<script src="../../sb.js?v=202612302210"></script>
+<script src="../../api.js?v=202612302210"></script>
+<script src="online.js?v=202612302210"></script>
+<!-- The game -->
+<script src="data.js?v=202612302210"></script>
+<script src="sim.js?v=202612302210"></script>
+<script src="art/art.js?v=202612302210"></script>
+<script src="audio.js?v=202612302210"></script>
+<script src="view.js?v=202612302210"></script>
+<script src="ui.js?v=202612302210"></script>
+<script src="game.js?v=202612302210"></script>
+</body>
+</html>
