@@ -29,8 +29,11 @@ const Sim = (() => {
     /* ramps and decks get one-way sides: you can roll off them, but not through them from below */
     for (const f of h.terrain) if (f.t === 'ramp') { const px = -f.nz, pz = f.nx, L = f.len + (f.top || 0), top = f.h;
       const pt = (d, s) => [f.x + f.nx * d + px * s, f.z + f.nz * d + pz * s], sg = (a, b, t0, t1) => h.segs.push({ x1: a[0], z1: a[1], x2: b[0], z2: b[1], t0, t1, low: true });
-      sg(pt(L, -f.w), pt(L, f.w), top, top);
-      for (const s of [-f.w, f.w]) { sg(pt(0, s), pt(f.len, s), 0, top); if (f.top) sg(pt(f.len, s), pt(L, s), top, top); } }
+      /* A deck with the cup on it has a real rail round its back and sides, as drawn: a ball on the deck bounces off it
+         instead of rolling off the back and getting stuck behind (owner hit this 2026-12-31). Jump ramps stay open. */
+      const cd = (h.cup.x - f.x) * f.nx + (h.cup.z - f.z) * f.nz, cs = (h.cup.z - f.z) * f.nx - (h.cup.x - f.x) * f.nz, rail = f.top && cd >= f.len && cd <= L && cs >= -f.w && cs <= f.w ? top + WALL_H : top;
+      sg(pt(L, -f.w), pt(L, f.w), rail, rail);
+      for (const s of [-f.w, f.w]) { sg(pt(0, s), pt(f.len, s), 0, top); if (f.top) sg(pt(f.len, s), pt(L, s), rail, rail); } }
     if (!h.bounds) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const p of h.green) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
       const m = h.edge === 'wall' ? 1.8 : 3.4; h.bounds = [x0 - m, z0 - m, x1 + m, z1 + m]; }
     return h;
