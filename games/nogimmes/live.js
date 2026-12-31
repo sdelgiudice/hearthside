@@ -18,7 +18,7 @@
 const HECKLES = ['Miss it. Miss it. Miss it.', '*loud cough*', 'My nan hits it harder.', 'Bold. Wrong, but bold.', 'You have got this. You do not.', 'Is that your real grip?', 'Take your time. We are all aging.', 'Choke.', 'That is a gimme. Oh wait.', 'Double it. Coward.', 'Putt it like you owe me money. You do.', 'That read was a guess.', 'Lag it. You always do.', 'I have seen better strokes at the car wash.', 'Hole is the round thing.', 'Screenshotting this.', 'Three-putt incoming.', 'Tell your chips I said hello.', 'Cardigan looks better on me.', 'Rent free. In your head.', 'Read it like a book. A bad one.', 'Pay up.'];
 const LCSS = ['#ff5a4f', '#4aa8ff', '#ffc93a', '#6fe07a'], LHEX = [0xff5a4f, 0x4aa8ff, 0xffc93a, 0x6fe07a];
 const Live = (() => {
-  let room = null, G = null, sims = {}, roll = null, lastRes = null, queued = null, waiting = false, holeKey = '', setup = { course: 'club', ante: 10, bet: 0, fmt: 'stroke' }, list = [], stopWatch = null, wrote = '', hkAt = 0, uiT = 0, sbN = -1, lastSeen = -1, panel = '';
+  let room = null, G = null, sims = {}, roll = null, lastRes = null, queued = null, waiting = false, holeKey = '', honKey = '', setup = { course: 'club', ante: 10, bet: 0, fmt: 'stroke' }, list = [], stopWatch = null, wrote = '', hkAt = 0, uiT = 0, sbN = -1, lastSeen = -1, panel = '';
   const now = () => Date.now(), me = () => room && room.id, seat = id => Math.max(0, G.P.findIndex(p => p.id === id)), nameOf = id => { const p = G.P.find(p => p.id === id); return p ? p.name : '?'; };
   const act = () => G.P.filter(p => !G.out[p.id] && (!G.po || G.po.ids.includes(p.id))), def = () => holesOf(G.course)[G.k], tot = id => (G.sc[id] || []).reduce((a, b) => a + b, 0);
   const gap = id => { const d = G.fmt === 'match' ? (G.hwins[me()] || 0) - (G.hwins[id] || 0) : tot(id) - tot(me()), w = G.win || []; return d || !w.length ? d : w.includes(me()) && !w.includes(id) ? 1 : w.includes(id) && !w.includes(me()) ? -1 : 0; };   // how far I beat them by
@@ -68,6 +68,7 @@ const Live = (() => {
     waiting = false; if (!G || G.ph === 'lobby') return ui();
     const key = G.id + ':' + G.k + ':' + (G.po ? G.po.n : '');
     if (key !== holeKey) { holeKey = key; S.hole = Sim.prep(def()); S.hi = holeIndex(S.hole.id); View.loadHole(S.hole); S.clock = 0; sims = {}; lastSeen = -1; Snd.music('live'); }
+    if (G.ph === 'play' && G.turn && honKey !== key && G.P.every(p => G.balls[p.id][3] === 0)) { honKey = key; if (G.k > 0 || G.po) sayText(G.turn === me() ? 'You have the honors. Lowest score on the last hole tees off first.' : nameOf(G.turn) + ' has the honors.'); }
     const h = S.hole; sims = {};
     for (const p of G.P) { const b = G.balls[p.id]; if (G.out[p.id]) continue; if (b[3] === 1) sims[p.id] = Sim.create(h, b[0], b[1]); else if (b[3] === 0 && G.turn === p.id && G.ph === 'play') sims[p.id] = Sim.create(h, h.tee.x, h.tee.z); }
     const mine = G.ph === 'play' && G.turn === me(); S.sim = sims[G.turn] || Sim.create(h, h.cup.x, h.cup.z); S.sim.clock = S.clock;
@@ -90,10 +91,16 @@ const Live = (() => {
   function beginHole(k) { G.k = k; G.turn = null; G.stake = G.ante; G.dbl = []; G.rdy = {}; G.sb = {}; for (const p of G.P) G.balls[p.id] = [0, 0, 0, 0]; if (G.ante) { G.ph = 'bet'; G.until = now() + 12000; } else { G.ph = 'play'; setTurn(); } }
   function tryEndBet() { if (G.ph === 'bet' && act().every(p => G.rdy[p.id])) endBet(); }
   function endBet() { for (const p of act()) { G.net[p.id] -= G.stake; G.pot += G.stake; } G.ph = 'play'; setTurn(); }
+  /* Honors: the lowest score on the hole just played tees off first. A tie there is settled by the hole before, and so on
+     back to the first tee, where it is the order people sat down in. Worked out from the scores, so nothing extra is stored. */
+  function honors() {
+    const L = G.po && G.po.last, sd = id => L && isInt(L[id], 1, 8) ? L[id] : 0;
+    return G.P.slice().sort((a, b) => { let d = sd(a.id) && sd(b.id) ? sd(a.id) - sd(b.id) : 0; const x = G.sc[a.id] || [], y = G.sc[b.id] || []; for (let i = Math.min(x.length, y.length) - 1; i >= 0 && !d; i--) d = x[i] - y[i]; return d || seat(a.id) - seat(b.id); });
+  }
   function setTurn() {
     const h = Sim.prep(def()), A = act().filter(p => G.balls[p.id][3] < 2); if (!A.length) return endHole();
     const n = G.P.length; let next = null;
-    for (let i = 0; i < n && !next; i++) { const p = G.P[(G.k + i) % n]; if (A.includes(p) && G.balls[p.id][3] === 0) next = p; }       // tee off in a rotating order
+    for (const p of honors()) if (!next && A.includes(p) && G.balls[p.id][3] === 0) next = p;       /* tee off by honors */
     if (!next) { let far = -1; for (const p of A) { const b = G.balls[p.id], d = Math.hypot(h.cup.x - b[0], h.cup.z - b[1]); if (d > far) { far = d; next = p; } } }   // then farthest from the cup
     const b = G.balls[next.id], x = b[3] ? b[0] : h.tee.x, z = b[3] ? b[1] : h.tee.z;
     G.turn = next.id; G.n++; G.sb = {}; G.d = +Math.hypot(h.cup.x - x, h.cup.z - z).toFixed(2); G.until = now() + 45000;
