@@ -49,7 +49,22 @@ function famClean(p) {               // a family pack as the rules want it: blan
   return { cats, fin };
 }
 function famSrc(p) { const F = famClean(p), m = {}; for (const c of F.cats) m[c.i] = c; return { cat: i => m[i], final: () => F.fin, daily: () => [] }; }
-function srcFor(g) { if (g.pack === 'family') { const p = save.fam.find(f => f.id === g.famId); return p ? famSrc(p) : null; } return builtin(g.pack); }
+/* AI boards (game night only): written on the server by the hub's quiz function, read back by id once they're done.
+   Every phone in the game loads the board, so whichever one becomes the judge can carry on. */
+const AIB = {}, aiFail = {}; let aiSeq = 0;
+function aiSrc(id) { const b = AIB[id]; if (!b) return null; const m = {}; b.cats.forEach((c, i) => { m[String(i)] = c; }); return { cat: i => m[i], final: () => b.final, daily: () => [] }; }
+function aiWatch(id) {
+  if (id == null || AIB[id] || aiFail[id] || aiWatch.on === id || !window.Hub || !Hub.quizBoard) return; aiWatch.on = id; const t0 = Date.now();
+  const look = async () => {
+    if (aiWatch.on !== id) return; let r = null; try { r = await Hub.quizBoard(id); } catch (e) {}
+    if (r && r.status === 'done' && r.board && Array.isArray(r.board.cats)) { AIB[id] = r.board; aiWatch.on = null; aiSeq++; if (G && G.o && G.o.aiId === id && amJudge() && !X && G.ph !== 'lobby' && G.ph !== 'over') adopt(); render(); return; }
+    if ((r && r.status === 'failed') || Date.now() - t0 > 240000) { aiFail[id] = (r && r.note) || 'That board took too long. Try again.'; aiWatch.on = null; aiSeq++; render(); return; }
+    setTimeout(look, 2500);
+  };
+  look();
+}
+const isAI = g => !!g && (g.pack === 'ai' || (g.o && g.o.pack === 'ai'));
+function srcFor(g) { if (isAI(g)) return aiSrc(g.o.aiId); if (g.pack === 'family') { const p = save.fam.find(f => f.id === g.famId); return p ? famSrc(p) : null; } return builtin(g.pack); }
 function loadPack(pack) {
   if (window.BZPACK && BZPACK[pack]) return Promise.resolve(true);
   return new Promise(res => { const s = document.createElement('script'); s.src = 'packs/' + pack + '.js'; s.onload = () => res(!!(window.BZPACK && BZPACK[pack])); s.onerror = () => res(false); document.head.appendChild(s); });
@@ -102,27 +117,29 @@ setInterval(() => {
 }, 100);
 
 function markSeen(g) {
-  if (!g.rounds || g.pack === 'family') return;
+  if (!g.rounds || g.pack === 'family' || g.pack === 'ai') return;
   const L = save.seen[g.pack] = save.seen[g.pack] || [];
   for (const r of g.rounds) for (const c of r.cats) if (L.indexOf(c.i) < 0) L.push(c.i);
   if (g.finalId != null) { const F = save.seen.fin = save.seen.fin || []; if (F.indexOf(g.finalId) < 0) F.push(g.finalId); }
   const all = (builtin(g.pack) && BZPACK[g.pack].cats.length) || 0;
   if (all && L.length > all - 12) save.seen[g.pack] = L.slice(-Math.floor(all / 3));      // nearly everything seen: let the oldest come round again
 }
-function pickFinal(pack, seedG, seenFin) {
-  const F = (window.BZPACK && BZPACK[pack] && BZPACK[pack].finals) || []; if (!F.length) return null;
+function pickFinal(pack, seedG, seenFin, boards) {     // not one whose answer is already on tonight's boards
+  let F = (window.BZPACK && BZPACK[pack] && BZPACK[pack].finals) || []; if (!F.length) return null;
+  const src = builtin(pack), on = []; for (const ids of boards || []) for (const i of ids) for (const q of src.cat(i).c) on.push(BZ.norm(q.a), BZ.norm(q.q));
+  const ok = F.filter(f => { const a = BZ.norm(f.a); return !on.some(t => t === a || (a.length >= 5 && t.indexOf(a) >= 0)); }); if (ok.length) F = ok;
   const S2 = new Set(seenFin || []), fresh = F.filter(f => !S2.has(f.i)), L = fresh.length ? fresh : F;
   return L[Math.floor(BZ.rnd(seedG) * L.length)].i;
 }
 function deal(pack, len, seen, typed) {      // typed games only use sets whose answers are short enough to type (pub sets are marked ty)
   const seedG = { rs: (Math.random() * 2 ** 31) | 0 }, list = BZPACK[pack].cats.filter(c => !typed || c.ty !== 0);
-  return { boards: BZ.deal(seedG, list.map(c => ({ i: c.i, n: c.n, t: c.t })), seen, len), seedG };
+  return { boards: BZ.deal(seedG, list.map(c => ({ i: c.i, n: c.n, t: c.t, a: c.c.map(q => BZ.norm(q.a)), x: c.c.map(q => BZ.norm(q.q)).join(' | ') })), seen, len), seedG };
 }
 
 async function startSolo(pack, len, typed) {
   if (!(await loadPack(pack))) return note('That pack could not be loaded. Check your connection.');
   const d = deal(pack, len, save.seen[pack], typed), src = builtin(pack);
-  const g = BZ.newGame({ mode: 'solo', pack, typed, pen: PACKS[pack].pen, len, seed: d.seedG.rs, players: [me], boards: d.boards, final: pickFinal(pack, d.seedG, save.seen.fin) }, src);
+  const g = BZ.newGame({ mode: 'solo', pack, typed, pen: PACKS[pack].pen, len, seed: d.seedG.rs, players: [me], boards: d.boards, final: pickFinal(pack, d.seedG, save.seen.fin, d.boards) }, src);
   g.gid = newId(); G = g; X = BZ.ctx(G, src); X.here = null; markSeen(G); save.plays++; paused = false; S = { screen: 'game' }; writeSave(); render(); status('solo');
 }
 function resumeSolo() {
@@ -161,7 +178,7 @@ function watch() { if (stopWatch || !window.Hub || !Hub.watchMatches) return; st
 function unwatch() { if (stopWatch) { stopWatch(); stopWatch = null; } }
 function enter(r, lobby) {
   if (!r) return note('Live play is not available right now.');
-  room = r; G = lobby || null; X = null; seenAll = {}; S = { screen: 'game', rs: 'connecting' }; unwatch(); status('live');
+  room = r; G = lobby || null; X = null; seenAll = {}; S = { screen: 'game', rs: 'connecting' }; unwatch(); status('live'); if (isAI(G)) aiWatch(G.o.aiId);
   r.on('status', (s, why) => {
     S.rs = s;
     if (s === 'full' || s === 'started' || s === 'gone' || s === 'closed') { const msg = { full: 'That game is full.', started: 'That game has already started.', gone: 'That game is no longer there.' }[s]; if (room === r) { room = null; G = null; X = null; S = { screen: 'night' }; watch(); if (msg) note(msg); } }
@@ -178,12 +195,13 @@ function enter(r, lobby) {
   });
   render();
 }
-function sendSeen() { if (!room || !G || !G.o || G.o.pack === 'family') return; room.send('seen', (save.seen[G.o.pack] || []).concat(save.seen.fin || []).slice(-900)); }
+function sendSeen() { if (!room || !G || !G.o || G.o.pack === 'family' || G.o.pack === 'ai') return; room.send('seen', (save.seen[G.o.pack] || []).concat(save.seen.fin || []).slice(-900)); }
 function recv(g) {
   if (!g || typeof g !== 'object' || !g.ph) return;
   if (X && amJudge() && G && g.gid === G.gid && (g.n || 0) <= (G.n || 0)) return;        // my own copy is newer
   const fresh = !G || g.gid !== G.gid; G = g; X = null;
   if (fresh) { sendSeen(); if (g.o && PACKS[g.o.pack] && PACKS[g.o.pack].lazy) loadPack(g.o.pack); }
+  if (isAI(g)) aiWatch(g.o.aiId);
   if (amJudge() && g.ph !== 'lobby' && g.ph !== 'over') adopt();
   render();
 }
@@ -194,10 +212,10 @@ function adopt() {                    // this device is now the judge of a game 
 function takeOver() { if (!G) return; if (G.host && G.host !== me.id) return; if (G.ph === 'lobby' || G.ph === 'over') return publish(); if (!X) adopt(); render(); }
 async function openNight(o) {
   if (!window.Hub || !Hub.openMatch) return note('Open Buzzed In from Hearthside to play live.');
-  if (o.pack !== 'family' && !(await loadPack(o.pack))) return note('That pack could not be loaded.');
+  if (o.pack !== 'family' && o.pack !== 'ai' && !(await loadPack(o.pack))) return note('That pack could not be loaded.');
   const fam = o.pack === 'family' ? save.fam.find(f => f.id === o.famId) : null;
-  const title = (fam ? fam.n : PACKS[o.pack].n) + ' · ' + (o.len === 2 ? 'Full' : 'Quick');
-  const lobby = { ph: 'lobby', gid: newId(), n: 0, o: { pack: o.pack, typed: o.typed, len: o.len, name: fam ? fam.n : PACKS[o.pack].n }, host: fam ? me.id : null, famId: fam ? fam.id : null };
+  const pname = fam ? fam.n : o.pack === 'ai' ? 'AI board' : PACKS[o.pack].n, title = pname + ' · ' + (o.len === 2 ? 'Full' : 'Quick');
+  const lobby = { ph: 'lobby', gid: newId(), n: 0, o: { pack: o.pack, typed: o.typed, len: o.len, name: pname, aiId: o.aiId == null ? null : o.aiId, level: o.level || null }, host: fam ? me.id : null, famId: fam ? fam.id : null };
   enter(Hub.openMatch(GAME, { seats: fam ? 7 : 6, title, info: {} }), lobby);
 }
 function startNight() {
@@ -209,11 +227,15 @@ function startNight() {
     const p = save.fam.find(f => f.id === G.famId), F = p && famClean(p); if (!F || !F.cats.length) return note('That pack has no finished clues yet.');
     src = famSrc(p); const ids = F.cats.map(c => c.i), boards = ids.length > 6 && o.len === 2 ? [ids.slice(0, 6), ids.slice(6, 12)] : [ids.slice(0, 6)];
     g = BZ.newGame({ mode: 'live', pack: 'family', typed: !!p.typed, pen: true, len: boards.length, seed: (Math.random() * 2 ** 31) | 0, players, boards, final: F.fin ? 0 : null, host: me.id }, src);
+  } else if (o.pack === 'ai') {
+    const b = AIB[o.aiId]; src = aiSrc(o.aiId); if (!b || !src) return note('The board is still being written.');
+    const ids = b.cats.map((c, i) => String(i)), boards = ids.length > 6 && o.len === 2 ? [ids.slice(0, 6), ids.slice(6, 12)] : [ids.slice(0, 6)];
+    g = BZ.newGame({ mode: 'live', pack: 'ai', typed: !!o.typed, pen: o.level !== 'kids', len: boards.length, seed: (Math.random() * 2 ** 31) | 0, players, boards, final: b.final ? 0 : null }, src);
   } else {
     src = builtin(o.pack); if (!src) return note('Still loading that pack. Try again in a moment.');
     let seen = (save.seen[o.pack] || []).concat(save.seen.fin || []); for (const k in seenAll) seen = seen.concat(seenAll[k]);
     const d = deal(o.pack, o.len, seen, o.typed);
-    g = BZ.newGame({ mode: 'live', pack: o.pack, typed: o.typed, pen: PACKS[o.pack].pen, len: o.len, seed: d.seedG.rs, players, boards: d.boards, final: pickFinal(o.pack, d.seedG, seen) }, src);
+    g = BZ.newGame({ mode: 'live', pack: o.pack, typed: o.typed, pen: PACKS[o.pack].pen, len: o.len, seed: d.seedG.rs, players, boards: d.boards, final: pickFinal(o.pack, d.seedG, seen, d.boards) }, src);
   }
   g.gid = newId(); g.o = o; g.famId = G.famId || null; G = g; X = BZ.ctx(G, src); X.here = hereSet(); room.lock(true); changed();
 }
@@ -243,14 +265,14 @@ function render() {
   }
   // keep what someone is typing, and where the cursor is, across a redraw
   const keep = {}, act0 = document.activeElement && document.activeElement.id; view.querySelectorAll('input[id],textarea[id],select[id]').forEach(e => { keep[e.id] = e.value; });
-  const key = S.screen + '|' + (G ? G.gid + '|' + G.n + '|' + (room ? S.rs + room.players().map(p => p.id + (p.away ? 'a' : '')).join() + room.host : '') : '') + '|' + (S.k || 0) + '|' + bz.sent + bz.seq + '|' + paused;
+  const key = S.screen + '|' + (G ? G.gid + '|' + G.n + '|' + (room ? S.rs + room.players().map(p => p.id + (p.away ? 'a' : '')).join() + room.host : '') : '') + '|' + (S.k || 0) + '|' + bz.sent + bz.seq + '|' + paused + '|' + aiSeq;
   if (key !== lastKey || !inGame) {
     lastKey = key;
     view.innerHTML = (top ? `<div class="s-top">${top}</div>` : '') + `<div class="s-rest${split ? ' split' : ''}">${rest}</div>`;
     for (const id in keep) { const e = $(id); if (e && e.dataset.keep !== '0') e.value = keep[id]; }
     if (act0 && act0 !== 'ans' && $(act0)) { try { $(act0).focus({ preventScroll: true }); } catch (e) {} }
   }
-  const pk = inGame ? (G.pack || (G.o && G.o.pack)) : null;                 // each pack has its own look; menus and family packs keep the basement
+  let pk = inGame ? (G.pack || (G.o && G.o.pack)) : null; if (pk === 'ai') pk = G.o && G.o.level === 'kids' ? 'kids' : 'ai';                 // each pack has its own look; menus and family packs keep the basement
   if (pk !== render0.pk) { render0.pk = pk; document.body.classList.toggle('pk-pub', pk === 'pub'); document.body.classList.toggle('pk-kids', pk === 'kids'); }
   $('title').innerHTML = title ? `<span class="tape">${title}</span>` : '';
   $('bPause').hidden = !inGame;
@@ -267,12 +289,13 @@ function drawGame() {
   }
   if (!g || !g.ph) return { title: 'Game night', top: '', rest: `<div class="stage"><div class="say">Joining…</div>${btn('menu', 'Main menu', 'plain')}</div>` };
   if (g.ph === 'lobby') {
-    const L = room.players(), need = g.host ? 2 : 2, canStart = amJudge();
+    const L = room.players(), need = g.host ? 2 : 2, canStart = amJudge(), ai = g.o.pack === 'ai', aiReady = !ai || !!AIB[g.o.aiId], aiBad = ai && aiFail[g.o.aiId];
     title = esc(g.o.name) + ' · ' + (g.o.len === 2 ? 'Full' : 'Quick');
-    rest = `<div class="stage"><div class="say">Game night</div><p class="sub">${g.o.pack === 'family' ? (g.host === me.id ? 'Your family pack. You host and sit out.' : 'A family pack. ' + name(g.host) + ' wrote it and hosts.') : esc(PACKS[g.o.pack].d)}${g.o.pack === 'pub' ? (g.o.typed ? ' Typed answers.' : ' Four choices.') : ''}</p>
+    rest = `<div class="stage"><div class="say">Game night</div><p class="sub">${g.o.pack === 'family' ? (g.host === me.id ? 'Your family pack. You host and sit out.' : 'A family pack. ' + name(g.host) + ' wrote it and hosts.') : ai ? 'A fresh board written by AI for tonight. ' + ({ kids: 'Kids level, no points lost.', family: 'Family level.', buffs: 'Trivia buff level.' }[g.o.level] || '') : esc(PACKS[g.o.pack].d)}${g.o.pack === 'pub' || ai ? (g.o.typed ? ' Typed answers.' : ' Four choices.') : ''}</p>
+      ${ai ? `<div class="panel"><b>${aiBad ? esc(aiBad) : aiReady ? 'The board is ready.' : 'The AI is writing and checking your board. This takes about a minute…'}</b></div>` : ''}
       <div class="rank">${L.map(p => `<div class="try"><span>${esc(p.name)}${p.me ? ' (you)' : ''}</span><b>${g.host === p.id ? 'host' : p.away ? 'away' : 'ready'}</b></div>`).join('')}</div>
       <p class="sub small">Others join from the Hearthside TV, or from Game night in this game.${room.code ? ' Code ' + esc(room.code) + '.' : ''}</p>
-      ${canStart ? btn('start', 'Start the game', 'primary', L.length < need ? 'disabled' : '') : `<p class="say">Waiting for ${g.host ? name(g.host) : 'the host'} to start</p>`}${btn('menu', 'Leave', 'plain')}</div>`;
+      ${canStart ? btn('start', 'Start the game', 'primary', L.length < need || !aiReady ? 'disabled' : '') : `<p class="say">Waiting for ${g.host ? name(g.host) : 'the host'} to start</p>`}${btn('menu', 'Leave', 'plain')}</div>`;
     return { title, top, rest, typing };
   }
   if (g.host && room && !room.players().some(p => p.id === g.host && !p.away) && g.ph !== 'over')
@@ -294,7 +317,7 @@ function drawGame() {
     if (g.mode === 'solo') extra = `<p class="sub">Your best in ${esc(PACKS[g.pack].n)}: ${num(save.best[g.pack])}</p>`;
     rest = `<div class="stage scroll"><div class="say">${g.mode === 'live' ? (g.win.length > 1 ? 'A tie!' : name(g.win[0]) + (g.win[0] === me.id ? ' win!' : ' wins!')) : g.mode === 'daily' ? 'Daily board done' : 'Game over'}</div>
       <div class="rank">${order.map(id => `<div class="try"><span>${name(id)}</span><b>${num(g.sc[id])}</b></div>`).join('')}</div>${extra}
-      ${g.mode === 'live' ? (amJudge() ? btn('again', 'Play again', 'primary') : '<p class="sub">The host can start another game.</p>') : g.mode === 'solo' ? btn('solo', 'Play again', 'primary') : btn('daily', 'See today\'s scores', 'primary')}${btn('menu', 'Main menu', 'plain')}</div>`;
+      ${g.mode === 'live' ? (g.pack === 'ai' ? '<p class="sub">For another AI board, start a new game from Game night.</p>' : amJudge() ? btn('again', 'Play again', 'primary') : '<p class="sub">The host can start another game.</p>') : g.mode === 'solo' ? btn('solo', 'Play again', 'primary') : btn('daily', 'See today\'s scores', 'primary')}${btn('menu', 'Main menu', 'plain')}</div>`;
     return { title, top, rest, typing };
   }
   if (g.ph === 'fbet' || g.ph === 'fclue' || g.ph === 'freveal') {
@@ -368,8 +391,13 @@ const SCREENS = {
   },
   night() {
     watch(); const p = S.pack || 'classic', len = S.len || 1, fams = save.fam.filter(f => famClean(f).cats.length);
+    if (S.quota === undefined && window.Hub && Hub.quizQuota) { S.quota = null; Hub.quizQuota().then(q => { if (S.screen === 'night') { S.quota = q || null; render(); } }).catch(() => {}); }
+    const Q = S.quota || {}, aiOn = !!(Q.on && window.Hub && Hub.quizStart);
     return { title: 'Game night', html: `<div class="panel"><h2>Join a game</h2>${matches.length ? matches.map(m => btn('join', esc(m.host) + '\'s game <small>' + esc(m.title) + ' · ' + m.players + ' in</small>', m.full ? '' : 'primary', `data-code="${esc(m.code)}" ${m.full ? 'disabled' : ''}`)).join('') : '<span class="dim">Nobody has a game open right now.</span>'}</div>
-      <div class="panel"><h2>Or start one</h2>${Object.keys(PACKS).map(k => btn('setpack', esc(PACKS[k].n) + ' <small>' + esc(PACKS[k].d) + '</small>', k === p ? 'on' : '', `data-p="${k}"`)).join('')}${fams.map(f => btn('setpack', esc(f.n) + ' <small>Your family pack. You host and sit out.</small>', p === 'fam:' + f.id ? 'on' : '', `data-p="fam:${esc(f.id)}"`)).join('')}</div>
+      <div class="panel"><h2>Or start one</h2>${Object.keys(PACKS).map(k => btn('setpack', esc(PACKS[k].n) + ' <small>' + esc(PACKS[k].d) + '</small>', k === p ? 'on' : '', `data-p="${k}"`)).join('')}${fams.map(f => btn('setpack', esc(f.n) + ' <small>Your family pack. You host and sit out.</small>', p === 'fam:' + f.id ? 'on' : '', `data-p="fam:${esc(f.id)}"`)).join('')}${aiOn ? btn('setpack', 'AI board <small>' + (Q.pot_empty ? 'This month\'s budget is used up' : Q.left > 0 ? 'Pick the topics. ' + Q.left + ' left today' : 'No more today') + '</small>', p === 'ai' ? 'on' : '', 'data-p="ai"' + (Q.pot_empty || Q.left < 1 ? ' disabled' : '')) : ''}</div>
+      ${p === 'ai' ? `<div class="panel"><h2>Topics</h2><span class="small dim">Type up to six, like "90s cartoons" or "Italian food". Leave some blank and the AI picks.</span>${[0, 1, 2, 3, 4, 5].map(i => `<label class="field"><input id="ai-t${i}" maxlength="40" placeholder="Topic ${i + 1} (optional)" autocomplete="off"></label>`).join('')}</div>
+      <div class="panel"><h2>Level</h2><div class="rowb">${[['kids', 'Kids'], ['family', 'Family'], ['buffs', 'Trivia buffs']].map(([k, n]) => btn('ailevel', n, (S.level || 'family') === k ? 'on' : '', `data-v="${k}"`)).join('')}</div></div>
+      <div class="panel"><h2>Answers</h2><div class="rowb">${btn('aityped', 'Type them', S.aiTyped !== false ? 'on' : '', 'data-v="1"')}${btn('aityped', 'Four choices', S.aiTyped === false ? 'on' : '', 'data-v="0"')}</div><span class="small dim">AI clues can be wrong now and then. Each board is double-checked, and the Challenge vote covers the rest.</span></div>` : ''}
       ${p === 'pub' ? `<div class="panel"><h2>Answers</h2><div class="rowb">${btn('pubtyped', 'Four choices', save.set.pubTyped ? '' : 'on', 'data-v="0"')}${btn('pubtyped', 'Type them', save.set.pubTyped ? 'on' : '', 'data-v="1"')}</div></div>` : ''}
       <div class="panel"><h2>How long?</h2><div class="rowb">${btn('setlen', 'Quick', len === 1 ? 'on' : '', 'data-l="1"')}${btn('setlen', 'Full', len === 2 ? 'on' : '', 'data-l="2"')}</div><span class="small dim">${len === 1 ? 'One board and a final clue. About 20 minutes.' : 'Two boards and a final clue. About 40 minutes.'}</span></div>
       ${btn('gonight', 'Open the game', 'primary')}${back}` };
@@ -411,7 +439,7 @@ const SCREENS = {
       <h2>Questions</h2><p>The Classic, Kids and Daily clues were written for this game.</p>
       <p>The Pub trivia pack uses questions from these free collections, edited and filtered for this game. They are shared under the licenses shown, and our edited versions of them are shared under the same licenses:</p>
       <ul><li>Open Trivia Database, opentdb.com, by its contributors. Creative Commons Attribution-ShareAlike 4.0.</li><li>OpenTriviaQA, github.com/uberspot/OpenTriviaQA, by its contributors. Creative Commons Attribution-ShareAlike 4.0.</li></ul>
-      <p>License text: creativecommons.org/licenses/by-sa/4.0</p><h2>Spot a mistake?</h2><p>Use Send feedback and tell us the clue. We will fix it.</p></div>${back}` };
+      <p>License text: creativecommons.org/licenses/by-sa/4.0</p><p>AI boards are written on the spot by Claude, an AI made by Anthropic. They are double-checked by a second pass but can still contain mistakes.</p><h2>Spot a mistake?</h2><p>Use Send feedback and tell us the clue. We will fix it.</p></div>${back}` };
   }
 };
 
@@ -440,6 +468,13 @@ document.addEventListener('click', e => {
   else if (a === 'pubtyped') { save.set.pubTyped = d.v === '1'; save.setAt = Date.now(); writeSave(); render(); }
   else if (a === 'gosolo') { if (save.run && !S.sure) { S.sure = 1; note('This replaces your saved solo game. Tap Start again to go ahead.'); return; } save.run = null; startSolo(S.pack, S.len, S.pack === 'pub' ? save.set.pubTyped : PACKS[S.pack].typed); }
   else if (a === 'godaily') startDaily();
+  else if (a === 'ailevel') { S.level = d.v; render(); }
+  else if (a === 'aityped') { S.aiTyped = d.v === '1'; render(); }
+  else if (a === 'gonight' && S.pack === 'ai') {
+    if (S.asking) return; const topics = [0, 1, 2, 3, 4, 5].map(i => ($('ai-t' + i) || {}).value || '').map(t => t.trim()).filter(Boolean), level = S.level || 'family', len = S.len || 1, typed = S.aiTyped !== false;
+    S.asking = 1; note('Asking the AI for your board…');
+    Hub.quizStart({ topics, level, rounds: len }).then(id => openNight({ pack: 'ai', aiId: id, level, len, typed })).catch(e => { S.asking = 0; note(e && e.user ? e.message : 'The quiz writer is not answering. Try again in a minute.'); });
+  }
   else if (a === 'gonight') { const fam = String(S.pack).indexOf('fam:') === 0; openNight(fam ? { pack: 'family', famId: S.pack.slice(4), len: S.len, typed: true } : { pack: S.pack, len: S.len, typed: S.pack === 'pub' ? save.set.pubTyped : PACKS[S.pack].typed }); }
   else if (a === 'join') enter(Hub.joinMatch(GAME, d.code, { info: {} }));
   else if (a === 'here') { if (room) room.takeOver(); }

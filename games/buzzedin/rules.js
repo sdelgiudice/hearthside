@@ -56,16 +56,25 @@
   function rnd(G) { let t = (G.rs = (G.rs + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
   function shuffle(G, a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(G) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-  /* Pick categories for a game. list = [{i, n, t?}], seen = ids already played (by anyone at the table).
-     Unseen first; when a pack has topics (t), a board gets six different topics where it can. */
+  /* Pick categories for a game. list = [{i, n, t?, a?, x?}], seen = ids already played (by anyone at the table).
+     Unseen first; when a pack has topics (t), a board gets six different topics where it can.
+     a = the category's answers (normalized), x = its clues as one normalized string: two categories are kept out of
+     the same game when they share an answer, or when one's clue would give away the other's answer. */
+  function clash(c, p) {
+    if (!c.a || !p.a) return false;
+    for (const s of c.a) if (p.a.indexOf(s) >= 0 || (s.length >= 5 && p.x && p.x.indexOf(s) >= 0)) return true;
+    for (const s of p.a) if (s.length >= 5 && c.x && c.x.indexOf(s) >= 0) return true;
+    return false;
+  }
   function deal(G, list, seen, rounds) {
-    const S = new Set(seen || []), fresh = shuffle(G, list.filter(c => !S.has(c.i))), old = shuffle(G, list.filter(c => S.has(c.i))), pool = fresh.concat(old), out = [], used = new Set();
+    const S = new Set(seen || []), fresh = shuffle(G, list.filter(c => !S.has(c.i))), old = shuffle(G, list.filter(c => S.has(c.i))), pool = fresh.concat(old), out = [], used = new Set(), picked = [];
     for (let r = 0; r < rounds; r++) {
       const pick = [], topics = new Set();
-      for (const pass of [0, 1]) for (const c of pool) {
+      for (const pass of [0, 1, 2]) for (const c of pool) {            // 0: everything holds. 1: topics may repeat. 2: take what's left.
         if (pick.length >= 6) break; if (used.has(c.i)) continue;
         if (!pass && c.t && topics.has(c.t)) continue;
-        pick.push(c); used.add(c.i); if (c.t) topics.add(c.t);
+        if (pass < 2 && picked.some(p => clash(c, p))) continue;
+        pick.push(c); picked.push(c); used.add(c.i); if (c.t) topics.add(c.t);
       }
       out.push(pick.map(c => c.i));
     }
@@ -280,6 +289,6 @@
     G.n++;
   }
 
-  const BZ = { VALS, TIME, norm, match, deal, newGame, ctx, input, tick, resume, betRange, finalMax, topVal, rnd, shuffle };
+  const BZ = { VALS, TIME, norm, match, deal, clash, newGame, ctx, input, tick, resume, betRange, finalMax, topVal, rnd, shuffle };
   if (typeof module !== 'undefined' && module.exports) module.exports = BZ; else root.BZ = BZ;
 })(typeof window !== 'undefined' ? window : globalThis);
