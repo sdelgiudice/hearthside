@@ -118,14 +118,8 @@ const flash = (btn, t) => { if (!btn) return; const was = btn.dataset.was || btn
 async function sendPicture(C, btn) {
   const b = SNAPBLOB[C.id]; if (!b) return flash(btn, 'One moment…');
   const name = 'no-gimmes-' + String(C.title || 'scorecard').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
-  try { const f = new File([b], name, { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], text: C.text || '' }); return flash(btn, 'Sent'); } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { const f = new File([b], name, { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); /* the picture alone: the owner did not want the written result sent with it (2026-12-31) */ return flash(btn, 'Sent'); } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); flash(btn, 'Picture saved'); } catch (e) { flash(btn, 'Could not save it'); }
-}
-/* Straight into Messages with the result written out; you only pick who gets it. Elsewhere it is copied. */
-function textResult(C, btn) {
-  const t = C.text || '', ua = navigator.userAgent || '', phone = /iPhone|iPad|iPod|Android/i.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
-  if (phone) { try { location.href = 'sms:?&body=' + encodeURIComponent(t); return; } catch (e) {} }
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => flash(btn, 'Copied. Paste it in a text'), () => window.prompt('Copy this and send it:', t)); else window.prompt('Copy this and send it:', t);
 }
 function keepCard(C) { if (kept(C.id)) return; const c = JSON.parse(JSON.stringify(C)); save.keep.unshift(c); save.keep = save.keep.slice(0, KEEP_MAX); writeSave(); }
 function dropCard(id) { save.keep = save.keep.filter(c => c.id !== id); writeSave(); }
@@ -134,7 +128,7 @@ function dropCard(id) { save.keep = save.keep.filter(c => c.id !== id); writeSav
 function showSnap(id, back) {
   const C = SNAPS[id] || save.keep.find(c => c.id === id); if (!C) return showCups(); screen = { k: 'snap', v: id, back: back || 'cups' };
   const auto = /^r:/.test(id);                                  /* my course records are always in the cabinet */
-  let h = snapEl(C, 1) + '<div class="row"><button class="primary" data-a="stext" data-v="' + esc(id) + '">Text the result</button><button data-a="spic" data-v="' + esc(id) + '">Send the scorecard</button>';
+  let h = snapEl(C, 1) + '<div class="row"><button class="primary" data-a="spic" data-v="' + esc(id) + '">Send the scorecard</button>';
   if (!auto) h += kept(id) ? `<button data-a="sdrop" data-v="${esc(id)}">Take it out of the cabinet</button>` : `<button data-a="skeep" data-v="${esc(id)}">Keep in trophy cabinet</button>`;
   h += `<button data-a="${screen.back === 'cups' ? 'cups' : screen.back === 'main' ? 'main' : 'sback'}">Back</button></div>` + (auto ? '<p class="dim">Your best full rounds live in the cabinet on their own.</p>' : '');
   menu(h, '<b>Scorecard</b> · ' + esc(C.title || ''));
@@ -145,7 +139,7 @@ function snapAct(a, v) {
   if (a === 'snap') return showSnap(v, screen.k === 'cups' ? 'cups' : screen.k);
   if (a === 'sback') { const s = screen; return s.back === 'match' && /^m:/.test(s.v) ? showMatch(s.v.slice(2)) : s.back === 'course' && S.hole ? showCourse(S.hole.world) : showCups(); }
   if (!C) return;
-  if (a === 'stext') textResult(C, btn); else if (a === 'spic') sendPicture(C, btn);
+  if (a === 'spic') sendPicture(C, btn);
   else if (a === 'skeep') { keepCard(C); if (screen.k === 'snap') showSnap(v, screen.back); else if (screen.k === 'match') showMatch(screen.v); }
   else if (a === 'sdrop') { dropCard(v); if (screen.k === 'snap') showCups(); else if (screen.k === 'match') showMatch(screen.v); }
 }

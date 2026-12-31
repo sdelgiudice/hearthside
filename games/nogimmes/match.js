@@ -340,7 +340,7 @@ function showMatch(mid) {
   let v = mview(mid); if (!v) return showH2H(); screen = { k: 'match', v: mid }; if (v.mine) { ensureBots(v.mine); botsSuddenDeath(v.mine); v = mview(mid); closeOut(v); } const s = statusOf(v);
   const SC = s.over && v.mine && !v.mine.out && !v.void ? matchCard(v) : null;   /* a finished match is shown as its scorecard, ready to send */
   let h = (SC ? snapEl(SC, 1) : mtable(v)) + '<div class="row">';
-  if (SC) h += `<button class="primary" data-a="stext" data-v="${esc(SC.id)}">Text the result</button><button data-a="spic" data-v="${esc(SC.id)}">Send the scorecard</button>` + (kept(SC.id) ? `<button data-a="sdrop" data-v="${esc(SC.id)}">In your cabinet ✓ (take it out)</button>` : `<button data-a="skeep" data-v="${esc(SC.id)}">Keep in trophy cabinet</button>`);
+  if (SC) h += `<button class="primary" data-a="spic" data-v="${esc(SC.id)}">Send the scorecard</button>` + (kept(SC.id) ? `<button data-a="sdrop" data-v="${esc(SC.id)}">In your cabinet ✓ (take it out)</button>` : `<button data-a="skeep" data-v="${esc(SC.id)}">Keep in trophy cabinet</button>`);
   if (v.invited) { const risk = v.P.filter(p => p.bot == null).length >= 2 ? v.base.bet : 0; h += `<button class="primary" data-a="mjoin" data-v="${mid}"${risk > Math.max(0, chips()) ? ' disabled' : ''}>Join${risk ? ` (risk ${risk} chips)` : ''}</button><button data-a="mdecline" data-v="${mid}">No thanks</button>`; }
   else if (canPlay(v)) h += `<button class="primary" data-a="mplay" data-v="${mid}">${v.mine.sc.length ? 'Carry on from hole ' + (v.mine.sc.length + 1) : 'Play your round'}</button>`;
   if (v.mine && !v.mine.out && !s.over) {                      /* calling it off needs everyone who has joined to agree */
