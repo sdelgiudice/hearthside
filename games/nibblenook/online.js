@@ -210,6 +210,8 @@
       if (kind === 'set') post('loot', `collected ${d.who}\u2019s whole ${d.set} gift set!`);
       if (kind === 'famLevel') post('act', `helped the family aquarium reach ${d.n} species. New on the island: ${d.what}!`);
       if (kind === 'derby') score(d.board, id, this.myName(), d.pts, { meta: { f: d.fish.id } });
+      if (kind === 'tags') score('tags', id, this.myName(), Date.now(), { meta: { tags: d.tags, got: d.got } });
+      if (kind === 'haul') post('act', `hauled the shared net with ${String(d.who).slice(0, 24)} during the ${d.fish} run! 🥅`);
       if (kind === 'derbyWin') post('boss', `won the fishing derby with ${d.pts} points!`);
     },
     async board(board, limit = 20) { return (await Hub.board(GAME, board, false, limit)) || []; },
@@ -223,6 +225,11 @@
     async family() {
       const rows = (await Hub.board(GAME, 'famtank', false, 50)) || [];
       return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, ids: (r.meta && r.meta.ids) || [] }));
+    },
+    /* everyone's tagged fish (kin.js): [{ user_id, name, tags, got }], unchecked: kin.js checks every field */
+    async tagRows() {
+      const rows = (await Hub.board(GAME, 'tags', false, 50)) || [];
+      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, tags: (r.meta && r.meta.tags) || [], got: (r.meta && r.meta.got) || [] }));
     },
     /* if I topped last week's tourney, say so in the feed (once) */
     async tourneyCheck(week, fish) {

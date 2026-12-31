@@ -5,7 +5,7 @@
 
   var INFO = {
     waters: { sea: 'Sea', pier: 'Pier', mouth: 'River Mouth', river: 'River', pond: 'Pond', cliff: 'Clifftop River',
-      lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse Deep', cave: 'Sea Cave' },
+      lake: 'Mountain Lake', reef: 'Coral Cove', deep: 'Lighthouse Deep', cave: 'Sea Cave', open: 'Open Sea' },
     seasons: ['Spring', 'Summer', 'Autumn', 'Winter'],
     parts: ['morning', 'day', 'evening', 'night'],
     weathers: ['sunny', 'cloudy', 'rain', 'storm', 'fog', 'snow'],
@@ -24,6 +24,9 @@
       fact: fact
     };
   }
+
+  /* ways.js: marks a fish as catchable only by one special way of fishing */
+  function WAY(need, f) { f.need = need; return f; }
 
   var FISH = [
     /* ---------------- Sea (13) ---------------- */
@@ -385,8 +388,89 @@
     // and it takes two or more people reeling at once to land (game.js BIG_ID, social.js).
     F('the_big_one', 'The Big One', 'pier', [0, 1, 2, 3], 'any', null, 5, [380, 620], 6, 6, 15000, 0,
       ['shark', '#5f7f9a', '#f2efe2', '#3f5f7a', 'mottled'],
-      'Every islander has a story about it and no two agree, except on one thing: nobody ever landed it alone.')
-  ];
+      'Every islander has a story about it and no two agree, except on one thing: nobody ever landed it alone.'),
+
+    /* ---------------- Special ways (ways.js): fly, ice and lantern fishing. Each row gets .need set below ---------------- */
+    /* WAYS-FISH-START */
+    /* Fish that only come to one special way of fishing (need = 'fly' | 'ice' | 'lantern'). They never roll in
+       ordinary fishing: ways.js rolls them itself. WAY(name, row) just marks the row. */
+    WAY('fly', F('mayfly_sipper', 'Mayfly Sipper', 'river', [0, 1, 2], 'any', null, 1, [9, 18], 1, 2, 95, 0,
+      ['darter', '#c9d98a', '#fff6d8', '#8aa85a', 'belly'],
+      'It only ever eats what lands softly on top of the water, and it says thank you with one tiny ring.')),
+    WAY('fly', F('dapple_riser', 'Dapple Riser', 'river', ALL, 'any', null, 2, [18, 34], 2, 3, 230, 0,
+      ['trout', '#d8a868', '#fff0d0', '#a8663a', 'spots'],
+      'It waits under the same ripple all year and rises for a well-laid fly like a slow, polite bow.')),
+    WAY('fly', F('feathersail_grayling', 'Feathersail Grayling', 'cliff', [1, 2, 3], ['morning', 'day', 'evening'], null, 3, [26, 46], 3, 5, 660, 0,
+      ['trout', '#9ab0c8', '#e8eef6', '#c86a9a', 'gradient'],
+      'Its tall back fin opens like a feather fan when it turns in the current, pink at the very edge.')),
+    WAY('fly', F('sunrise_leaper', 'Sunrise Leaper', 'cliff', [0, 1, 2], ['morning', 'evening'], null, 4, [42, 74], 4, 7, 1950, 1,
+      ['trout', '#f2a04a', '#fff0c8', '#e0563a', 'bands', 1],
+      'Odalie says it jumps clear of the water at first light just to see whether the sun came back.')),
+    WAY('ice', F('frostfin_minnow', 'Frostfin Minnow', 'pond', [3], 'any', null, 1, [6, 12], 1, 1, 85, 0,
+      ['darter', '#cfe6f2', '#ffffff', '#8fc0e0', 'belly'],
+      'They gather under a fresh hole in the ice like children round a window, just to see who is there.')),
+    WAY('ice', F('mitten_perch', 'Mitten Perch', 'pond', [3], 'any', null, 2, [14, 26], 2, 3, 250, 0,
+      ['sunfish', '#c8704a', '#f6e6c8', '#7a4030', 'bands'],
+      'Striped like a knitted mitten, and it spends the whole winter looking just as snug as one.')),
+    WAY('ice', F('snowdrift_whitefish', 'Snowdrift Whitefish', 'lake', [3], 'any', null, 2, [22, 40], 2, 4, 270, 0,
+      ['carp', '#eef4f8', '#ffffff', '#b8cede', 'scales'],
+      'Pale as a snowbank and nearly as quiet. You mostly notice it by the line going gently tight.')),
+    WAY('ice', F('icicle_pike', 'Icicle Pike', 'lake', [3], 'any', null, 3, [45, 82], 4, 6, 740, 0,
+      ['pike', '#a8d0e0', '#eefaff', '#5a90b0', 'gradient'],
+      'It hangs perfectly still beneath the ice, long and clear, then is suddenly somewhere else.')),
+    WAY('ice', F('aurora_burbot', 'Aurora Burbot', 'lake', [3], ['evening', 'night'], null, 4, [48, 90], 4, 7, 2100, 1,
+      ['catfish', '#3a5a6a', '#8af0c8', '#b890f0', 'mottled', 1],
+      'On the longest nights its sides shimmer green and violet, like the sky lights it has never seen.')),
+    WAY('lantern', F('lamplight_silverside', 'Lamplight Silverside', 'sea', ALL, ['night'], null, 1, [8, 16], 1, 1, 100, 0,
+      ['darter', '#dfe8f0', '#ffffff', '#f2d58a', 'stripes'],
+      'A whole shimmering crowd of them will follow a warm light along the shore, like moths that swim.')),
+    WAY('lantern', F('candlewick_goby', 'Candlewick Goby', 'pond', [0, 1, 2], ['night'], null, 2, [7, 15], 1, 2, 260, 0,
+      ['round', '#f2c46a', '#fff3d0', '#c8742e', 'spots'],
+      'It sits right at the bright middle of the lantern light and blinks up, as if warming itself.')),
+    WAY('lantern', F('glowline_needlefish', 'Glowline Needlefish', 'pier', ALL, ['night'], null, 3, [40, 76], 3, 5, 720, 0,
+      ['long', '#7ac0d0', '#e8fbff', '#fff08a', 'stripes', 1],
+      'One thin stripe along its side holds a little of every light it has ever swum through.')),
+    WAY('lantern', F('moonmoth_ray', 'Moonmoth Ray', 'reef', [0, 1, 2], ['night'], null, 4, [60, 112], 5, 7, 2250, 1,
+      ['ray', '#5a5a8a', '#d8d0f0', '#f2e6a8', 'spots', 1],
+      'It circles a lantern on wide, slow wings, pale spots glowing, and nobody has ever seen one by day.')),
+    /* WAYS-FISH-END */
+
+    /* ---------------- Open Sea (voyage.js): out past the pier by boat ---------------- */
+    /* OPEN-FISH-START */
+    /* Ten fish found only from the rowboat, out on the Open Sea. band = how deep they live on the depth panel:
+       0 Shallows, 1 Blue water, 2 The deep (voyage.js rolls them by band; they never show as surface shadows). */
+    Object.assign(F('spindrift_scad', 'Spindrift Scad', 'open', ALL, 'any', null, 1, [22, 40], 2, 3, 85, 0,
+      ['trout', '#9fc4dc', '#f2f8fc', '#5f8fb4', 'stripes'],
+      'It rides just under the foam and races the shadow of the boat, purely for fun.'), { band: 0 }),
+    Object.assign(F('bluewater_runner', 'Bluewater Runner', 'open', ALL, 'any', null, 1, [35, 60], 3, 4, 110, 0,
+      ['darter', '#4f9fd0', '#eaf6ff', '#2f6fa8', 'gradient'],
+      'A whole silver crowd of them turns at once, like a flag catching the wind.'), { band: 0 }),
+    Object.assign(F('driftwood_sunbasker', 'Driftwood Sunbasker', 'open', [0, 1, 2], ['day', 'evening'], null, 2, [60, 110], 4, 5, 340, 1,
+      ['sunfish', '#b8a890', '#f2e8d4', '#8a7a64', 'mottled'],
+      'It floats on its side to warm up in the sun, and the gulls land on it to say hello.'), { band: 0 }),
+    Object.assign(F('horizon_chaser', 'Horizon Chaser', 'open', ALL, 'any', null, 1, [55, 95], 3, 5, 140, 0,
+      ['long', '#3f6f9a', '#f4f0e0', '#f2c84a', 'belly'],
+      'It has swum so far that it has watched the sun come up over three different seas.'), { band: 1 }),
+    Object.assign(F('windkite_ray', 'Windkite Ray', 'open', [1, 2], ['morning', 'day'], null, 3, [90, 160], 5, 6, 900, 1,
+      ['ray', '#3a5a8a', '#e8f0ff', '#7ab0e0', 'spots'],
+      'It soars through the blue just as a kite does through the sky, tail streaming out behind.'), { band: 1 }),
+    Object.assign(F('topsail_billjack', 'Topsail Billjack', 'open', [0, 1], ['day', 'evening'], null, 3, [130, 220], 5, 8, 1100, 2,
+      ['sword', '#2f4f80', '#eef2f8', '#5ad0e0', 'bands'],
+      'It lifts its tall fin like a sail and lets the wind do half of the swimming.'), { band: 1 }),
+    Object.assign(F('deepbell_jelly', 'Deepbell Jelly', 'open', ALL, 'any', null, 2, [30, 60], 3, 3, 300, 1,
+      ['jelly', '#6a5ad0', '#c8b8ff', '#8affea', 'spots', true],
+      'It makes no sound at all, but it pulses with light like a slow, sleepy little bell.'), { band: 2 }),
+    Object.assign(F('lampeye_gulper', 'Lampeye Gulper', 'open', ALL, ['evening', 'night'], null, 3, [50, 90], 4, 6, 950, 2,
+      ['deep', '#2a2440', '#ffe89a', '#5a4a80', 'mottled', true],
+      'Its two big eyes glow softly in the dark, so it never has to ask the way home.'), { band: 2 }),
+    Object.assign(F('moonribbon_oarfish', 'Moonribbon Oarfish', 'open', [2, 3, 0], ['evening', 'night'], null, 4, [300, 520], 5, 8, 3200, 2,
+      ['eel', '#c8d4e8', '#ffffff', '#f27a8a', 'scales', true],
+      'Longer than the boat, it ripples up from the dark like a ribbon somebody let go of.'), { band: 2 }),
+    Object.assign(F('starback_sea_giant', 'Starback Sea Giant', 'open', [0, 1], ['night'], ['sunny'], 5, [450, 700], 6, 10, 12000, 3,
+      ['shark', '#1f3050', '#dfe8f4', '#fff2a8', 'spots', true],
+      'Its broad back is speckled like the night sky, and old sailors say they steered home by it.'), { band: 2 }),
+    /* OPEN-FISH-END */
+  ].filter(Boolean);
 
   // Self-check: lists every water x season x day-part with fewer than 3 catchable
   // fish under any weather (weather null), or fewer than 2 of those catchable with the starter rod.

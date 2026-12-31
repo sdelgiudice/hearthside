@@ -6,8 +6,8 @@
 (function(){
   const W = () => window.NNWorld;
   const lam = o => new THREE.MeshLambertMaterial(o);
-  const WATERS = ['sea', 'pier', 'mouth', 'river', 'pond', 'cliff', 'lake', 'reef', 'deep', 'cave'];
-  const TINT = { sea: '#4fa8d0', pier: '#3a80b8', mouth: '#5ab8b0', river: '#6ac8e0', pond: '#5aa890', cliff: '#7ad0e8', lake: '#8ad0f0', reef: '#5ad8c8', deep: '#2a5a98', cave: '#7a6ad0' };
+  const WATERS = ['sea', 'pier', 'mouth', 'river', 'pond', 'cliff', 'lake', 'reef', 'deep', 'cave', 'open'];
+  const TINT = { sea: '#4fa8d0', pier: '#3a80b8', mouth: '#5ab8b0', river: '#6ac8e0', pond: '#5aa890', cliff: '#7ad0e8', lake: '#8ad0f0', reef: '#5ad8c8', deep: '#2a5a98', cave: '#7a6ad0', open: '#2f6fb0' };
 
   function room(scene, w, d, h, floorTex, wallTex, floorRep, wallColor) {
     const ft = floorTex.clone(); ft.needsUpdate = true; ft.repeat.set(w / floorRep, d / floorRep);
@@ -71,7 +71,7 @@
     // rug runner and plinth
     const rug = new THREE.Mesh(new THREE.PlaneGeometry(3, 8), lam({ color: '#8a3a3a' })); rug.rotation.x = -Math.PI / 2; rug.position.set(0, .02, 8); scene.add(rug);
     door(scene, 0, D / 2 - .1, Math.PI);
-    const pos = [[-13, -9.5], [-4.5, -9.5], [4.5, -9.5], [13, -9.5], [-17.5, 1], [17.5, 1], [-8, -1], [0, -1], [8, -1], [-9.5, 6]];   // the tenth (Sea Cave) stands front left, clear of the door, the rug and Odalie
+    const pos = [[-13, -9.5], [-4.5, -9.5], [4.5, -9.5], [13, -9.5], [-17.5, 1], [17.5, 1], [-8, -1], [0, -1], [8, -1], [-9.5, 6], [10.5, 6]];   // the tenth (Sea Cave) stands front left, clear of the door, the rug and Odalie
     const tanks = [], colliders = [];
     WATERS.forEach((wt, i) => {
       const [x, z] = pos[i]; const side = Math.abs(x) > 15;

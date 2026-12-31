@@ -32,7 +32,7 @@
   const pickQ = week => QUESTS[Math.floor(X.hash32(week * 131 + 7) * QUESTS.length) % QUESTS.length];
   /* the goal for h helpers: one helper (or not known, or playing on your own) gets the plain goal */
   function goalFor(q, h) { h = Math.max(1, Math.min(HELPERS_MAX, Math.floor(Number(h)) || 1)); const g = q.goal * (1 + (h - 1) * .8 * q.grow); return g >= 40 ? Math.round(g / 5) * 5 : Math.round(g); }
-  function quest(week, h) { const q = pickQ(week), ws = Object.keys(X.INFO.waters), w = ws[Math.floor(X.hash32(week * 57 + 3) * ws.length) % ws.length];
+  function quest(week, h) { const q = pickQ(week), ws = Object.keys(X.INFO.waters).filter(k => k !== 'open'), w = ws[Math.floor(X.hash32(week * 57 + 3) * ws.length) % ws.length];
     if (h === undefined) h = save && save.quest && save.quest.w === week ? save.quest.h : 1; const goal = goalFor(q, h);
     return { k: q.k, goal, goal2: goal * STRETCH, base: q.goal, helpers: Math.max(1, Math.min(HELPERS_MAX, Math.floor(Number(h)) || 1)), unit: q.unit, water: w, text: q.text(goal, X.INFO.waters[w]) }; }
   function mine() { const w = X.weekIdx(); if (!save.quest || save.quest.w !== w) { const old = save.quest; save.quest = { w, n: 0, claimed: false }; if (old && old.n > 0 && !(old.claimed && old.star2)) settleOld(old); } return save.quest; }

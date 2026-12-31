@@ -7,7 +7,14 @@
   const PLACES = () => { const S = NNWorld.SPOTS, P = NNWorld.PIER();
     return [ { x: S.shop.x, z: S.shop.z, i: '🐚', n: 'Shop' }, { x: S.museum.x, z: S.museum.z, i: '🏛️', n: 'Museum' }, { x: S.nook.x, z: S.nook.z, i: '🏠', n: 'Your nook' }, { x: S.board.x, z: S.board.z, i: '📌', n: 'Notices' }, { x: S.point.x, z: S.point.z, i: '🗼', n: 'Lighthouse' } ]; };
   const WATERS = () => { const P = NNWorld.PIER(), Q = NNWorld.POND;
-    return { sea: [-2, 41], pier: [P.end.x + 7, P.end.z + 1], mouth: [-20, 27], river: [-14, 7], pond: [Q.x, Q.z], cliff: [-11, -19], lake: [NNWorld.LAKE.x, NNWorld.LAKE.z], reef: [NNWorld.REEF.x - 5, NNWorld.REEF.z + 5], deep: [S2().x + 4, S2().z + 9], cave: [NNWorld.CAVE.x + 1, NNWorld.CAVE.z + 8.4] }; };
+    return { sea: [-2, 41], pier: [P.end.x + 7, P.end.z + 1], mouth: [-20, 27], river: [-14, 7], pond: [Q.x, Q.z], cliff: [-11, -19], lake: [NNWorld.LAKE.x, NNWorld.LAKE.z], reef: [NNWorld.REEF.x - 5, NNWorld.REEF.z + 5], deep: [S2().x + 4, S2().z + 9], cave: [NNWorld.CAVE.x + 1, NNWorld.CAVE.z + 8.4], open: [INSET.x, INSET.z] }; };
+  /* The Open Sea (voyage.js) lies far south of what the large map covers, so the large map shows it as a small round inset
+     (not to scale) and folds anything out there into it. The corner map shows the real patch. */
+  const INSET = { x: -8, z: 55.6, r: 5.4 };
+  const fold = p => { const O = NNWorld.OPEN; if (!O || Math.hypot(p.x - O.x, p.z - O.z) > O.r + 12) return p; const k = INSET.r / (O.r + 3); return Object.assign({}, p, { x: INSET.x + (p.x - O.x) * k, z: INSET.z + (p.z - O.z) * k }); };
+  function boat(g, x, y, ry, r) { g.save(); g.translate(x, y); g.rotate(-ry + Math.PI); g.fillStyle = '#e8483a'; g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, r * .28); g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(0, -r * 1.5); g.quadraticCurveTo(r * .95, -r * .2, r * .6, r * 1.2); g.lineTo(-r * .6, r * 1.2); g.quadraticCurveTo(-r * .95, -r * .2, 0, -r * 1.5); g.closePath(); g.stroke(); g.fill();
+    g.fillStyle = '#fff'; g.fillRect(-r * .5, r * .1, r, r * .28); g.restore(); }
   const S2 = () => NNWorld.SPOTS.point;
   let base = null, baseSeason = -1;
   function paint(season) {
@@ -41,12 +48,16 @@
   function draw(cv, o, big) {
     const css = cv.clientWidth; if (!css) return; const dpr = Math.min(2, devicePixelRatio || 1), S = Math.round(css * dpr);
     if (cv.width !== S) cv.width = cv.height = S; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sea = !!(window.NNVoyage && NNVoyage.atSea && NNVoyage.atSea());
+    if (big && NNWorld.OPEN) o = Object.assign(fold(o), { peers: (o.peers || []).map(fold), marks: (o.marks || []).map(fold) });
     const span = big ? SPAN : 46, x0 = big ? X0 : o.x - span / 2, z0 = big ? Z0 : o.z - span / 2;
     const X = x => (x - x0) / span * css, Y = z => (z - z0) / span * css;
     g.clearRect(0, 0, css, css); g.imageSmoothingEnabled = true;
     g.globalAlpha = big ? .78 : 1;                        // the large map lets the island show through; its labels stay solid
     g.fillStyle = '#5cb2d0'; if (big) { g.beginPath(); g.roundRect(0, 0, css, css, 20); g.fill(); } else g.fillRect(0, 0, css, css);
     g.drawImage(paint(o.season), X(X0), Y(Z0), SPAN / span * css, SPAN / span * css); g.globalAlpha = 1;
+    if (NNWorld.OPEN) { const O = NNWorld.OPEN, rr = (big ? INSET.r : O.r) / span * css; g.save(); g.setLineDash([6, 5]); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.9)'; g.fillStyle = 'rgba(36,104,168,.5)';
+      g.beginPath(); g.arc(X(big ? INSET.x : O.x), Y(big ? INSET.z : O.z), rr, 0, 7); g.fill(); g.stroke(); g.restore(); }
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const FONT = px => `600 ${px}px Fredoka,"Trebuchet MS",sans-serif`;
     const fs = Math.max(13, Math.min(16, css / 30));
@@ -71,7 +82,7 @@
     for (const m of o.marks || []) { if (!big && Math.hypot(m.x - o.x, m.z - o.z) > 24) continue; const px = (big ? fs * 1.4 : 14) * (m.s || 1); icon(m.i, X(m.x), Y(m.z), px, !!m.n); if (big && m.n) label(m.n, X(m.x), Y(m.z), Math.max(13, fs * .9), null, m.top ? 0 : 4, px * .5); }
     for (const p of o.folk || []) { person(g, X(p.x), Y(p.z), big ? 4.5 : 3.5, '#10a898'); if (big) { if (p.name !== 'Barnaby' && p.name !== 'Odalie') label(p.name, X(p.x), Y(p.z), Math.max(13, fs * .85), '#0a6a60', 5, 5); } }
     for (const p of o.peers || []) { person(g, X(p.x), Y(p.z), big ? 7 : 5, '#7a5ae0'); if (big) { boxes.push([X(p.x) - 8, Y(p.z) - 8, X(p.x) + 8, Y(p.z) + 8]); label(p.name, X(p.x), Y(p.z), fs, '#5a3ac0', 2, 8); } }
-    arrow(g, X(o.x), Y(o.z), o.ry, big ? 9 : 7);
+    if (sea) boat(g, X(o.x), Y(o.z), NNVoyage.heading(), big ? 8 : 7); else arrow(g, X(o.x), Y(o.z), o.ry, big ? 9 : 7);
     if (big) { boxes.push([X(o.x) - 11, Y(o.z) - 11, X(o.x) + 11, Y(o.z) + 11]);
       for (const [k, [x, z]] of Object.entries(WATERS())) { const n = o.news && o.news[k]; label(NN_FISHINFO.waters[k], X(x), Y(z), fs, '#1f5f86', 1.5, -fs * .6, n ? `✨${n}` : ''); }
       labels.sort((a, b) => a.pr - b.pr); for (const L of labels) place(L); }

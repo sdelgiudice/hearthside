@@ -58,9 +58,10 @@
     if (c.part === 'night' && c.weather === 'sunny' && hash(c.day * 53 + 7) < .4) { ev.meteor = true; ev.goldMul *= 3; labels.push('🌠 Meteor night'); }
     if (c.part === 'evening' && c.weather === 'sunny') { ev.goldMul *= 2; labels.push('✨ Golden hour'); }
     const lg = legend(); if (lg && lg.seasons.includes(c.season) && (lg.parts === 'any' || lg.parts.includes(c.part)) && (!lg.weather || lg.weather.includes(c.weather))) { ev.legend = lg.id; labels.push(`👑 The ${lg.name} stirs…`); }
+    if (window.NNKin && NNKin.event) NNKin.event(c, ev, labels);
     ev.label = labels.join('  ·  '); return ev;
   }
-  function legend() { const l = X.FISH.filter(f => f.rarity === 5 && f.id !== X.BIG_ID); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
+  function legend() { const l = X.FISH.filter(f => f.rarity === 5 && f.id !== X.BIG_ID && !f.need && f.water !== 'open'); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
   function derbyPoints(f, cm) { return Math.round(((cm - f.size[0]) / (f.size[1] - f.size[0]) * 60 + 40) * (1 + (f.rarity - 1) * .2)); }
 
   /* ---------- the family aquarium ---------- */
@@ -127,7 +128,7 @@
     /* an island day is six real hours, so say both: "in 2 island days (about 9 hours)" */
     const inDays = n => { const hrs = (n * X.DAY_MS - c.ms % X.DAY_MS) / 3600000, real = hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} minutes` : hrs < 1.5 ? 'an hour' : hrs < 21 ? `${Math.round(hrs)} hours` : hrs < 28 ? 'a day' : `${Math.round(hrs / 12) / 2} days`; return `in ${n} island day${n > 1 ? 's' : ''}<br>(about ${real})`; };
     const nw = window.NNFinds ? NNFinds.newNow() : {}, hot = X.hotToday().map(X.thingName).join(', ');
-    return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>
+    return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>${window.NNKin && NNKin.nowHTML ? NNKin.nowHTML() : ''}
       <p>🔥 <b>Barnaby pays double today for:</b> ${hot}</p>
       <p>✨ <b>New to you and around right now:</b> ${[['bug', 'bugs'], ['shell', 'beach finds'], ['creature', 'sea creatures']].map(([k, n]) => `${nw[k] || 0} ${n}`).join(' · ')}</p>
       <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p>
@@ -135,7 +136,7 @@
       <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small style="text-align:right">${G.ev.derby ? 'today!' : inDays(toDerby)}</small></div>
       <div class="row"><div class="grow"><b>🎉 Season festival</b><small>Day 1 of each season: bunting, 20% off Barnaby\u2019s decor, and a gift from Marigold.</small></div><small style="text-align:right">${G.ev.festival ? 'today!' : inDays(toFest)}</small></div>
       <div class="row"><div class="grow"><b>🌠 Meteor nights</b><small>Some clear nights. Golden fish are three times as likely, and fallen stars land on the grass.</small></div><small>${G.ev.meteor ? 'tonight!' : 'watch the sky'}</small></div>
-      <div class="row"><div class="grow"><b>✨ Golden hour</b><small>Sunny evenings: golden fish twice as likely. A golden shadow glitters.</small></div></div>
+      <div class="row"><div class="grow"><b>✨ Golden hour</b><small>Sunny evenings: golden fish twice as likely. A golden shadow glitters.</small></div></div>${window.NNKin && NNKin.nextRunHTML ? NNKin.nextRunHTML() : ''}
       <div class="sec">Legend of the week</div><div class="detail ${save.journal[lg.id] ? '' : 'sil'}">${X.portraitTag(lg.id, 150)}<div class="info"><b style="font-size:18px">${save.journal[lg.id] ? lg.name : 'A legend'}</b><br>Whispers say something enormous has been seen ${X.whenHint(lg)}${lg.weather ? ', in ' + lg.weather.join(' or ') : ''}, in ${lg.seasons.map(s => X.INFO.seasons[s]).join(' or ')}. It needs the ${X.RODS[lg.rod].name}. This week it is far easier to meet.</div></div>`;
   }
   function derbyHTML() {

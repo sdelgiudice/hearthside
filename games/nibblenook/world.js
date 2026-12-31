@@ -66,6 +66,9 @@
   // sea cave islet, out to sea off the south-west shore (rowed to from the pier). r = the rocky islet, wr = how far its 'cave' water reaches,
   // pool = the open-topped grotto pool in its middle, fed by a channel that runs out west under a rock arch
   const CAVE = { x: -37, z: 48, r: 7.5, y: .6, wr: 15, pool: { x: -37, z: 46.2, r: 3.1 } };
+  /* the Open Sea: a wide round patch of deep water well off the south shore, reached only by rowboat (voyage.js). Inside it a boat
+     may go anywhere (blocked() is false there), walkH is the seat of the boat, and the water type is 'open'. hold = true keeps a passenger still. */
+  const OPEN = { x: 6, z: 104, r: 21, y: -.15, hold: false };
   const REEF = { x: 48, z: -1, r: 10.5 };                                   // coral cove, set against the east shore in makeDecks()
   const RIVER = [[-6, -31], [-8, -28], [-13, -24], [-11, -16], [-12, -10], [-13, -4], [-15, 3], [-11, 11], [-13, 18], [-16, 26], [-17, 34], [-18, 46]];
   const riverW = z => z < -27 ? 2.1 + (-27 - z) * .5 : z < -11 ? 2.1 : z > 18 ? 2.6 + (z - 18) * .12 : 2.6;
@@ -141,7 +144,7 @@
     }
   }
   function deckAt(x, z) { for (const d of DECKS) if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1) return d; return null; }
-  function walkH(x, z) { const d = deckAt(x, z); const h = H(x, z); if (!d) return h; return Math.max(h, (d.arch ? d.arch(x) : d.y) + .08); }
+  function walkH(x, z) { if (Math.hypot(x - OPEN.x, z - OPEN.z) < OPEN.r + 1) return OPEN.y; const d = deckAt(x, z); const h = H(x, z); if (!d) return h; return Math.max(h, (d.arch ? d.arch(x) : d.y) + .08); }
 
   /* water lookup: what water (if any) is at this point, and its surface height */
   function waterAt(x, z) {
@@ -153,6 +156,7 @@
       if (rz > cz - .4 && rz < cz + 1.2) return { type: 'fall', y: L, depth: L - h };
       return { type: rz < cz ? 'cliff' : rz > 18 ? 'mouth' : 'river', y: L, depth: L - h }; } }
     if (h < -.08) {
+      if (Math.hypot(x - OPEN.x, z - OPEN.z) < OPEN.r + 9) return { type: 'open', y: 0, depth: -h };
       if (Math.hypot(x - CAVE.x, z - CAVE.z) < CAVE.wr) return { type: 'cave', y: 0, depth: -h };
       const pe = Math.hypot(x - PIER.end.x, z - PIER.end.z);
       if (pe < 9 && z > PIER.z1 - 5) return { type: 'pier', y: 0, depth: -h };
@@ -194,6 +198,7 @@
   }
   const COLLIDERS = [];   // {x,z,r}
   function blocked(x, z, fromY) {
+    { const od = Math.hypot(x - OPEN.x, z - OPEN.z); if (od < OPEN.r + 1) return od > OPEN.r || !!OPEN.hold; }   /* out at sea the boat goes anywhere inside the patch */
     const d = deckAt(x, z);
     if (d) { // decks: block the long open sides of bridges are fine; just stay on top
       return false;
@@ -242,7 +247,7 @@
   }
 
   /* ---------------- build ---------------- */
-  const W = { flowerSpots: [], lanterns: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, CAVE, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
+  const W = { flowerSpots: [], lanterns: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, CAVE, OPEN, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
   let scene, sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, clouds = [], seaMat, riverMat, pondMat, lakeMat, reefMat, caveMat, caveGlows = [], boats = [], beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat, flowerMesh;
   let rain, snow, lanternGlows = [], lanternLights = [], fireflies, foam = [];
   let snowMat = null, pineMat, frostMat, tuftMesh, tuftN = 0, capGeos = {}; const snowCaps = [], capParts = [], winMats = [];
@@ -728,7 +733,7 @@
     if (wx === 'storm' && Math.random() < dt * .08) { env.flash = 1; if (W.onThunder) W.onThunder(); }
     env.flash = Math.max(0, env.flash - dt * 3);
     scene.fog.color.copy(hor).multiplyScalar(1 + env.flash * .8);
-    const far = Math.max(0, (env.camD || 9) - 9), fogNear = (wx === 'fog' ? 6 : 30 - oc * 12) + far, fogFar = (wx === 'fog' ? 42 : 95 - oc * 30) + far * 1.3;   // a far-off camera shouldn't drown the player in haze
+    const far = Math.max(0, (env.camD || 9) - 9) + (W.seaView || 0), fogNear = (wx === 'fog' ? 6 : 30 - oc * 12) + far, fogFar = (wx === 'fog' ? 42 : 95 - oc * 30) + far * 1.3;   // a far-off camera shouldn't drown the player in haze
     scene.fog.near += (fogNear - scene.fog.near) * Math.min(1, dt); scene.fog.far += (fogFar - scene.fog.far) * Math.min(1, dt);
     // sun & moon
     const ang = (h - 6) / 12 * Math.PI, sx = Math.cos(ang), sy = Math.sin(ang);

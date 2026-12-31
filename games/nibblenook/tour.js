@@ -67,7 +67,7 @@
     return best;
   }
 
-  /* ---------- the museum's stops: nine tanks, then the four cabinets ---------- */
+  /* ---------- the museum's stops: the tanks (eleven now, one per water), then the four cabinets ---------- */
   function museumStops() {
     const r = G.interior, save = X.save; if (!r || r.kind !== 'museum') return [];
     const out = r.tanks.map(tk => {

@@ -79,17 +79,22 @@
     out.museum = [...new Set([...a.museum, ...b.museum])];
     for (const [id, j] of Object.entries(other.journal)) { const m = out.journal[id]; out.journal[id] = m ? { n: Math.max(m.n, j.n), best: Math.max(m.best, j.best), small: Math.min(m.small || m.best, j.small || j.best), last: Math.max(m.last || 0, j.last || 0), first: Math.min(m.first || Infinity, j.first || Infinity) } : j; }
     out.stats.caught = Math.max(a.stats.caught, b.stats.caught); out.rods = [...new Set([...a.rods, ...b.rods])].sort();
-    for (const k of ['museumF', 'famGiven', 'wear', 'setGot']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
+    for (const k of ['museumF', 'famGiven', 'wear', 'setGot', 'lures', 'charms']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
     for (const [id, j] of Object.entries(other.finds)) { const m = out.finds[id]; out.finds[id] = m ? { n: Math.max(m.n, j.n), first: Math.min(m.first, j.first) } : j; }
     for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(out.decor[id] || 0, n);
     for (const [id, j] of Object.entries(out.journal)) { const o = other.journal[id]; if (o && o.gold) j.gold = Math.max(j.gold || 0, o.gold); }
     out.stars = Math.max(a.stars || 0, b.stars || 0); out.bigHelps = Math.max(a.bigHelps || 0, b.bigHelps || 0); out.bigWeek = Math.max(a.bigWeek || 0, b.bigWeek || 0) || undefined; out.friend = Object.assign({}, a.friend || {}); for (const [k, v] of Object.entries(b.friend || {})) out.friend[k] = Math.max(out.friend[k] || 0, v);
     out.story = Object.assign({}, a.story || {}); for (const [k, v] of Object.entries(b.story || {})) out.story[k] = Math.max(out.story[k] || 0, v);
     { const qa = a.quest, qb = b.quest; out.quest = !qa ? qb : !qb ? qa : qa.w !== qb.w ? (qa.w > qb.w ? qa : qb) : { w: qa.w, n: Math.max(qa.n || 0, qb.n || 0), claimed: !!(qa.claimed || qb.claimed) }; if (!out.quest) delete out.quest; }
-    out.famClaim = Math.max(a.famClaim || 0, b.famClaim || 0); out.potN = Math.max(a.potN || 0, b.potN || 0);
+    out.seaTrips = Math.max(a.seaTrips || 0, b.seaTrips || 0) || undefined; out.seaTold = a.seaTold || b.seaTold || undefined;   /* voyage.js: trips out to the Open Sea, and whether an islander has suggested one */
+    out.famClaim = Math.max(a.famClaim || 0, b.famClaim || 0); if (a.kit || b.kit) out.kit = Object.assign({}, a.kit || {}, b.kit || {});   /* ways.js: kits owned, a union */
+    out.charmGot = (a.charmGot || 0) | (b.charmGot || 0); out.potN = Math.max(a.potN || 0, b.potN || 0);
     if ((a.seenIntro && a.intro == null) || (b.seenIntro && b.intro == null)) { delete out.intro; delete out.introV; out.seenIntro = true; }   // the welcome: furthest step wins; a save from before it existed never gets it
     else if (a.intro != null || b.intro != null) { out.intro = Math.max(a.intro || 0, b.intro || 0); out.introV = (a.introV || 0) | (b.introV || 0); out.seenIntro = true; }
+    for (const k of ['awayWon', 'perfects', 'signs', 'sunk']) { const v = Math.max(a[k] || 0, b[k] || 0); if (v) out[k] = v; }   /* angling.js counters */
     if (window.NNProgress && NNProgress.merge) NNProgress.merge(out, a, b);
+    if (window.NNSnorkel && NNSnorkel.merge) NNSnorkel.merge(out, a, b);
+    if (window.NNKin && NNKin.merge) NNKin.merge(out, a, b);
     return out;
   };
   let saveTimer = null, saveLoaded = false;   // nothing is written until the player's save has been read, so a half-started game can never replace it with an empty one
@@ -139,7 +144,9 @@
   };
   const keys = {};
   /* the door the add-on modules (finds, nook, style, town) come in through */
-  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, tapHooks: [], boardTabs: [], shopTabs: [], menuTabs: [], cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; } };
+  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, tapHooks: [], boardTabs: [], shopTabs: [], menuTabs: [], cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; },
+    /* Add-on modifiers: X.addMod('tension', (v, ctx) => v * .9). Kinds are listed in BUILD_API.md ("Fishing hooks"). */
+    mods: {}, need: {}, addMod(k, f) { (this.mods[k] = this.mods[k] || []).push(f); }, mod(k, v, a) { for (const f of this.mods[k] || []) try { const r = f(v, a); if (r !== undefined) v = r; } catch (e) { console.error(e); } return v; } };
   let me = null; // my avatar
   const netInfo = {};
   let museumRoom = null, nookRoom = null;
@@ -355,15 +362,15 @@
 
   /* ================= fish availability & shadows ================= */
   function available(water, c, rod) {
-    return FISH.filter(f => f.id !== BIG_ID && f.water === water && f.seasons.includes(c.season) && (f.parts === 'any' || f.parts.includes(c.part)) && (!f.weather || f.weather.includes(c.weather)) && f.rod <= rod);
+    return FISH.filter(f => f.id !== BIG_ID && f.water === water && f.seasons.includes(c.season) && (f.parts === 'any' || f.parts.includes(c.part)) && (!f.weather || f.weather.includes(c.weather)) && f.rod <= rod && (!f.need || X.need[f.need]));
   }
-  const isOut = f => f.id !== BIG_ID && f.seasons.includes(G.clock.season) && (f.parts === 'any' || f.parts.includes(G.clock.part)) && (!f.weather || f.weather.includes(G.clock.weather)) && f.rod <= save.rod;
+  const isOut = f => f.id !== BIG_ID && f.seasons.includes(G.clock.season) && (f.parts === 'any' || f.parts.includes(G.clock.part)) && (!f.weather || f.weather.includes(G.clock.weather)) && f.rod <= save.rod && (!f.need || X.need[f.need]);
   function buddyNear() { for (const p of peerViews.values()) if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 14) return true; return false; }
   function rollFish(water) {
     const list = available(water, G.clock, save.rod); if (!list.length) return null;
     const bait = G.baitT > 0, buddy = buddyNear();
     const base = [60, 25, 10, 4, 1.2], boost = [1, 1.3, 1.8, 2.2, 2.6];
-    let tot = 0; const w = list.map(f => { let x = base[f.rarity - 1] || 1; if (bait) x *= boost[f.rarity - 1]; if (buddy && f.rarity >= 3) x *= 1.25; if (G.ev.legend === f.id) x *= 8; tot += x; return x; });
+    let tot = 0; const w = list.map(f => { let x = base[f.rarity - 1] || 1; if (bait) x *= boost[f.rarity - 1]; if (buddy && f.rarity >= 3) x *= 1.25; if (G.ev.legend === f.id) x *= 8; x = Math.max(0, X.mod('weight', x, { f, water })); tot += x; return x; }); if (tot <= 0) return null;
     let r = Math.random() * tot; for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; } return list[0];
   }
   function rollSize(f) { return Math.round((f.size[0] + (f.size[1] - f.size[0]) * Math.pow(Math.random(), 1.8)) * 10) / 10; }
@@ -430,7 +437,7 @@
     let fin = null, glint = null;
     if (f.shadow === 6) { fin = new THREE.Mesh(finGeo, finMat); island.add(fin); }
     if (f.rarity >= 4) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: f.rarity === 5 ? '#ffd860' : '#d8a8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
-    const gold = Math.random() < (1 / 55) * (G.baitT > 0 ? 1.5 : 1) * (G.ev.goldMul || 1);
+    const gold = Math.random() < X.mod('gold', (1 / 55) * (G.baitT > 0 ? 1.5 : 1) * (G.ev.goldMul || 1), { f });
     if (gold && !glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: '#ffd860', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
     if (gold) { glint.material.color.set('#ffe070'); mat.color.set('#6a4a08'); }
     const s = { m, t, mat, q, sc, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: 70 + Math.random() * 70 };
@@ -459,11 +466,11 @@
       const own = atPond ? { x: PD.x, z: PD.z, r: 5.5 } : atCave ? { x: CP.x, z: CP.z, r: CP.r * .8 } : null;
       // Fewer fish, and the water refills slowly (owner: the spawn rate felt too high). Up to 4 shadows near you (6 with bait),
       // a new one only every 4 to 10 seconds (1 to 3 with bait, or while the water is nearly empty).
-      const cap = G.baitT > 0 ? 6 : 4;
-      if ((calm.length < cap || own) && G.t >= (G.fishAt || 0) && (G.baitT > 0 || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
+      const cap = X.mod('cap', G.baitT > 0 ? 6 : 4), free = G.baitT > 0 || X.mod('free', false);   // 'free' = fish come without walking (bait, a lantern, a fish run)
+      if ((calm.length < cap || own) && G.t >= (G.fishAt || 0) && (free || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
         const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > 3.2) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
-        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= 2;
-        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) { G.shadows.push(makeShadow(x, z, w, f)); if (!(G.baitT > 0)) G.fishCred -= 1; G.fishAt = G.t + (G.baitT > 0 || calm.length < 2 ? 1 + Math.random() * 1.5 : 2 + Math.random() * 3); } } }
+        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= X.mod('few', 2, w.type);
+        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || calm.length < 2 ? 1 + Math.random() * 1.5 : 2 + Math.random() * 3); } } }
     }
     for (const s of [...G.shadows]) {
       s.life -= dt; if (Math.hypot(s.x - G.px, s.z - G.pz) > 34 && s.state === 'swim') { removeShadow(s); continue; }
@@ -547,7 +554,7 @@
   function startCast(tg) {
     G.ry = Math.atan2(tg.x - G.px, tg.z - G.pz); pickSide();
     G.fish = { state: 'cast', t: 0, tg, water: tg.w.type, wy: tg.w.y, from: null, target: null, wait: 0, nibbles: 0 };
-    island.add(bobber, fishLine, ripple); bobber.visible = false; AU.sfx('cast');
+    island.add(bobber, fishLine, ripple); bobber.visible = false; AU.sfx('cast'); X.emit('cast', tg);
   }
   function stopFishing(silent) {
     if (!G.fish) return; const F = G.fish;
@@ -571,11 +578,12 @@
     pickSide(); G.aim = { t: 0 };   // released in releaseAim(): tap = helpful cast, hold = choose the distance
   }
   function interact() { const it = nearInteract(); if (it) it.go(); }
-  function tooSoon() { const F = G.fish; if (F.target) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; } AU.sfx('escape'); toast('Too soon! It swam off.'); F.state = 'wait'; F.target = null; F.wait = 0; F.idle = 0; }
+  function tooSoon() { const F = G.fish; if (F.target) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; } AU.sfx('escape'); toast('Too soon! It swam off.'); X.emit('lost', null, 'soon'); F.state = 'wait'; F.target = null; F.wait = 0; F.idle = 0; }
   function hook() {
-    const F = G.fish; F.state = 'reel'; F.tension = .35; F.dist = 1; F.pull = 0; F.pullT = 1 + Math.random(); F.fight = F.target.f.fight; F.hot = 0;
+    const F = G.fish; F.q = F.biteT0 ? clamp(F.biteT / F.biteT0, 0, 1) : 0; F.state = 'reel'; F.tension = .35; F.dist = 1; F.pull = 0; F.pullT = 1 + Math.random(); F.fight = F.target.f.fight; F.hot = 0;
     AU.sfx('hook'); buzz(30); $('reel').classList.add('on');
-    const rod = RODS[save.rod]; const lo = .18, hi = Math.min(.92, .72 + rod.zone);
+    const rod = RODS[save.rod]; const lo = .18, hi = Math.min(.95, X.mod('zone', Math.min(.92, .72 + rod.zone), F.target));
+    X.emit('hooked', F.target, F.q);   // F.q: 1 = hooked the instant it bit, 0 = at the last moment
     F.lo = lo; F.hi = hi; $('rZone').style.left = lo * 100 + '%'; $('rZone').style.width = (hi - lo) * 100 + '%';
   }
   function updateFishing(dt) {
@@ -608,10 +616,10 @@
       if (F.next <= 0) {
         if (F.nibbles > 0) { F.nibbles--; F.dip = .18; F.ring = 0; AU.sfx('nibble'); buzz(8); F.next = .7 + Math.random() * 1.1; }
         // seconds to hook: about .8 for a common fish down to .5 for a legendary (longer for your first three fish)
-        else { F.state = 'bite'; F.biteT = (save.stats.caught < 3 ? 2.2 : F.target.f.id === BIG_ID ? .95 : clamp(.88 - F.target.f.rarity * .075, .5, .82)); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
+        else { F.state = 'bite'; F.biteT = (save.stats.caught < 3 ? 2.2 : F.target.f.id === BIG_ID ? .95 : clamp(.88 - F.target.f.rarity * .075, .5, .82)); F.biteT = F.biteT0 = X.mod('biteT', F.biteT, F.target); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
       }
     } else if (F.state === 'bite') {
-      F.biteT -= dt; if (F.biteT <= 0) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('escape'); toast('It got away…'); }
+      F.biteT -= dt; if (F.biteT <= 0) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('escape'); toast('It got away…'); X.emit('lost', s, 'missed'); }
     } else if (F.state === 'reel') reelUpdate(dt);
     // fishing line from rod tip to bobber with a gentle sag
     const p = lineGeo.attributes.position, bp = bobber.visible ? bobber.position : tipV;
@@ -625,7 +633,7 @@
     F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : (1 + Math.random() * 1.6) / (newbie ? 1 : 1 + (rar - 1) * .08); F.surge = F.pull && !newbie && rar >= 3 && Math.random() < .2 + (rar - 3) * .1 ? 1.7 : 1; if (F.pull) buzz(F.surge > 1 ? [30, 20, 30] : 15); }   // rare fish rest less, and now and then surge
     const hold = G.holding, big = !!(F.target && F.target.f.id === BIG_ID), team = big ? (X.bigHelp ? X.bigHelp() : 0) : 0;   // the Big One only comes in while family reel with you
     if (big) { F.alone = team ? 0 : (F.alone || 0) + dt; G.bigMsg = team ? `Heave! ${team + 1} of you are reeling!` : 'It\u2019s too strong alone! Family nearby can hold Help reel!'; if (F.alone > 80) { lost('The Big One slipped away. It takes two of you!'); return; } }
-    const tough = big ? 1 : hard, pullK = F.pull * (F.surge || 1);
+    const tough = big ? 1 : X.mod('tension', hard * (F.target && F.target.hard || 1), F.target), pullK = F.pull * (F.surge || 1);
     if (hold) { F.tension += (.32 + pullK * fight * .075) * tough * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
     else { F.tension -= .5 * dt; F.tension += pullK * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05) * (big || newbie ? 1 : 1.5 * hard); }   // let go too long and it takes line back
     F.tension = clamp(F.tension, 0, 1.05);
@@ -638,16 +646,19 @@
     const w = Wd.waterAt(tx, tz); bobber.position.set(tx + jx, F.wy - .05, tz); if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5, ux = tx - G.px, uz = tz - G.pz, ul = Math.hypot(ux, uz) || 1; s.x = tx + jx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux); }
     if (!big && save.stats.caught < 3) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, 1.15); }   // your first few fish can't snap the line or slip away
     if (big && F.tension >= 1) { F.tension = .7; F.dist = Math.min(1.2, F.dist + .1); buzz([40, 30, 40]); toast('Whoa! Ease off when it pulls, or it takes line back.', 2200); }   // the Big One never snaps the line, it just wins some back
-    if (F.tension >= 1) { lineSnap(); return; }
+    if (F.tension >= 1) { F.why = 'snap'; lineSnap(); return; }
     if (big) F.dist = Math.min(F.dist, 1.2);
-    if (F.dist >= 1.3) { lost('It swam away with the bait.'); return; }
+    if (F.dist >= 1.3) { F.why = 'away'; lost('It swam away with the bait.'); return; }
     if (F.dist <= 0) landed();
   }
   function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when the bar turns red.'); }
-  function lost(msg) { const F = G.fish; if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
+  function lost(msg) { const F = G.fish, ls = F.target; if (ls) { ls.at = { x: F.tg.x, z: F.tg.z }; X.emit('lost', ls, F.why || 'away'); } if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
   function landed() {
-    const F = G.fish, s = F.target, f = s.f, cm = rollSize(f); removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
-    AU.sfx(f.rarity >= 3 || s.gold ? 'rare' : 'catch'); buzz([20, 40, 60]); catchFish(f, cm, s.gold);
+    const F = G.fish, s = F.target, f = s.f; s.at = { x: F.tg.x, z: F.tg.z }; s.q = F.q || 0;
+    if (s.onLand) { removeShadow(s); stopFishing(true); AU.sfx('catch'); buzz([20, 40, 60]); try { s.onLand(s); } catch (e) { console.error(e); } return; }   // a sunken thing, not a fish: the add-on that made it decides what you get
+    const cm = s.cm || Math.round(clamp(X.mod('size', rollSize(f), s), f.size[0], f.size[1] * 1.15) * 10) / 10; removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
+    G.landS = s; X.emit('landed', s, cm);
+    AU.sfx(f.rarity >= 3 || s.gold ? 'rare' : 'catch'); buzz([20, 40, 60]); catchFish(f, cm, s.gold); G.landS = null;
   }
 
   /* ================= catches, bag, journal ================= */
@@ -677,7 +688,8 @@
     $('cBtns').innerHTML = `<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep" ${full ? 'disabled' : ''}>${full ? 'Bag full' : 'Keep'}</button>`;
     const done = () => { $('catch').classList.remove('on'); me.userData.heldT = 0; };
     $('cKeep').onclick = () => { if (save.bag.length >= BAG_MAX) return; save.bag.push(gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
-    $('cRel').onclick = () => { const why = careWhy({ f: f.id, g: gold }, true); if (why.length && !sure($('cRel'), `Sure? It\u2019s ${why.join(', ')}`)) return; AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); };
+    $('cRel').onclick = () => { const why = careWhy({ f: f.id, g: gold }, true); if (why.length && !sure($('cRel'), `Sure? It\u2019s ${why.join(', ')}`)) return; AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); X.emit('released', f, cm, gold); };
+    X.emit('card', { f, cm, gold, s: G.landS, first, record, done, box: $('cBtns'), fact: $('cFact') });   // add-ons may add buttons to box or a line to fact
     setTimeout(() => { G.showing = false; $('catch').classList.add('on'); tourneyCatch(f, cm); }, f.rarity >= 4 ? 1500 : 1000);
   }
   { const mb = $('cMore'), set = on => { document.body.classList.toggle('cardmore', on); mb.textContent = on ? 'Less ▴' : 'More ▾'; };   // the numbers are tucked behind "More"; the choice is remembered
@@ -748,7 +760,7 @@
   }
   /* Barnaby's wanted list: one fish and two finds a day (same for everyone) fetch double */
   let hotC = null;
-  function hotToday() { const d = (G.clock || clock()).day; if (hotC && hotC.d === d) return hotC.ids; const fs = FISH.filter(f => f.rarity <= 3 && !f.weather), fl = Object.values(FINDS).filter(f => f.rarity <= 3 && f.kind !== 'treasure' && !f.weather);
+  function hotToday() { const d = (G.clock || clock()).day; if (hotC && hotC.d === d) return hotC.ids; const fs = FISH.filter(f => f.rarity <= 3 && !f.weather && !f.need && f.water !== 'open'), fl = Object.values(FINDS).filter(f => f.rarity <= 3 && f.kind !== 'treasure' && !f.weather);
     const ids = [fs[Math.floor(hash32(d * 211 + 1) * fs.length)], fl[Math.floor(hash32(d * 223 + 2) * fl.length)], fl[Math.floor(hash32(d * 227 + 3) * fl.length)]].filter(Boolean).map(f => f.id); hotC = { d, ids: [...new Set(ids)] }; return hotC.ids; }
   const thingName = id => (BYID[id] || FINDS[id] || { name: '?' }).name;
   function price(it) { return Math.round(BYID[it.f].price * (it.g ? 5 : 1) * (hotToday().includes(it.f) ? 2 : 1) * (X.sizeMul ? X.sizeMul(it) : 1)); }
@@ -853,14 +865,14 @@
     const day = G.clock.day; let r = save.requests[v.id];
     if (!r || (r.done && r.day !== day) || (!r.done && day - r.day > 2)) {
       const easy = !!(window.NNChatter && NNChatter.easy(v.id)), near = f => !easy || (f.rarity <= 2 && ['pond', 'river', 'sea'].includes(f.water));   // first favours are for things close to home
-      const pool0 = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather), pool = pool0.some(near) ? pool0.filter(near) : pool0;
+      const pool0 = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather && !f.need && f.water !== 'open'), pool = pool0.some(near) ? pool0.filter(near) : pool0;
       const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && (easy ? x.where === 'beach' : ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights'].includes(x.where)));
       const wantFind = fpool.length && hash32(seed + 5) < .4, f = wantFind ? fpool[Math.floor(hash32(seed) * fpool.length)] : pool[Math.floor(hash32(seed) * pool.length)];
       if (!f) return null; r = save.requests[v.id] = { f: f.id, day, done: false }; writeSave();
     }
     return r;
   }
-  function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); return `in the ${INFO.waters[f.water]}, ${parts}`; }
+  function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); const way = { fly: ' (with a fly rod)', ice: ' (through the ice)', lantern: ' (by lantern light)' }[f.need] || ''; return `in the ${INFO.waters[f.water]}, ${parts}${way}`; }
   function talkVillager(n) {
     const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return; const hi = chat(v.id, v.hello);
     const vn = window.NNSocial ? `${v.name} ${NNSocial.heartStr(v.id)}` : v.name, tipTx = window.NNSocial ? NNSocial.tip(v) : '';
@@ -903,7 +915,7 @@
 
   /* ---------- weekly tourney ---------- */
   function weekIdx() { return Math.floor((Date.now() - 345600000) / 604800000); }
-  function tourneyFish(w) { const pool = FISH.filter(f => f.id !== BIG_ID && f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
+  function tourneyFish(w) { const pool = FISH.filter(f => f.id !== BIG_ID && f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1 && !f.need && f.water !== 'open'); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
   function tourneyCatch(f, cm) {
     const w = weekIdx(), tf = tourneyFish(w); if (!tf || tf.id !== f.id) return;
     const t = save.tourney; if (t.week !== w) { t.week = w; t.best = 0; }
@@ -1028,8 +1040,8 @@
     }
     for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); A.free(p.g); { const ti = tags.indexOf(p.tag); if (ti >= 0) tags.splice(ti, 1); } peerViews.delete(id); }
     const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
-    NET.send({ a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
-      b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null });
+    NET.send(X.mod('state', { a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
+      b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null }));   // add-ons may add short flags with X.addMod('state', st => { st.k = 1; })
   }
   function netEvents(kind, id, d) {
     const p = peerViews.get(id) || (NET.peers().has(id) ? peerView(id) : null); const name = (NET.peers().get(id) || {}).name || 'Someone';
@@ -1081,6 +1093,7 @@
     if (G.area === 'museum') s = 'Nibble Nook · in the Museum'; else if (G.area.startsWith('nook')) s = 'Nibble Nook · at a nook';
     else { const w = G.fish ? G.fish.water : null; s = w ? `Nibble Nook · fishing at the ${INFO.waters[w]}` : 'Nibble Nook · wandering the island'; }
     if (G.netOut) s = 'Nibble Nook · chasing bugs'; if (G.deco) s = 'Nibble Nook · decorating the nook'; if (G.ev.derby && G.area === 'island') s = 'Nibble Nook · in the fishing derby';
+    s = X.mod('status', s);   /* add-ons may reword the status line (voyage.js: out on the Open Sea) */
     if (s !== lastStatus) { lastStatus = s; ONLINE.setStatus(s); }
   }
 
@@ -1111,7 +1124,7 @@
     const envr = Wd.update(dt, cam, { x: G.px, z: G.pz });
     if (G.interior) G.interior.update(dt, G.t);
     // sound scene
-    let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (['sea', 'pier', 'deep', 'reef', 'cave'].includes(w.type)) sea += .2; else if (w.type !== 'pond' && w.type !== 'lake') river += .2; } }
+    let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (['sea', 'pier', 'deep', 'reef', 'cave', 'open'].includes(w.type)) sea += .2; else if (w.type !== 'pond' && w.type !== 'lake') river += .2; } }
       sea = Math.max(sea, clamp(1 - Wd.islandInland(G.px, G.pz) / 14, 0, 1) * .8); const fd = Math.hypot(G.px - Wd.fall.x, G.pz - Wd.fall.z); river = Math.max(river, clamp(1 - fd / 18, 0, 1)); }
     AU.setScene({ part: c.part, weather: c.weather, season: c.season, sea: clamp(sea, 0, 1), river: clamp(river, 0, 1), indoors: G.area !== 'island' });
     if (!window.NNSafe || NNSafe.draw(now)) R.render(G.scene, cam);   // skipped or slowed while a panel covers the view
@@ -1129,11 +1142,12 @@
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager, makeShadow, removeShadow, BIG_ID,
+      catchFish, rollFish, rollSize, available, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); A.free(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
     if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; netInfo.says = SAYS; netInfo.head = headAt; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
     X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';

@@ -30,7 +30,7 @@
     let fam = 0, famName = ''; try { if (X.NET) { fam = X.NET.count(); for (const p of X.NET.peers().values()) if (p && p.name) { famName = String(p.name).replace(/[^\p{L}\p{N} '\-]/gu, '').slice(0, 16); break; } } } catch (e) {}
     let bag = save.bag.length; for (const k in save.pack) bag += save.pack[k];
     return { id, p: c.part, wx: c.weather, s: c.season, wet: c.weather === 'rain' || c.weather === 'storm', cold: c.season === 3,
-      fest: !!ev.festival, derby: !!ev.derby, meteor: !!ev.meteor, golden: c.part === 'evening' && c.weather === 'sunny',
+      fest: !!ev.festival, run: !!ev.run, derby: !!ev.derby, meteor: !!ev.meteor, golden: c.part === 'evening' && c.weather === 'sunny',
       lf, fish: lf ? lf.name : '', big: !!(lf && lf.big), gold: !!(lf && lf.gold), lo, find: lo ? lo.name : '',
       hat, hatN: hi && hat !== 'none' ? hi.name : '', body: look.body || 'overalls', acc: look.acc || 'creel',
       h: window.NNSocial && NNSocial.hearts ? NNSocial.hearts(id) : 0, charm: window.NNNook && save.nook ? NNNook.charm(save.nook) : 0,
@@ -44,6 +44,7 @@
   const L = {
     pip: [
       ['Ribbit! Oh, hi! Have you been fishing today?'],
+      ['The river’s gone all wiggly! There are SO many fish going up it. I counted to a hundred and ran out of numbers!', c => c.run, 6],
       ['I counted eleven dragonflies this morning. Or one dragonfly eleven times.'],
       ['Do fish know they\u2019re wet? I think about that a lot.'],
       ['I can hop right over the notice board. Nearly. I can nearly hop over it.'],
@@ -89,6 +90,7 @@
       ['The tide\u2019s gone out! There are little creatures at the water\u2019s edge. I said hello to a crab.', c => c.low && dry(c), 2]
     ],
     marigold: [
+      ['The river is fairly boiling with fish today, dear. A run! They say two people with a net between the posts can fill a basket.', c => c.run, 6],
       ['Why hello, dear! Lovely day for the water, isn\u2019t it?', c => dry(c) && day(c)],
       ['I\u2019ve a tray of seed buns cooling on the sill. They\u2019ll be gone by noon. They always are.'],
       ['My marigolds are coming along nicely. They do like a chat, you know.', c => !c.cold],
@@ -137,6 +139,7 @@
       ['The tide\u2019s out, dear. The pools at the water\u2019s edge are full of little lives just now.', c => c.low && dry(c), 2]
     ],
     tuck: [
+      ['Mm. The fish are running up the river. I have seen forty runs. Or four. Take a friend to the net posts.', c => c.run, 6],
       ['Mm... hello there. No rush. Never any rush.'],
       ['I was about to say something. Mm. It\u2019ll come back. It usually does, by Thursday.'],
       ['Seen a lot of tides, I have. Mm. This one\u2019s a good one.'],
@@ -250,6 +253,7 @@
   function line(id, base) {
     try {
       const key = id === 'odalieIn' ? 'odalie' : id, pool = L[key]; if (!pool || !X || !G.clock) return base;
+      if (window.NNKin && NNKin.clueLine) { const kl = NNKin.clueLine(key); if (kl) return kl; }   /* a legend clue (kin.js), one an island day */
       save = X.save; const c = ctx(key);
       if (id === 'odalie' && !c.don && !rec.metOdalie) { rec.metOdalie = 1; try { localStorage.setItem(LS, JSON.stringify(rec)); } catch (e) {} return base; }   // her first hello explains the museum: keep it
       const cands = []; pool.forEach((l, i) => { if ((!l[1] || l[1](c)) && !(id === 'odalieIn' && l[3] === 'out')) cands.push(i); });

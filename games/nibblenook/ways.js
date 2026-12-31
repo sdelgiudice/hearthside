@@ -1,0 +1,440 @@
+'use strict';
+/* ============ Nibble Nook · ways ============
+   Three more ways to fish, each a small, gentle game of its own that ends in the ordinary bite, hook, reel and catch card.
+     1. Fly fishing (river and clifftop river; needs the Fly Rod kit from Barnaby): flick in rhythm, three good flicks
+        lay the fly down softly, the nearest fish swims straight to it and a surface feeder may rise there.
+     2. Ice fishing (winter; free for everyone): the pond and the mountain lake freeze, you walk out, cut a hole,
+        drop a line and jig gently in time with the fish's interest.
+     3. Lantern fishing (night; needs the Fishing Lantern from Barnaby): stand a lantern at the water's edge and fish
+        gather in its pool of light without you walking.
+   Fish with need 'fly' | 'ice' | 'lantern' (fishdata.js, WAYS-FISH markers) are rolled only here: roll() switches
+   X.need[name] on for the length of one X.rollFish call, so they never turn up in ordinary fishing.
+   Save: save.kit = { fly:1, lantern:1, sf:1, si:1, sl:1 } (owned kits, and which first-time explanations were seen).
+   Exposes window.NNWays = { init(X), frozen(), lantern(), holes(), dbg }. */
+(function () {
+  /* ---------------- numbers to tune (first guesses) ---------------- */
+  const FLY_PRICE = 1200, LAN_PRICE = 900;
+  const BOOST = { fly: 3, ice: 2, lantern: 2.5 };      // how much likelier a way's own fish (rarity 1 to 3) are in that way's rolls
+  // fly
+  const FLY_SWEEP = [1.25, 1.1, .95];                  // seconds for the feather to cross the bar, for flick 1, 2, 3
+  const FLY_ZONE = [.32, .28, .25];                    // width of the gold sweet spot (share of the bar)
+  const FLY_REACH = 12;                                // how far a laid fly can land (an ordinary cast reaches 11)
+  const FLY_RISE = .55;                                // chance that a surface feeder rises by a soft landing
+  const FLY_DRAW = 8;                                  // the nearest fish within this of the fly swims straight to it
+  // ice
+  const CUT_T = 1.4;                                   // seconds of holding to cut a hole
+  const HOLE_MAX = 2, HOLE_LIFE = 240;                 // holes at a time; seconds before one freezes over
+  const HOLE_NEAR = 2.1;                               // "Drop line" within this of a hole
+  const JIG_WAIT = [2, 5];                             // seconds before a shadow drifts under the hole
+  const JIG_PERIOD = 2.0;                              // seconds for the interest ring to swell and fade (rarer fish a little quicker)
+  const JIG_GOOD = .55;                                // the ring counts as wide above this (0..1)
+  const JIG_STEP = .27;                                // how much closer one well-timed jig draws the fish (it starts at 1)
+  const JIG_OFF = .06, JIG_DRIFT = .025;               // a badly timed jig pushes it this far; it drifts this much a second
+  const JIG_FRANTIC = [3, 1.2, .3];                    // this many taps within this many seconds scares it this far
+  const JIG_GONE = 1.35;                               // further than this and it drifts off (another comes along)
+  // lantern
+  const LAN_OUT = 4.2, LAN_R = 4;                      // how far out the pool of light lies, and its radius
+  const LAN_NEAR = 16;                                 // fish gather only while you are this close
+  const LAN_MAX = 3;                                   // fish it gathers in the light at once
+  const LAN_EVERY = [5, 9], LAN_FIRST = 4;             // seconds between arrivals
+  const LAN_WATERS = { sea: 1, pier: 1, pond: 1, lake: 1, reef: 1, deep: 1, cave: 1 };
+
+  let X, G, Wd, T, root = null, bFly = null, bLan = null, rolling = null, ownCast = false, uiT = 0, lastTap = 0;
+  const $ = id => document.getElementById(id);
+  const kit = () => { const s = X.save; if (!s.kit || typeof s.kit !== 'object') s.kit = {}; return s.kit; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const turn = (from, to) => { let d = to - from; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832; return d; };
+  const isIce = t => t === 'pond' || t === 'lake';
+  const quiet = () => !G.started || G.area !== 'island' || G.interior || X.uiOpen() || G.view || G.photo || G.deco;
+
+  /* one roll that may include this way's own fish (and only for this one call) */
+  function roll(need, water) {
+    let f = null; rolling = need; X.need[need] = true;
+    try { f = X.rollFish(water); } catch (e) { console.error(e); }
+    X.need[need] = false; rolling = null; return f;
+  }
+
+  /* ================= the little box in the middle of the screen ================= */
+  let mode = '', cap = '';
+  function buildUI() {
+    root = document.createElement('div'); root.id = 'ways';
+    root.innerHTML = '<div id="waysCap"></div>' +
+      '<div id="waysFly"><div class="wbar"><i class="wzone"></i><b class="wmark">🪶</b></div><div class="wpips"><i></i><i></i><i></i></div></div>' +
+      '<canvas id="waysJig" width="300" height="300"></canvas>' +
+      '<div id="waysCut"><i></i></div>' +
+      '<button id="waysX" aria-label="Stop">✕ Stop</button>';
+    document.body.appendChild(root);
+    const press = fn => e => { e.preventDefault(); e.stopPropagation(); X.AU.unlock && X.AU.unlock(); fn(); };
+    $('waysFly').addEventListener('pointerdown', press(flick));
+    $('waysJig').addEventListener('pointerdown', press(jigTap));
+    $('waysX').addEventListener('pointerdown', press(() => { if (fly) flyStop(); else if (G.fish && G.fish.ice) X.stopFishing(); }));
+    const side = document.createElement('div'); side.id = 'waysBtns';
+    side.innerHTML = '<button id="bFly"></button><button id="bLan"></button>'; document.body.appendChild(side);
+    bFly = $('bFly'); bLan = $('bLan');
+    bFly.addEventListener('pointerdown', press(flyStart)); bLan.addEventListener('pointerdown', press(lanButton));
+  }
+  function show(m, text) {
+    if (m !== mode) { mode = m; root.className = m ? 'on ' + m : ''; }
+    if (text !== undefined && text !== cap) { cap = text; $('waysCap').textContent = text; }
+  }
+
+  /* ================= 1. fly fishing ================= */
+  let fly = null, flyLine = null, flyDot = null; const tipV = { x: 0, y: 0, z: 0 };
+  function flyWater() { const tg = X.castTarget(5); return tg && (tg.w.type === 'river' || tg.w.type === 'cliff') ? tg : null; }
+  function flyCan() { return !!kit().fly && !quiet() && !G.fish && !G.aim && !cut && !!flyWater(); }
+  function flyStart() {
+    if (fly) { flyStop(); return; } if (!flyCan()) return;
+    fly = { t: 0, n: 0, px: G.px, pz: G.pz, flash: 0, miss: 0 }; X.AU.sfx('ui');
+    if (!flyLine) {
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(36), 3));
+      flyLine = new T.Line(g, new T.LineBasicMaterial({ color: '#fff6dc' })); flyLine.frustumCulled = false;
+      flyDot = new T.Mesh(new T.SphereGeometry(.07, 6, 5), new T.MeshBasicMaterial({ color: '#ff9a4a' }));
+    }
+    X.island.add(flyLine, flyDot); paintPips();
+  }
+  function flyStop() { if (!fly) return; fly = null; if (flyLine) X.island.remove(flyLine, flyDot); show(''); }
+  function flyPos() { const u = (fly.t / FLY_SWEEP[Math.min(fly.n, 2)]) % 2; return u < 1 ? u : 2 - u; }
+  function paintPips() { const p = root.querySelectorAll('.wpips i'); for (let i = 0; i < p.length; i++) p[i].className = fly && i < fly.n ? 'on' : ''; const z = root.querySelector('.wzone'), w = FLY_ZONE[Math.min(fly ? fly.n : 0, 2)]; z.style.left = (50 - w * 50) + '%'; z.style.width = w * 100 + '%'; }
+  function flick() {
+    if (!fly || performance.now() - lastTap < 90) return; lastTap = performance.now();
+    const n = Math.min(fly.n, 2);
+    if (Math.abs(flyPos() - .5) <= FLY_ZONE[n] / 2) {
+      fly.n++; fly.flash = .35; X.AU.sfx('cast'); X.buzz && X.buzz(12); paintPips();
+      if (fly.n >= 3) flyLay();
+    } else { fly.miss = fly.n ? 1.6 : .8; fly.n = 0; X.AU.sfx('ui'); paintPips(); }
+  }
+  /* three good flicks: the fly settles in front of the nearest fish (or straight ahead), and something may rise to it */
+  function flyLay() {
+    let tg = null, bd = FLY_REACH;
+    for (const s of G.shadows) {
+      if (s.state !== 'swim' || (s.water !== 'river' && s.water !== 'cliff')) continue;
+      const d = Math.hypot(s.x - G.px, s.z - G.pz); if (d >= bd || d < 1.8) continue;
+      const x = s.x + Math.cos(s.dir) * 1.1, z = s.z + Math.sin(s.dir) * 1.1, w = X.okWater(x, z), w2 = w && w.type === s.water ? null : X.okWater(s.x, s.z);
+      if (w && !w2) { bd = d; tg = { x, z, w }; } else if (w2) { bd = d; tg = { x: s.x, z: s.z, w: w2 }; }
+    }
+    if (!tg) tg = X.castTarget(6.5);
+    flyStop(); if (!tg) { X.toast('Face the stream and try again.'); return; }
+    if (Math.random() < FLY_RISE) {
+      const f = roll('fly', tg.w.type);
+      if (f) for (let k = 0; k < 6; k++) {
+        const a = Math.random() * 6.2832, r = 1.5 + Math.random() * 1.2, x = tg.x + Math.cos(a) * r, z = tg.z + Math.sin(a) * r, w = X.okWater(x, z);
+        if (w && w.type === tg.w.type && w.depth > .4) { const s = X.makeShadow(x, z, w, f); s.fly = 1; G.shadows.push(s); X.surfaceRing(x, w.y, z, 1.3); break; }
+      }
+    }
+    X.startCast(tg); if (G.fish) G.fish.fly = 1;
+    X.toast('🪶 A soft landing…', 1500);
+  }
+  function flyUpdate(dt) {
+    const F = G.fish;
+    if (F && F.fly === 1 && F.state === 'wait' && F.wait > .7 && !F.target) {      // the nearest fish swims straight to a well-laid fly
+      let best = null, bd = FLY_DRAW;
+      for (const s of G.shadows) { if (s.state !== 'swim' || s.water !== F.water) continue; const d = Math.hypot(s.x - F.tg.x, s.z - F.tg.z) - (s.fly ? 3 : 0); if (d < bd) { bd = d; best = s; } }
+      if (best) { best.state = 'approach'; F.target = best; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 2); F.fly = 2; }
+    }
+    if (!fly) return;
+    if (quiet() || G.fish || Math.hypot(G.px - fly.px, G.pz - fly.pz) > .35) { flyStop(); return; }
+    fly.t += dt; fly.flash = Math.max(0, fly.flash - dt); fly.miss = Math.max(0, fly.miss - dt);
+    const p = flyPos(), mk = root.querySelector('.wmark'); mk.style.left = p * 100 + '%'; mk.className = fly.flash > 0 ? 'wmark hit' : 'wmark';
+    show('fly', fly.miss > 0 ? (fly.miss > .8 ? 'A little off. The count starts again, no harm done.' : 'Not yet… wait for the gold.') : fly.n === 0 ? (X.TOUCH ? 'Tap as the feather crosses the gold' : 'Press Space as the feather crosses the gold') : fly.n === 1 ? 'Lovely! Two more…' : 'One more and it lands!');
+    // the line swishing back and forth over your head, a little longer with every good flick
+    const me = X.me, tip = me && me.userData.tip; if (!tip) return;
+    tip.getWorldPosition(flyDot.position); tipV.x = flyDot.position.x; tipV.y = flyDot.position.y; tipV.z = flyDot.position.z;
+    const sw = p * 2 - 1, len = 1.8 + fly.n * 1.5, fx = Math.sin(G.ry), fz = Math.cos(G.ry), a = flyLine.geometry.attributes.position;
+    for (let k = 0; k < 12; k++) { const u = k / 11, out = sw * len * u; a.setXYZ(k, tipV.x + fx * out, tipV.y + Math.sin(u * Math.PI) * len * .22 + u * .5 * (1 - Math.abs(sw) * .6), tipV.z + fz * out); }
+    a.needsUpdate = true; flyDot.position.set(a.getX(11), a.getY(11), a.getZ(11));
+  }
+
+  /* ================= 2. ice fishing ================= */
+  let frozen = false, iceMeshes = null, iceMat = null, blocked0 = null, walkH0 = null, cut = null, auger = null, jig = null, holeGeo = null, rimGeo = null, edgeGeo = null, edgeMat = null, holeMat = null, rimMat = null;
+  const holes = [], spot = { x: 0, z: 0, y: 0, type: '' };
+  function iceW(x, z) { const w = Wd.waterAt(x, z); return w && isIce(w.type) ? w : null; }
+  function iceTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(128, 128, 20, 128, 128, 180); gr.addColorStop(0, '#cfe8f6'); gr.addColorStop(1, '#e6f4fb'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 26; i++) { const x = r() * 256, y = r() * 256, rad = 10 + r() * 26, sg = g.createRadialGradient(x, y, 1, x, y, rad); sg.addColorStop(0, 'rgba(255,255,255,.95)'); sg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = sg; g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill(); }   // snow patches
+    g.lineCap = 'round';
+    for (let i = 0; i < 9; i++) { let x = r() * 256, y = r() * 256, a = r() * 6.28; g.strokeStyle = i % 3 ? 'rgba(120,170,205,.55)' : 'rgba(255,255,255,.8)'; g.lineWidth = i % 3 ? 1.2 : 1.8; g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) { a += (r() - .5) * 1.3; x += Math.cos(a) * (10 + r() * 18); y += Math.sin(a) * (10 + r() * 18); g.lineTo(x, y); if (r() < .3) { g.lineTo(x + Math.cos(a + 1.2) * 12, y + Math.sin(a + 1.2) * 12); g.moveTo(x, y); } } g.stroke(); }   // cracks
+    for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(r() * 256, r() * 256, 8 + r() * 22, 1.2, -.6, 0, 6.3); g.fill(); }   // a few shiny streaks
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 2); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t;
+  }
+  function buildIce() {
+    iceMat = new T.MeshPhongMaterial({ map: iceTex(), color: '#f2faff', specular: '#9fc4dc', shininess: 70, transparent: true, opacity: 0, depthWrite: false });
+    iceMeshes = [];
+    for (const P of [Wd.POND, Wd.LAKE]) { if (!P) continue; const g = new T.CircleGeometry(P.r + 1.3, 40); g.rotateX(-Math.PI / 2); const m = new T.Mesh(g, iceMat); m.position.set(P.x, P.y + .06, P.z); m.renderOrder = 3; m.receiveShadow = true; m.visible = false; X.island.add(m); iceMeshes.push(m); }
+    holeGeo = new T.CircleGeometry(.5, 20); holeGeo.rotateX(-Math.PI / 2); rimGeo = new T.RingGeometry(.47, .7, 20); rimGeo.rotateX(-Math.PI / 2); edgeGeo = new T.RingGeometry(.69, .77, 20); edgeGeo.rotateX(-Math.PI / 2); edgeMat = new T.MeshBasicMaterial({ color: '#8fb6cf', transparent: true, opacity: .8, depthWrite: false });
+    holeMat = new T.MeshBasicMaterial({ color: '#0b2233', transparent: true, depthWrite: false }); rimMat = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .95, depthWrite: false });
+    auger = new T.Group();
+    { const m = new T.MeshLambertMaterial({ color: '#8a9aa8' }), wood = new T.MeshLambertMaterial({ color: '#a8703a' });
+      const shaft = new T.Mesh(new T.CylinderGeometry(.035, .035, 1.15, 6), m); shaft.position.y = .6;
+      const bit = new T.Mesh(new T.ConeGeometry(.2, .32, 5), m); bit.position.y = .1; bit.rotation.x = Math.PI;
+      const bar = new T.Mesh(new T.BoxGeometry(.5, .06, .06), wood); bar.position.y = 1.15; auger.add(shaft, bit, bar); }
+  }
+  /* the pond and the lake freeze: walkable, no ordinary fish, no ordinary casting */
+  function setFrozen(on) {
+    if (on === frozen) return; frozen = on;
+    if (on) {
+      if (!iceMeshes) buildIce();
+      for (const s of [...G.shadows]) if (isIce(s.water) && s.state === 'swim') X.removeShadow(s);
+      if (G.fish && isIce(G.fish.water) && !G.fish.ice) X.stopFishing(true);
+    } else {
+      if (G.fish && G.fish.ice) X.stopFishing(true);
+      cutStop(); jig = null; while (holes.length) dropHole(holes[0]);
+      const w = G.area === 'island' && iceW(G.px, G.pz);
+      if (w && w.depth > .3) {                                    // standing out on the ice as it melts: hop back to the bank
+        const P = Math.hypot(G.px - Wd.POND.x, G.pz - Wd.POND.z) < Math.hypot(G.px - Wd.LAKE.x, G.pz - Wd.LAKE.z) ? Wd.POND : Wd.LAKE;
+        let dx = G.px - P.x, dz = G.pz - P.z; const d = Math.hypot(dx, dz); if (d < .1) { dx = -1; dz = 0; } else { dx /= d; dz /= d; }
+        for (let r = d; r < P.r + 5; r += .25) { const x = P.x + dx * r, z = P.z + dz * r; if (!blocked0(x, z)) { G.px = x; G.pz = z; G.py = walkH0(x, z); break; } }
+        if (G.started) X.toast('The ice is melting! You hop back to the bank.', 3000);
+      }
+    }
+  }
+  function patchWorld() {
+    blocked0 = Wd.blocked; walkH0 = Wd.walkH;
+    /* only your own small steps may go out on the ice (islanders stay on the bank, so a thaw never strands them) */
+    Wd.blocked = function (x, z, fromY) {
+      if (frozen && G.area === 'island' && Math.abs(x - G.px) < 1 && Math.abs(z - G.pz) < 1) {
+        const w = iceW(x, z);
+        if (w && !Wd.deckAt(x, z)) { for (const c of Wd.COLLIDERS) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; } for (const h of holes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; return false; }
+      }
+      return blocked0(x, z, fromY);
+    };
+    Wd.walkH = function (x, z) { const h = walkH0(x, z); if (frozen) { const w = iceW(x, z); if (w && w.y + .08 > h) return w.y + .08; } return h; };
+  }
+  function nearHole() { let b = null, bd = HOLE_NEAR; for (const h of holes) { const d = Math.hypot(h.x - G.px, h.z - G.pz); if (d < bd && h.life > 4) { bd = d; b = h; } } return b; }
+  /* where a hole would go: one step ahead, on ice with enough water under it */
+  function cutSpot() {
+    const x = G.px + Math.sin(G.ry) * 1.05, z = G.pz + Math.cos(G.ry) * 1.05, w = iceW(x, z); if (!w || w.depth < .5 || Wd.deckAt(x, z)) return null;
+    spot.x = x; spot.z = z; spot.y = w.y; spot.type = w.type; return spot;
+  }
+  function startCut(sp) {
+    if (cut || G.fish) return; cut = { x: sp.x, z: sp.z, y: sp.y, type: sp.type, t: 0, auto: !G.holding, px: G.px, pz: G.pz };
+    auger.position.set(cut.x, cut.y + .08, cut.z); X.island.add(auger); X.AU.sfx('ui');
+  }
+  function cutStop() { if (!cut) return; cut = null; X.AU.reel(false); if (auger) X.island.remove(auger); if (mode === 'cut') show(''); }
+  function addHole(c) {
+    while (holes.length >= HOLE_MAX) dropHole(holes[0]);
+    const g = new T.Group(), d = new T.Mesh(holeGeo, holeMat), r = new T.Mesh(rimGeo, rimMat); const ed = new T.Mesh(edgeGeo, edgeMat); d.position.y = .012; r.position.y = .008; ed.position.y = .006; d.renderOrder = 5; r.renderOrder = ed.renderOrder = 4; g.add(ed, r, d); g.position.set(c.x, c.y + .07, c.z); X.island.add(g);
+    holes.push({ x: c.x, z: c.z, y: c.y, type: c.type, life: HOLE_LIFE, g });
+  }
+  function dropHole(h) { const i = holes.indexOf(h); if (i < 0) return; holes.splice(i, 1); X.island.remove(h.g); if (G.fish && G.fish.ice === h) X.stopFishing(true); }
+  function dropLine(h) {
+    if (G.fish || cut) return; G.ry = Math.atan2(h.x - G.px, h.z - G.pz);
+    ownCast = true; try { X.startCast({ x: h.x, z: h.z, w: { type: h.type, y: h.y, depth: 1 } }); } finally { ownCast = false; }
+    if (G.fish) { G.fish.ice = h; jig = { ph: 'empty', t: rnd(JIG_WAIT[0], JIG_WAIT[1]), d: 1, f: null, ip: 0, lift: 0, taps: [-9, -9, -9], used: false, msg: '', msgT: 0, a: Math.random() * 6.28, handed: false, flash: 0 }; }
+  }
+  const jigOn = () => !!(jig && G.fish && G.fish.ice && G.fish.state === 'wait' && !X.uiOpen());
+  const jigInterest = () => .5 - .5 * Math.cos(jig.ip * 6.2832);
+  function jigSay(m, t) { jig.msg = m; jig.msgT = t || 2; }
+  function jigTap() {
+    if (!jigOn() || performance.now() - lastTap < 90) return false; lastTap = performance.now();
+    const J = jig; J.lift = 1; J.taps[0] = J.taps[1]; J.taps[1] = J.taps[2]; J.taps[2] = G.t;
+    if (J.ph !== 'fish') { X.AU.sfx('ui'); J.t -= .4; return true; }
+    if (G.t - J.taps[3 - JIG_FRANTIC[0]] < JIG_FRANTIC[1]) { J.d += JIG_FRANTIC[2]; X.AU.sfx('ui'); jigSay('Too jumpy! Slow and gentle…', 2.2); return true; }
+    if (jigInterest() >= JIG_GOOD && !J.used) { J.used = true; J.d -= JIG_STEP; J.flash = .4; X.AU.sfx('nibble'); X.buzz && X.buzz(10); jigSay(J.d > .35 ? 'It likes that. Closer…' : 'Nearly… one more!', 1.6); }
+    else { J.d += JIG_OFF; X.AU.sfx('ui'); if (!J.used) jigSay('Wait for the ring to grow wide.', 1.6); }
+    return true;
+  }
+  function jigUpdate(dt) {
+    const F = G.fish; if (!F || !F.ice) { if (jig) { jig = null; if (mode === 'jig') show(''); } return; }
+    const J = jig; if (!J) return;
+    if (F.state !== 'wait') { J.handed = F.state !== 'cast'; if (mode === 'jig') show(''); return; }
+    if (J.handed) { J.handed = false; J.ph = 'empty'; J.f = null; J.d = 1; J.t = rnd(JIG_WAIT[0], JIG_WAIT[1]); }   // it got away at the hook: another will come
+    F.wait = Math.min(F.wait, 1);                                   // (keeps the ordinary "no fish near your bobber" hint quiet)
+    J.lift = Math.max(0, J.lift - dt * 3.2); J.msgT -= dt; J.flash = Math.max(0, J.flash - dt); J.a += dt * .5;
+    if (J.ph === 'empty') {
+      J.t -= dt; if (J.t <= 0) { const f = roll('ice', F.water); if (f) { J.f = f; J.ph = 'fish'; J.d = 1; J.ip = 0; J.used = false; J.per = Math.max(1.3, JIG_PERIOD - (f.rarity - 1) * .12); } else J.t = 4; }
+    } else {
+      const was = J.ip % 1; J.ip += dt / J.per; if (J.ip % 1 < was) J.used = false;
+      J.d += JIG_DRIFT * dt;
+      if (J.d >= JIG_GONE) { J.ph = 'empty'; J.f = null; J.t = rnd(JIG_WAIT[0], JIG_WAIT[1]); jigSay('It lost interest and drifted off. Another will come.', 3); X.AU.sfx('escape'); }
+      else if (J.d <= 0) {                                          // it takes the lure: the ordinary bite, hook and reel bring it up
+        const h = F.ice, s = X.makeShadow(h.x, h.z, { type: h.type, y: h.y }, J.f); s.ice = 1; s.state = 'approach'; s.dir = Math.atan2(G.pz - h.z, G.px - h.x); G.shadows.push(s);
+        F.target = s; F.state = 'nibble'; F.nibbles = 0; F.next = .05; J.handed = true; J.ph = 'empty'; J.f = null; show(''); return;
+      }
+    }
+    show('jig', J.msgT > 0 ? J.msg : J.ph === 'empty' ? 'The line is down. Waiting for a shadow…' : (X.TOUCH ? 'Tap the hole when the ring is wide' : 'Space or click when the ring is wide'));
+    drawJig(J);
+  }
+  /* the view down the hole: lure in the middle, the shadow drifting below, the ring of interest */
+  function drawJig(J) {
+    const c = $('waysJig'), g = c.getContext('2d'), R = 150; g.clearRect(0, 0, 300, 300);
+    g.fillStyle = '#f4fbff'; g.beginPath(); g.arc(R, R, 148, 0, 6.3); g.fill();
+    g.strokeStyle = '#b9d6e8'; g.lineWidth = 3; g.beginPath(); g.arc(R, R, 146, 0, 6.3); g.stroke();
+    const w = g.createRadialGradient(R, R, 10, R, R, 126); w.addColorStop(0, '#3a86a8'); w.addColorStop(1, '#1a4f6c'); g.fillStyle = w; g.beginPath(); g.arc(R, R, 124, 0, 6.3); g.fill();
+    g.save(); g.beginPath(); g.arc(R, R, 124, 0, 6.3); g.clip();
+    if (J.ph === 'fish') {
+      const near = Math.max(0, Math.min(1, 1 - J.d)), orbit = 26 + J.d * 62, fx = R + Math.cos(J.a) * orbit, fy = R + Math.sin(J.a) * orbit * .8, sz = (24 + (J.f.shadow || 2) * 6) * (.6 + near * .55);
+      g.save(); g.translate(fx, fy); g.rotate(J.a + Math.PI / 2 + Math.sin(G.t * 3) * .15); g.fillStyle = `rgba(6,24,38,${.5 + near * .42})`;
+      g.beginPath(); g.ellipse(0, 0, sz, sz * .36, 0, 0, 6.3); g.fill(); g.beginPath(); g.moveTo(-sz * .8, 0); g.lineTo(-sz * 1.4, -sz * .34); g.lineTo(-sz * 1.4, sz * .34); g.closePath(); g.fill(); g.restore();
+      const it = jigInterest(), good = it >= JIG_GOOD && !J.used;
+      g.strokeStyle = good ? '#ffd84a' : 'rgba(255,255,255,.55)'; g.lineWidth = good ? 9 : 4; g.beginPath(); g.arc(R, R, 22 + it * 84, 0, 6.3); g.stroke();
+      if (J.flash > 0) { g.strokeStyle = `rgba(255,240,160,${J.flash * 2})`; g.lineWidth = 14; g.beginPath(); g.arc(R, R, 112, 0, 6.3); g.stroke(); }
+    }
+    g.restore();
+    const ly = R - J.lift * 16 + Math.sin(G.t * 2) * 2;
+    g.strokeStyle = '#fff6dc'; g.lineWidth = 2; g.beginPath(); g.moveTo(R, 0); g.lineTo(R, ly - 10); g.stroke();
+    g.fillStyle = '#e8402e'; g.beginPath(); g.arc(R, ly - 4, 9, Math.PI, 0); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(R, ly - 4, 9, 0, Math.PI); g.fill();
+    if (J.ph === 'fish') { const near = Math.max(0, Math.min(1, 1 - J.d)); g.fillStyle = 'rgba(46,32,22,.8)'; g.fillRect(95, 238, 110, 13); g.fillStyle = '#ffd84a'; g.fillRect(98, 241, 104 * near, 7); }
+  }
+  function iceUpdate(dt, c) {
+    /* a brand-new angler learns at the pond, so it stays open water until their first three fish are caught */
+    setFrozen(c.season === 3 && X.save.stats.caught >= 3);
+    if (iceMat) { const want = frozen ? .9 : 0; iceMat.opacity += (want - iceMat.opacity) * Math.min(1, dt * 1.5); const vis = iceMat.opacity > .02; for (const m of iceMeshes) m.visible = vis; if (vis) rimMat.opacity = .95; }
+    if (!frozen) return;
+    if (G.area === 'island' && !G.fish && iceW(G.px, G.pz)) G.fishCred = Math.max(G.fishCred || 0, 1);   // (keeps the "walk along the water" hint quiet out on the ice)
+    for (let i = holes.length - 1; i >= 0; i--) { const h = holes[i]; if (!(G.fish && G.fish.ice === h)) h.life -= dt; const k = Math.min(1, Math.max(0, h.life / 5)); h.g.scale.setScalar(.25 + k * .75); if (h.life <= 0) dropHole(h); }
+    if (cut) {
+      if (quiet() || G.fish || Math.hypot(G.px - cut.px, G.pz - cut.pz) > .3) { cutStop(); return; }
+      if (!cut.auto && !G.holding) { const short = cut.t > .15; cutStop(); if (short) X.toast('Keep holding until the auger is through.', 2000); return; }
+      cut.t += dt; X.AU.reel(true, .2 + .6 * cut.t / CUT_T); auger.rotation.y += dt * 11; auger.position.y = cut.y + .08 - .28 * cut.t / CUT_T;
+      show('cut', 'Cutting a hole…'); $('waysCut').firstChild.style.width = Math.min(100, cut.t / CUT_T * 100) + '%';
+      if (cut.t >= CUT_T) { const c2 = cut; cutStop(); addHole(c2); X.AU.sfx('splash'); X.buzz && X.buzz([20, 30, 20]); X.surfaceRing(c2.x, c2.y + .05, c2.z, .7); }
+    }
+    jigUpdate(dt);
+  }
+
+  /* ================= 3. lantern fishing ================= */
+  let lan = null, lanG = null, lanDisc = null, lanLight = null, lanGlow = null, lanBox = null, lanWhere = null; const lanP = { px: 0, pz: 0, y: 0, x: 0, z: 0, wy: 0, type: '' };
+  function buildLantern() {
+    lanLight = new T.PointLight('#ffc070', 0, 10, 1.6); lanLight.position.set(0, -50, 0); X.island.add(lanLight);   // made once at the start and left dark, so lighting it later costs nothing
+    lanG = new T.Group();
+    const wood = new T.MeshLambertMaterial({ color: '#7a5232' }), pole = new T.Mesh(new T.CylinderGeometry(.04, .055, 1.55, 6), wood); pole.position.y = .78;
+    const arm = new T.Mesh(new T.BoxGeometry(.05, .05, .42), wood); arm.position.set(0, 1.55, .18);
+    lanBox = new T.Mesh(new T.BoxGeometry(.24, .3, .24), new T.MeshLambertMaterial({ color: '#ffe0a0', emissive: '#ffb050', emissiveIntensity: 1.3 })); lanBox.position.set(0, 1.32, .36);
+    const cap2 = new T.Mesh(new T.ConeGeometry(.2, .14, 4), new T.MeshLambertMaterial({ color: '#4a3020' })); cap2.position.set(0, 1.54, .36); cap2.rotation.y = Math.PI / 4;
+    lanGlow = new T.Sprite(new T.SpriteMaterial({ map: Wd.TX.glow, color: '#ffd9a0', blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: .8 })); lanGlow.scale.set(2.4, 2.4, 1); lanGlow.position.set(0, 1.32, .36);
+    lanG.add(pole, arm, lanBox, cap2, lanGlow);
+    const dg = new T.CircleGeometry(1, 36); dg.rotateX(-Math.PI / 2);
+    lanDisc = new T.Mesh(dg, new T.MeshBasicMaterial({ map: Wd.TX.glow, color: '#ffc870', blending: T.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false })); lanDisc.renderOrder = 4;
+  }
+  /* where the lantern would stand (the last dry step toward the water) and where its light would fall */
+  function lanSpot() {
+    if (quiet() || G.clock.part !== 'night') return null;
+    const tg = X.castTarget(LAN_OUT); if (!tg || !LAN_WATERS[tg.w.type] || (frozen && isIce(tg.w.type))) return null;
+    const fx = Math.sin(G.ry), fz = Math.cos(G.ry); let px = G.px + fx * .5, pz = G.pz + fz * .5;
+    for (let d = .7; d <= 1.5; d += .2) { const x = G.px + fx * d, z = G.pz + fz * d, w = Wd.waterAt(x, z); if (!Wd.deckAt(x, z) && w && w.depth > .1) break; if (!Wd.deckAt(x, z) && Math.abs(Wd.walkH(x, z) - G.py) > .6) break; px = x; pz = z; }
+    lanP.px = px; lanP.pz = pz; lanP.y = Wd.walkH(px, pz); lanP.x = tg.x; lanP.z = tg.z; lanP.wy = tg.w.y; lanP.type = tg.w.type; return lanP;
+  }
+  function lanSet(p) {
+    lanTake(true);
+    lan = { px: p.px, pz: p.pz, y: p.y, x: p.x, z: p.z, wy: p.wy, type: p.type, t: 0, next: LAN_FIRST, k: 0 };
+    lanG.position.set(lan.px, lan.y, lan.pz); lanG.rotation.y = Math.atan2(lan.x - lan.px, lan.z - lan.pz); lanDisc.position.set(lan.x, lan.wy + .07, lan.z); lanDisc.scale.setScalar(LAN_R * 1.35);
+    X.island.add(lanG, lanDisc); lanLight.position.set(lan.px + Math.sin(lanG.rotation.y) * .5, lan.y + 1.5, lan.pz + Math.cos(lanG.rotation.y) * .5);
+    lanWhere = [lan.px, lan.pz]; if (Wd.lanterns) Wd.lanterns.push(lanWhere);       // moths that love lanterns (finds.js) may find this one too
+    X.AU.sfx('chime'); X.toast('🏮 The lantern is lit. Wait a little: fish will gather in the light.', 3200);
+  }
+  function lanTake(silent) {
+    if (!lan) return; lan = null; X.island.remove(lanG, lanDisc); lanLight.intensity = 0; lanLight.position.y = -50; lanDisc.material.opacity = 0;
+    if (lanWhere && Wd.lanterns) { const i = Wd.lanterns.indexOf(lanWhere); if (i >= 0) Wd.lanterns.splice(i, 1); } lanWhere = null;
+    for (const s of G.shadows) s.lan = 0;
+    if (!silent) X.AU.sfx('pop');
+  }
+  const lanClose = () => !!lan && Math.hypot(G.px - lan.px, G.pz - lan.pz) < 2.4;
+  const lanLit = () => !!lan && G.area === 'island' && Math.hypot(G.px - lan.x, G.pz - lan.z) < LAN_NEAR;
+  function lanButton() {
+    if (!kit().lantern || quiet() || G.fish) return;
+    if (lanClose()) { lanTake(); X.toast('🏮 Lantern packed away.', 1600); return; }
+    const p = lanSpot(); if (p) lanSet(p); else if (G.clock.part === 'night') X.toast('Stand at the edge of the sea, the pier, the pond or the lake, and face the water.', 3000);
+  }
+  function lanUpdate(dt, c) {
+    if (!lan) return;
+    if (c.part !== 'night') { lanTake(true); if (G.started) X.toast('🌅 Dawn. The lantern goes out and tucks itself back in your pack.', 3600); return; }
+    if (G.area !== 'island') return;
+    lan.t += dt; lan.k += (1 - lan.k) * Math.min(1, dt * 1.2);
+    const fl = .9 + .1 * Math.sin(lan.t * 7) * Math.sin(lan.t * 2.3);
+    lanLight.intensity = 1.5 * lan.k * fl; lanDisc.material.opacity = .42 * lan.k * fl; lanGlow.material.opacity = .85 * fl;
+    if (!lanLit()) return;
+    let inside = 0;
+    for (const s of G.shadows) {                                     // fish nearby drift toward the light and linger in it
+      if (s.state !== 'swim' || s.water !== lan.type) continue;
+      const dx = lan.x - s.x, dz = lan.z - s.z, d = Math.hypot(dx, dz); if (d > LAN_R + 7) continue;
+      if (d < LAN_R + .5) { inside++; if (s.lan && s.life < 20) s.life = 20; }
+      if (d > LAN_R * .55) s.dir += turn(s.dir, Math.atan2(dz, dx)) * Math.min(1, dt * 2.5);
+    }
+    lan.next -= dt;
+    if (lan.next <= 0) {
+      lan.next = rnd(LAN_EVERY[0], LAN_EVERY[1]);
+      if (inside < LAN_MAX) for (let k = 0; k < 5; k++) {
+        const a = Math.random() * 6.2832, r = LAN_R + 1.5 + Math.random() * 2, x = lan.x + Math.cos(a) * r, z = lan.z + Math.sin(a) * r, w = X.okWater(x, z);
+        if (!w || w.type !== lan.type || w.depth < .45) continue;
+        const f = roll('lantern', w.type); if (f) { const s = X.makeShadow(x, z, w, f); s.lan = 1; s.dir = Math.atan2(lan.z - z, lan.x - x); s.face = s.dir; G.shadows.push(s); } break;
+      }
+    }
+  }
+
+  /* ================= Barnaby's shelf ================= */
+  function shopHTML() {
+    const k = kit(), s = X.save.shells;
+    const row = (id, icon, name, text, price) => `<div class="row"><div class="wayic">${icon}</div><div class="grow"><b>${name}${k[id] ? ' <span class="tag2">Yours</span>' : ''}</b><small>${text}</small></div>${k[id] ? '' : `<button class="btn p" data-way="${id}" ${s < price ? 'disabled' : ''}>🐚 ${price.toLocaleString()}</button>`}</div>`;
+    return '<p>Three more ways to fish. Each has a few fish that can be caught no other way.</p>' +
+      row('fly', '🪶', 'Fly Rod kit', 'For the river and the clifftop river. Tap 🪶 Fly by running water, flick in time three times, and the fly lands so softly that the nearest fish swims straight to it.', FLY_PRICE) +
+      row('lantern', '🏮', 'Fishing Lantern', 'For night time. Tap 🏮 at the edge of the sea, the pier, the pond or the lake, and fish gather in its warm light while you wait.', LAN_PRICE) +
+      '<div class="row"><div class="wayic">⛄</div><div class="grow"><b>Ice auger <span class="tag2">Yours</span></b><small>Everybody has one. In winter the pond and the mountain lake freeze: walk out, cut a hole, drop a line and jig gently.</small></div></div>';
+  }
+  function shopClick(e, rerender) {
+    const b = e.target.closest('[data-way]'); if (!b) return; const id = b.dataset.way, price = id === 'fly' ? FLY_PRICE : LAN_PRICE, k = kit(), save = X.save;
+    if ((id !== 'fly' && id !== 'lantern') || k[id] || save.shells < price) return;
+    save.shells -= price; k[id] = 1; X.writeSave(); X.AU.sfx('coin'); rerender();
+    X.toast(id === 'fly' ? '🪶 A Fly Rod kit! Stand by the river and tap 🪶 Fly.' : '🏮 A Fishing Lantern! Take it to the water’s edge after dark.', 4000);
+  }
+
+  /* ================= side buttons and first-time explanations ================= */
+  function buttons() {
+    const k = kit(), idle = !quiet() && !G.fish && !cut && !(G.aim && G.aim.t > .22);
+    const f = !fly && idle && !!k.fly && !!flyWater(); bFly.className = f ? 'on' : ''; if (f && bFly.textContent !== '🪶 Fly') bFly.textContent = '🪶 Fly';
+    let l = false, t = '';
+    if (idle && !fly && k.lantern && G.clock.part === 'night') { if (lanClose()) { l = true; t = '🏮 Pick up'; } else if (lanSpot()) { l = true; t = lan ? '🏮 Move here' : '🏮 Set lantern'; } }
+    bLan.className = l ? 'on' : ''; if (l && bLan.textContent !== t) bLan.textContent = t;
+    firstTime(k, idle);
+  }
+  function firstTime(k, idle) {
+    if (!idle || G.guide || (X.save.stats.caught || 0) < 3 || G.speed > .1) return;
+    if (frozen && !k.si) { for (const P of [Wd.POND, Wd.LAKE]) if (P && Math.hypot(G.px - P.x, G.pz - P.z) < P.r + 2.5) { k.si = 1; X.writeSave();
+      X.say('Tuck', 'The water has frozen right over, and the ice is good and thick. Walk out on it, hold the button to cut a hole, then drop a line and give it a gentle jig whenever the ring grows wide.'); return; } }
+    if (k.fly && !k.sf && flyWater()) { k.sf = 1; X.writeSave();
+      X.say('Barnaby', 'Running water! Just the place for your fly rod. Tap 🪶 Fly, then flick each time the feather crosses the gold: three good flicks in a row and the fly lands soft as a leaf.'); return; }
+    if (k.lantern && !k.sl && G.clock.part === 'night' && lanSpot()) { k.sl = 1; X.writeSave();
+      X.say('Barnaby', 'Dark enough for your lantern now. Tap 🏮 Set lantern at the water’s edge, wait a little while the fish gather in the light, then cast into the glow as usual.'); }
+  }
+
+  window.NNWays = {
+    frozen: () => frozen, lantern: () => lan, holes: () => holes,
+    init(x) {
+      X = x; G = X.G; Wd = X.Wd; T = window.THREE; if (!T || !Wd || !X.island || !X.addMod) return;
+      buildUI(); buildLantern(); patchWorld();
+      X.addMod('weight', (v, c) => { if (rolling) return c.f.need === rolling && c.f.rarity < 4 ? v * BOOST[rolling] : v; if (frozen && isIce(c.water)) return 0; });
+      X.addMod('free', v => v || lanLit()); X.addMod('cap', v => lanLit() ? v + 2 : v);
+      X.on('cast', tg => { if (frozen && !ownCast && tg && tg.w && isIce(tg.w.type)) { X.stopFishing(true); X.toast('It’s frozen solid! Walk out on the ice and cut a hole to fish here.', 3200); } });
+      X.shopTabs.push({ k: 'ways', n: 'Ways', render: shopHTML, click: shopClick });
+      X.hooks.interact.push(() => {
+        if (G.area !== 'island' || G.fish || G.aim) return null;
+        if (fly) return { label: 'Flick!', go: flick };
+        if (!frozen) return null;
+        if (cut) return { label: 'Cutting…', go() {} };
+        const h = nearHole(); if (h) return { label: 'Drop line', go: () => dropLine(h) };
+        const sp = cutSpot(); if (sp) return { label: 'Cut hole', go: () => startCut(sp) };
+        return null;
+      });
+      X.tapHooks.push(() => { if (fly) { flick(); return true; } if (jigOn()) { jigTap(); return true; } return false; });
+      X.hooks.update.push((dt, c) => {
+        iceUpdate(dt, c); flyUpdate(dt); lanUpdate(dt, c);
+        if (!fly && !cut && mode && !(mode === 'jig' && jigOn())) show('');
+        if ((uiT -= dt) <= 0) { uiT = .2; buttons(); }
+      });
+      X.hooks.marks.push(m => { if (lan) m.push({ x: lan.px, z: lan.pz, i: '🏮', n: 'Your lantern', s: .9 }); });
+      /* laptop keys: F = fly, L = lantern; while jigging, Space (or J) jigs instead of reeling in */
+      addEventListener('keydown', e => {
+        if (!G.started || X.uiOpen() || G.deco) return;
+        { const el = e.target; if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return; }   /* typing to family */
+        if ((e.code === 'Space' || e.code === 'KeyJ') && jigOn()) { if (!e.repeat) jigTap(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+        if (e.repeat) return;
+        if (e.code === 'KeyF' && (fly || flyCan())) flyStart();
+        if (e.code === 'KeyL') lanButton();
+      }, true);
+    },
+    /* for testing from the console */
+    dbg: { roll, flick, jigTap, state: () => ({ frozen, fly, cut, jig, lan, holes: holes.length, mode, cap }), startCut: () => { const s = cutSpot(); if (s) startCut(s); return !!s; }, dropLine: () => { const h = nearHole(); if (h) dropLine(h); return !!h; }, flyStart: () => flyStart(), lanButton: () => lanButton(), flyPos: () => fly ? flyPos() : null }
+  };
+})();

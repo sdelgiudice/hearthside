@@ -97,7 +97,7 @@
     else if (f.where === 'trees') { const l = near(Wd.trees.map(t => [t.x, t.z, t.s])); const t = l[Math.floor(Math.random() * l.length)]; if (t) { const a = Math.atan2(G.px - t[0], G.pz - t[1]) + (Math.random() - .5); p = [t[0] + Math.sin(a) * .42 * t[2], t[1] + Math.cos(a) * .42 * t[2]]; y = Wd.H(t[0], t[1]) + 1.1 + Math.random() * .5; r = 0; } }
     else if (f.where === 'lights') { const l = near(Wd.lanterns); p = l[Math.floor(Math.random() * l.length)]; if (p) { y = Wd.H(p[0], p[1]) + 1.9; r = .7; } }
     else for (let i = 0; i < 14 && !p; i++) { const a = Math.random() * 6.28, d = 8 + Math.random() * 20, x = G.px + Math.cos(a) * d, z = G.pz + Math.sin(a) * d, w = Wd.waterAt(x, z);
-      if (f.where === 'water') { if (w && w.type !== 'sea' && w.type !== 'pier' && w.type !== 'deep' && w.type !== 'reef' && w.type !== 'cave' && w.type !== 'fall' && !Wd.blocked(x + Math.cos(a + 3.14) * 2.2, z + Math.sin(a + 3.14) * 2.2)) { p = [x, z]; y = w.y + .5; r = 1.3; } }
+      if (f.where === 'water') { if (w && w.type !== 'sea' && w.type !== 'pier' && w.type !== 'deep' && w.type !== 'reef' && w.type !== 'cave' && w.type !== 'open' && w.type !== 'fall' && !Wd.blocked(x + Math.cos(a + 3.14) * 2.2, z + Math.sin(a + 3.14) * 2.2)) { p = [x, z]; y = w.y + .5; r = 1.3; } }
       else if (!w && Wd.H(x, z) > .85 && !Wd.blocked(x, z) && Wd.slope(x, z) < .3) { p = [x, z]; y = Wd.H(x, z) + .28; r = .5; } }
     if (!p || bugs.some(b => Math.hypot(b.bx - p[0], b.bz - p[1]) < 3)) return;
     const s = sprite(NNFindArt.texture(f), f.rarity >= 4 ? 1.05 : .85); s.material.opacity = 0; s.position.set(p[0], y, p[1]); X.island.add(s);
@@ -196,7 +196,7 @@
     const p = save.pots[i], left = POT_MS - (Date.now() - p.t);
     if (left > 0) { X.say('Crab pot', `Nothing yet. Give it about ${Math.ceil(left / 60000)} more minute${left > 60000 ? 's' : ''}.`, [{ t: 'Leave it', p: true }, { t: 'Take the pot back', go: () => { save.pots.splice(i, 1); pots(); X.writeSave(); } }]); return; }
     save.pots.splice(i, 1); pots(); X.AU.sfx('splash');
-    const salt = ['sea', 'pier', 'reef', 'deep', 'cave'].includes(p.w), both = p.w === 'mouth', list = LIST.filter(f => (f.where === 'pot_salt' && (salt || both)) || (f.where === 'pot_fresh' && (!salt || both))).filter(f => out(f, G.clock));
+    const salt = ['sea', 'pier', 'reef', 'deep', 'cave', 'open'].includes(p.w), both = p.w === 'mouth', list = LIST.filter(f => (f.where === 'pot_salt' && (salt || both)) || (f.where === 'pot_fresh' && (!salt || both))).filter(f => out(f, G.clock));
     const f = weighted(list.length ? list : LIST.filter(x => x.where === (salt ? 'pot_salt' : 'pot_fresh')), Math.random(), 1.3); if (!f) { X.toast('Empty! Try another spot.'); return; }
     const first = got(f, true); card(f, first, { release: true, after: () => { if (Math.random() < .35) { save.bait += 2; X.writeSave(); X.toast('A few wrigglers came up with it: +2 bait.'); } } });
   }
