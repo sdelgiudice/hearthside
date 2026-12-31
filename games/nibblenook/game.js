@@ -397,7 +397,16 @@
       round:   { w: .27, hx: .08, tail: 'fan', fins: [[.1, .1, .08]], wob: .05, tw: .45 },
       sunfish: { w: .3,  hx: -.02, tail: 'stub', fins: [[-.14, .3, .04]], wob: .03, tw: .2, mv: 'glide' },
       flat:    { w: .36, hx: .06, tail: 'paddle', fins: [], wob: .02, tw: .3, mv: 'glide' },
-      deep:    { w: .25, hx: .28, tail: 'rag', fins: [[.16, .1, .12]], wob: .05, tw: .35, lure: 1 }
+      deep:    { w: .25, hx: .28, tail: 'rag', fins: [[.16, .1, .12]], wob: .05, tw: .35, lure: 1 },
+      /* eighth pass: the eight new bodies (their outlines are drawn below) */
+      box:     { tail: 'paddle', wob: .03, tw: .75 },
+      moon:    { tail: 'moon', wob: .03, tw: .25, mv: 'glide' },
+      angler:  { tail: 'fan', wob: .05, tw: .3, lure: 1 },
+      ribbon:  { tail: 'none', wob: .16, tw: 0, mv: 'eel' },
+      squid:   { tail: 'arms', wob: .02, tw: .3, mv: 'pulse' },
+      lobster: { tail: 'fan', wob: .03, tw: .2, mv: 'glide' },
+      hammer:  { w: .11, hx: .14, tail: 'moon', fins: [[.14, .22, .22]], wob: .08, tw: .5, len: 1.1, bar: 1 },
+      horse:   { tail: 'none', wob: .05, tw: 0, mv: 'glide' }
     }, d = D[body] || D.trout, w = d.w || .2, hx = d.hx || 0, parts = [], t = new THREE.Shape(); let tx = -.31;
     const tri = (x1, y1, x2, y2, x3, y3) => { const f = new THREE.Shape(); f.moveTo(x1, y1); f.lineTo(x2, y2); f.lineTo(x3, y3); parts.push(f); };
     const b = new THREE.Shape();
@@ -408,11 +417,40 @@
       const N = 16, up = [], dn = []; for (let i = 0; i <= N; i++) { const k = i / N, x = .6 - k * 1.25, c = Math.sin(k * 7.2) * .13 * (.3 + k), h = .07 * Math.sin(Math.min(1, k * 5) * Math.PI / 2) * (1 - k * .85); up.push([x, c + h]); dn.push([x, c - h]); }
       b.moveTo(up[0][0], up[0][1]); for (const q of up) b.lineTo(q[0], q[1]); for (const q of dn.reverse()) b.lineTo(q[0], q[1]);
     }
+    else if (body === 'box') {   // a rounded square with two little horns
+      b.moveTo(.42, .14); b.quadraticCurveTo(.42, .21, .34, .21); b.lineTo(-.16, .21); b.quadraticCurveTo(-.24, .21, -.24, .12); b.lineTo(-.24, -.12); b.quadraticCurveTo(-.24, -.21, -.16, -.21); b.lineTo(.34, -.21); b.quadraticCurveTo(.42, -.21, .42, -.14);
+      for (const q of [-1, 1]) tri(.38, q * .1, .58, q * .25, .3, q * .19); tx = -.23;
+    }
+    else if (body === 'moon') {   // a disc with two long swept fins
+      b.absarc(.14, 0, .3, 0, Math.PI * 2); for (const q of [-1, 1]) tri(.24, q * .24, -.4, q * .56, -.04, q * .27); tx = -.14;
+    }
+    else if (body === 'angler') {   // a round lump with its mouth open, a lure out in front
+      b.moveTo(.1 + .34 * Math.cos(.5), .34 * Math.sin(.5)); b.absarc(.1, 0, .34, .5, Math.PI * 2 - .5); b.lineTo(.2, 0); tx = -.22;
+    }
+    else if (body === 'ribbon') {   // a very long ribbon, nearly straight, with plumes at its head
+      const N = 18, up = [], dn = []; for (let i = 0; i <= N; i++) { const k = i / N, x = .7 - k * 1.5, c = Math.sin(k * 9) * .06 * (.25 + k), h = .06 * Math.sin(Math.min(1, k * 8) * Math.PI / 2) * (1 - k * .75); up.push([x, c + h]); dn.push([x, c - h]); }
+      b.moveTo(up[0][0], up[0][1]); for (const q of up) b.lineTo(q[0], q[1]); for (const q of dn.reverse()) b.lineTo(q[0], q[1]);
+      for (const q of [-1, 1]) { tri(.66, q * .04, .44, q * .24, .58, q * .05); tri(.6, q * .05, .3, q * .19, .52, q * .05); }
+    }
+    else if (body === 'squid') {   // a pointed mantle with two fins at the tip; the arms trail behind
+      b.moveTo(.56, 0); b.lineTo(.36, .21); b.lineTo(.2, .1); b.lineTo(-.12, .12); b.lineTo(-.2, .07); b.lineTo(-.2, -.07); b.lineTo(-.12, -.12); b.lineTo(.2, -.1); b.lineTo(.36, -.21); tx = -.2;
+    }
+    else if (body === 'lobster') {   // a shield, a jointed tail, legs and two long feelers
+      b.moveTo(.44, 0); b.lineTo(.38, .1); b.lineTo(.2, .13); b.lineTo(.06, .11); b.lineTo(0, .09); b.lineTo(-.26, .07); b.lineTo(-.26, -.07); b.lineTo(0, -.09); b.lineTo(.06, -.11); b.lineTo(.2, -.13); b.lineTo(.38, -.1);
+      for (const q of [-1, 1]) { tri(.4, q * .04, .92, q * .3, .37, q * .08); for (const x of [.1, .2, .3]) tri(x + .035, q * .1, x - .01, q * .27, x - .03, q * .1); } tx = -.25;
+    }
+    else if (body === 'horse') {   // a little S with a snout at one end and a curl at the other
+      const P = [[.54, .1, .022], [.42, .11, .03], [.31, .13, .075], [.2, .08, .07], [.12, 0, .09], [0, -.06, .11], [-.14, -.04, .08], [-.26, .03, .05], [-.34, .13, .036], [-.3, .24, .026], [-.2, .25, .02], [-.16, .17, .012]], up = [], dn = [];
+      for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy) || 1, r = P[i][2]; up.push([P[i][0] - dy / l * r, P[i][1] + dx / l * r]); dn.push([P[i][0] + dy / l * r, P[i][1] - dx / l * r]); }
+      b.moveTo(up[0][0], up[0][1]); for (const q of up) b.lineTo(q[0], q[1]); for (const q of dn.reverse()) b.lineTo(q[0], q[1]);
+      tri(.34, .19, .26, .27, .22, .14);
+    }
     else { b.moveTo(.5, 0); b.bezierCurveTo(.44, w * 1.1, hx + .1, w * 1.3, hx - .1, w); b.quadraticCurveTo(-.2, w * .55, -.32, .035); b.lineTo(-.32, -.035); b.quadraticCurveTo(-.2, -w * .55, hx - .1, -w); b.bezierCurveTo(hx + .1, -w * 1.3, .44, -w * 1.1, .5, 0); }
     parts.unshift(b);
     for (const f of d.fins || []) for (const q of [-1, 1]) tri(f[0] + .07, q * w * .8, f[0] - f[2], q * (w + f[1]), f[0] - .06, q * w * .7);
     if (d.whisk) for (const q of [-1, 1]) { tri(.46, q * .04, .62, q * .3, .43, q * .07); tri(.4, q * .1, .44, q * .36, .37, q * .12); }
     if (d.bill) tri(.46, .03, .95, 0, .46, -.03);
+    if (d.bar) { const h = new THREE.Shape(); h.moveTo(.4, .27); h.lineTo(.5, .25); h.quadraticCurveTo(.54, 0, .5, -.25); h.lineTo(.4, -.27); h.quadraticCurveTo(.44, 0, .4, .27); parts.push(h); }
     if (d.lure) { const l = new THREE.Shape(); l.absarc(.72, .1, .055, 0, Math.PI * 2); parts.push(l); tri(.44, .05, .7, .1, .44, .08); }
     const T = d.tail;
     if (T === 'whip') { t.moveTo(0, .02); t.lineTo(-.5, 0); t.lineTo(0, -.02); }
@@ -423,6 +461,7 @@
     else if (T === 'fan') { t.moveTo(.03, .03); t.quadraticCurveTo(-.1, .08, -.2, .2); t.quadraticCurveTo(-.3, 0, -.2, -.2); t.quadraticCurveTo(-.1, -.08, .03, -.03); }
     else if (T === 'paddle') { t.moveTo(.03, .035); t.quadraticCurveTo(-.12, .12, -.2, .07); t.quadraticCurveTo(-.25, 0, -.2, -.07); t.quadraticCurveTo(-.12, -.12, .03, -.035); }
     else if (T === 'stub') { t.moveTo(.04, .2); t.quadraticCurveTo(-.1, .12, -.07, 0); t.quadraticCurveTo(-.1, -.12, .04, -.2); }
+    else if (T === 'arms') for (const y of [-.085, -.045, 0, .045, .085]) { t.moveTo(.04, y - .022); t.lineTo(-.3 - (Math.abs(y) > .03 && Math.abs(y) < .06 ? .2 : .05), y * 1.9); t.lineTo(.04, y + .022); }
     else if (T === 'rag') { t.moveTo(.03, .03); t.lineTo(-.2, .17); t.lineTo(-.14, .07); t.lineTo(-.24, .04); t.lineTo(-.15, 0); t.lineTo(-.24, -.04); t.lineTo(-.14, -.07); t.lineTo(-.2, -.17); t.lineTo(.03, -.03); }
     else { t.moveTo(0, .001); t.lineTo(-.001, 0); t.lineTo(0, -.001); }
     const bg = new THREE.ShapeGeometry(parts, 8), tg = new THREE.ShapeGeometry(t, 6); bg.rotateX(-Math.PI / 2); tg.rotateX(-Math.PI / 2);
@@ -866,7 +905,7 @@
     if (!r || (r.done && r.day !== day) || (!r.done && day - r.day > 2)) {
       const easy = !!(window.NNChatter && NNChatter.easy(v.id)), near = f => !easy || (f.rarity <= 2 && ['pond', 'river', 'sea'].includes(f.water));   // first favours are for things close to home
       const pool0 = FISH.filter(f => f.rarity <= 3 && f.rod <= save.rod && f.seasons.includes(G.clock.season) && !f.weather && !f.need && f.water !== 'open'), pool = pool0.some(near) ? pool0.filter(near) : pool0;
-      const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && (easy ? x.where === 'beach' : ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights'].includes(x.where)));
+      const seed = day * 97 + v.id.length * 13 + v.id.charCodeAt(0), fpool = Object.values(FINDS).filter(x => x.rarity <= 2 && !x.weather && x.seasons.includes(G.clock.season) && (easy ? x.where === 'beach' && x.kind === 'shell' : ['beach', 'tidepool', 'flowers', 'trees', 'water', 'grass', 'lights', 'ground', 'rocks', 'logs', 'pondtop', 'rockpool', 'bank'].includes(x.where)));
       const wantFind = fpool.length && hash32(seed + 5) < .4, f = wantFind ? fpool[Math.floor(hash32(seed) * fpool.length)] : pool[Math.floor(hash32(seed) * pool.length)];
       if (!f) return null; r = save.requests[v.id] = { f: f.id, day, done: false }; writeSave();
     }
@@ -915,7 +954,9 @@
 
   /* ---------- weekly tourney ---------- */
   function weekIdx() { return Math.floor((Date.now() - 345600000) / 604800000); }
-  function tourneyFish(w) { const pool = FISH.filter(f => f.id !== BIG_ID && f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1 && !f.need && f.water !== 'open'); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
+  /* Weeks up to PIN_WEEK pick from the first 136 fish only, so the tourney already running did not change when the eighth pass added species. */
+  const PIN_WEEK = 2974, PIN_N = 136;
+  function tourneyFish(w) { const pool = (w <= PIN_WEEK ? FISH.slice(0, PIN_N) : FISH).filter(f => f.id !== BIG_ID && f.rarity >= 1 && f.rarity <= 3 && !f.weather && f.rod <= 1 && !f.need && f.water !== 'open'); return pool[Math.floor(hash32(w * 7919 + 11) * pool.length)]; }
   function tourneyCatch(f, cm) {
     const w = weekIdx(), tf = tourneyFish(w); if (!tf || tf.id !== f.id) return;
     const t = save.tourney; if (t.week !== w) { t.week = w; t.best = 0; }
@@ -985,9 +1026,10 @@
   }
   function journalHTML() {
     const n = Object.keys(save.journal).length;
-    const byWater = Object.keys(INFO.waters).map(w => `<div class="sec">${INFO.waters[w]}</div><div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
+    const jump = `<div class="jchips">${Object.keys(INFO.waters).map(w => { const all = FISH.filter(f => f.water === w); return `<button class="jchip" onclick="document.getElementById('jw-${w}').scrollIntoView({behavior:'smooth',block:'start'})">${INFO.waters[w]} <small>${all.filter(f => save.journal[f.id]).length}/${all.length}</small></button>`; }).join('')}</div>`;
+    const byWater = Object.keys(INFO.waters).map(w => `<div class="sec" id="jw-${w}">${INFO.waters[w]}</div><div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
       return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}${j && j.gold ? ' gold' : ''}" data-j="${f.id}">${!j && isOut(f) ? '<span class="now">✨</span>' : ''}${save.museum.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.medalTag ? X.medalTag(f.id) : ''}${portraitTag(f.id, 92)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }).join('')}</div>`).join('');
-    return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.values(save.journal).filter(j => j.gold).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${byWater}`;
+    return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.values(save.journal).filter(j => j.gold).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${jump}${byWater}`;
   }
   function openJournal() { openMenu('journal'); }
   function showFishDetail(id) {

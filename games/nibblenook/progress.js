@@ -119,7 +119,9 @@
     S('c10000', 'catch', '🎣', 'Ten Thousand Casts', 'Catch 10,000 fish', caught, 10000, { shells: 6000, title: 'tireless' });
     S('s25', 'species', '🐟', 'A Fine Start', 'Find 25 species', species, 25, { shells: 200 });
     S('s50', 'species', '🐟', 'Well Acquainted', 'Find 50 species', species, 50, { shells: 500, bait: 5 });
-    S('s100', 'species', '🐟', 'Nearly Everyone', 'Find 100 species', species, Math.min(100, nSp), { shells: 1500, bait: 10 });
+    S('s100', 'species', '🐟', 'A Hundred Friends', 'Find 100 species', species, Math.min(100, nSp), { shells: 1500, bait: 10 });
+    /* eighth pass: with well over 200 kinds of fish, a hundred is no longer nearly everyone, so there is one more step before the full set */
+    if (nSp > 220) S('s200', 'species', '🐟', 'Nearly Everyone', 'Find 200 species', species, 200, { shells: 3000, bait: 10 });
     S('sAll', 'species', '🐟', 'Every Fish in the Sea', `Find all ${nSp} species (the Big One is its own stamp)`, species, nSp, { shells: 5000, title: 'everyfish' });
     S('leg', 'species', '🌟', 'Tall Tales, All True', `Catch all ${nLeg} legendary fish`, () => legends().filter(f => jr()[f.id]).length, nLeg, { shells: 2500, title: 'legend' });
     S('g10', 'gold', '✨', 'Golden Ten', 'Catch a golden one of 10 species', golden, 10, { shells: 500 });

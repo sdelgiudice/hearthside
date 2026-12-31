@@ -45,7 +45,16 @@
     puffer: { bl: 0.8, H: 0.28, p: 0.5, a: 1.05, ped: 0.22, wr: 0.9, tail: 'fan', tl: 0.17, th: 1.3, dorsal: ['sail', 0.25, 0.42, 0.06], anal: ['sail', 0.25, 0.4, 0.05], spikes: 1, er: 0.055, eye: [0.8, 0.32], pect: 0.09 },
     flat: { mode: 'top', bl: 0.85, W: 0.26, p: 0.6, a: 1.1, ped: 0.25, hr: 0.18, tail: 'fan', tl: 0.17, th: 1.3, frill: 0.035, dorsal: null, anal: null, pect: 0, er: 0.034, eye: [0.84, 0.22] },
     ray: { mode: 'top', bl: 0.6, W: 0.46, hr: 0.12, tail: 'whip', tl: 0.5, th: 1, dorsal: null, anal: null, pect: 0, er: 0.034, eye: [0.78, 0.18], diamond: 1 },
-    jelly: { mode: 'jelly', er: 0.034 }
+    jelly: { mode: 'jelly', er: 0.034 },
+    /* eighth pass: eight more bodies (see "more body types" further down for their profiles and extra parts) */
+    box: { bl: 0.8, H: 0.17, wr: 0.85, sq: 0.5, prof: profBox, tail: 'fan', tl: 0.17, th: 0.95, dorsal: ['sail', 0.2, 0.36, 0.05], anal: ['sail', 0.2, 0.36, 0.045], pect: 0.075, eye: [0.82, 0.42], er: 0.05 },
+    moon: { bl: 0.7, H: 0.23, p: 0.62, a: 1.1, ped: 0.14, wr: 0.2, tail: 'crescent', tl: 0.2, th: 1.2, dorsal: ['sickle', 0.3, 0.66, 0.19], anal: ['sickle', 0.3, 0.66, 0.19], pect: 0.07, eye: [0.86, 0.22], er: 0.045 },
+    angler: { bl: 0.76, H: 0.25, p: 0.5, a: 2.1, ped: 0.16, wr: 0.8, tail: 'fan', tl: 0.2, th: 0.85, dorsal: ['spiny', 0.1, 0.36, 0.06], anal: ['sail', 0.1, 0.28, 0.05], pect: 0.1, eye: [0.78, 0.55], er: 0.03, jaw: 1 },
+    ribbon: { bl: 0.95, H: 0.06, wr: 0.4, prof: profRibbon, tail: 'point', tl: 0.04, th: 1, dorsal: ['long', 0.03, 0.9, 0.04], anal: null, split: 0.45, pect: 0, eye: [0.955, 0.15], er: 0.024, noGill: 1 },
+    squid: { bl: 0.58, H: 0.105, wr: 0.92, prof: profSquid, tail: 'arms', tl: 0.42, th: 0.4, dorsal: null, anal: null, pect: 0, eye: [0.17, 0.15], er: 0.04, noGill: 1, noMouth: 1 },
+    lobster: { mode: 'top', bl: 0.6, W: 0.1, hr: 0.7, prof: profLobster, tail: 'fan', tl: 0.13, th: 2.0, dorsal: null, anal: null, pect: 0, eye: [0.93, 0.55], er: 0.026, segs: [0.12, 0.23, 0.34, 0.45, 0.56] },
+    hammer: { mode: 'top', bl: 0.76, W: 0.21, prof: profHammer, hfn: highHammer, tail: 'shark', tl: 0.26, th: 1.0, vtail: 1, dorsal: null, anal: null, pect: 0, eye: [0.945, 0.88], er: 0.028 },
+    horse: { mode: 'horse', er: 0.03 }
   };
 
   // tail fin outlines, joint at the origin, pointing toward -X (x in [-1, 0.1], y in [-1, 1])
@@ -56,7 +65,9 @@
     crescent: [[0.1, 0.18], [-0.5, 0.4], [-1, 1.05], [-0.75, 0.35], [-0.55, 0], [-0.75, -0.35], [-1, -1.05], [-0.5, -0.4], [0.1, -0.18]],
     shark: [[0.1, 0.25], [-0.45, 0.55], [-1, 1.1], [-0.8, 0.55], [-0.5, 0], [-0.6, -0.45], [-0.45, -0.6], [0.1, -0.25]],
     point: [[0.1, 0.6], [-0.5, 0.45], [-1, 0], [-0.5, -0.45], [0.1, -0.6]],
-    whip: [[0.05, 0.03], [-1, 0], [0.05, -0.03]]
+    whip: [[0.05, 0.03], [-1, 0], [0.05, -0.03]],
+    arms: [[0.1, 0.95], [-0.4, 0.9], [-0.72, 0.8], [-0.4, 0.68], [-0.06, 0.6], [-0.5, 0.5], [-0.82, 0.5], [-0.95, 0.56], [-1, 0.44], [-0.9, 0.36], [-0.8, 0.4], [-0.5, 0.33], [-0.06, 0.2], [-0.45, 0.1], [-0.8, 0], [-0.45, -0.1], [-0.06, -0.2],
+      [-0.5, -0.33], [-0.8, -0.4], [-0.9, -0.36], [-1, -0.44], [-0.95, -0.56], [-0.82, -0.5], [-0.5, -0.5], [-0.06, -0.6], [-0.4, -0.68], [-0.72, -0.8], [-0.4, -0.9], [0.1, -0.95]]
   };
   var PECT = [[0.05, 0.15], [-0.45, 0.4], [-0.9, 0.25], [-1, 0], [-0.75, -0.2], [-0.3, -0.2], [0.05, -0.12]];
 
@@ -76,8 +87,10 @@
     if (layouts[P.type]) return layouts[P.type];
     var L = { P: P, mode: P.mode };
     if (P.mode === 'jelly') { layoutJelly(L); return (layouts[P.type] = L); }
+    if (P.mode === 'horse') { layoutHorse(L); return (layouts[P.type] = L); }
 
     var shape = function (t, A) { // A = max half size
+      if (P.prof) return A * P.prof(t);
       var s = Math.pow(clamp(t, 0, 1), P.a), sn = Math.max(0, Math.sin(PI * s)), k = P.ped * (1 - t);
       return A * (k + (1 - k) * Math.pow(sn, P.p));
     };
@@ -92,7 +105,7 @@
       L.c = function (t) { return shape(t, P.H) * P.cf; };
     } else {
       L.w = P.diamond ? diamond : function (t) { return shape(t, P.W); };
-      L.h = function (t) { return L.w(t) * P.hr + 0.006 * Math.sin(PI * t); };
+      L.h = P.hfn || function (t) { return L.w(t) * P.hr + 0.006 * Math.sin(PI * t); };
       L.c = function () { return 0; };
     }
     // vertical extent used for texture mapping ("q" is y for side view, z for top view)
@@ -129,8 +142,9 @@
         if (kind === 'sail') f = hg * Math.pow(Math.max(0, Math.sin(PI * Math.pow(u, 1.4))), 0.6);
         else if (kind === 'long') f = hg * Math.pow(Math.max(0, Math.sin(PI * u)), 0.5);
         else if (kind === 'spiny') f = hg * Math.pow(Math.max(0, Math.sin(PI * Math.pow(u, 1.2))), 0.5) * (i % 2 ? 0.62 : 1);
+        else if (kind === 'sickle') f = hg * Math.pow(Math.max(0, Math.sin(PI * Math.pow(u, 1.9))), 1.3);
         else f = hg * Math.pow(u < 0.7 ? u / 0.7 : (1 - u) / 0.3, 0.9);
-        var sweep = kind === 'tri' ? 0.6 : 0.35;
+        var sweep = kind === 'tri' ? 0.6 : kind === 'sickle' ? 1.25 : 0.35;
         tops.push([x - f * sweep, bottom ? c - h - f : c + h + f]);
       }
       var mid = base[Math.floor(n / 2)];
@@ -167,8 +181,11 @@
       var tb = 0.97;
       L.whiskers.push({ o: [L.X(tb), L.c(tb) - L.h(tb) * 0.3, L.w(tb) * 0.4], d: [0.6, -0.7, 0.35, 0.06] });
     }
+    // extra flat parts some bodies carry (horns, a lure, feelers, legs, plumes)
+    L.extras = EXTRA[P.type] ? EXTRA[P.type](L, P) : [];
     // extents
     var pts = [[0.5 + (P.bill || 0), 0], [L.X(0), 0]].concat(L.tailPoly);
+    L.extras.forEach(function (e) { if (e.bulb) { pts.push([e.bulb[0] + e.bulb[2], e.bulb[1] + e.bulb[2]]); return; } if (e.v) return; pts = pts.concat(e.poly); if (e.m) e.poly.forEach(function (p) { pts.push([p[0], -p[1]]); }); });
     for (i = 0; i <= 32; i++) { t = i / 32; if (P.mode === 'side') { pts.push([L.X(t), L.c(t) + L.h(t)], [L.X(t), L.c(t) - L.h(t)]); } else { pts.push([L.X(t), L.w(t) + (P.frill || 0)], [L.X(t), -L.w(t) - (P.frill || 0)]); } }
     L.fins.forEach(function (f) { pts = pts.concat(f.poly); });
     L.whiskers.forEach(function (wk) { var d = wk.d, dl = Math.hypot(d[0], d[1], d[2]); pts.push([wk.o[0] + d[0] / dl * d[3], wk.o[1] + d[1] / dl * d[3]]); });
@@ -215,6 +232,115 @@
     return b;
   }
 
+  /* ---------- more body types (eighth pass) ----------
+     box = a boxy trunkfish with two little horns · moon = a tall disc with long swept fins · angler = a wide-mouthed
+     lump with a lit lure · ribbon = a very long ribbon with head plumes and streamers · squid = a pointed mantle with
+     trailing arms · lobster = a clawless long-tailed crawler seen from above · hammer = a shark with a wide flat head,
+     seen from above · horse = an upright curly-tailed sea pony (its own mode, a tube along a curved spine).
+     prof*(t) give a body's half size along its length (t = 0 tail .. 1 nose) as a share of its biggest;
+     EXTRA[type](L, P) lists flat parts: { poly, base } plus z (a pair at +-z), m (mirrored, top view), v (upright,
+     3D only), front (painted over the body), or { bulb: [x, y, r] } for a lit lure. */
+  function smooth(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+  function capAt(t, e) { return t > 1 - e ? Math.sqrt(Math.max(0, 1 - Math.pow((t - (1 - e)) / e, 2))) : 1; }
+  function profBox(t) { return (t < 0.2 ? 0.3 + 0.7 * smooth(t / 0.2) : t < 0.78 ? 1 : 1 - 0.4 * Math.pow((t - 0.78) / 0.22, 2)) * capAt(t, 0.07); }
+  function profRibbon(t) { return (0.18 + 0.82 * Math.pow(clamp(t, 0, 1), 0.7)) * capAt(t, 0.09); }
+  function profSquid(t) { return t < 0.26 ? 0.6 + 0.12 * Math.sin(PI * t / 0.26) : Math.pow(Math.max(0, 1 - Math.pow((t - 0.26) / 0.74, 1.7)), 0.65); }
+  function profLobster(t) { var car = Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.74) / 0.26, 2))); return Math.max(car, t < 0.56 ? (0.46 + 0.22 * (t / 0.56)) * smooth(0.35 + t / 0.1) : 0); }
+  function profHammer(t) { var b = 0.07 + 0.3 * Math.pow(Math.max(0, Math.sin(PI * clamp(t / 0.92, 0, 1))), 0.9); return t < 0.84 ? b : (b + (1 - b) * smooth((t - 0.84) / 0.04)) * capAt(t, 0.02); }
+  function highHammer(t) { return 0.012 + 0.06 * Math.pow(Math.max(0, Math.sin(PI * Math.pow(clamp(t, 0, 1), 0.85))), 0.7); }
+  var EXTRA = {
+    box: function (L) {
+      var x0 = L.X(0.85), h0 = L.h(0.85);
+      return [{ poly: [[x0 - 0.03, h0 * 0.9], [x0 + 0.075, h0 + 0.075], [x0 + 0.035, h0 * 0.86]], base: [x0, h0], z: L.w(0.85) * 0.55 }];
+    },
+    angler: function (L, P) {
+      var x0 = L.X(0.8), y0 = L.h(0.8) * 0.96, bx = L.X(0.985), by = P.H + 0.12;
+      return [{ poly: [[x0 - 0.012, y0], [x0 + 0.03, by - 0.03], [bx - 0.05, by + 0.012], [bx, by + 0.004], [bx, by - 0.008], [bx - 0.05, by - 0.004], [x0 + 0.045, by - 0.05], [x0 + 0.014, y0]], base: [x0, y0] },
+        { bulb: [bx + 0.012, by - 0.004, 0.034] }];
+    },
+    ribbon: function (L) {
+      var x0 = L.X(0.9), y0 = L.h(0.9) * 0.9, x1 = L.X(0.86), y1 = -L.h(0.86) * 0.8, out = [];
+      [[-0.16, 0.1], [-0.1, 0.16], [-0.03, 0.19]].forEach(function (d, i) {
+        out.push({ poly: [[x0 - 0.03 + i * 0.014, y0], [x0 + d[0], y0 + d[1]], [x0 + 0.008 + i * 0.014, y0]], base: [x0, y0] });
+      });
+      out.push({ poly: [[x1, y1], [x1 - 0.2, y1 - 0.075], [x1 - 0.27, y1 - 0.07], [x1 - 0.285, y1 - 0.1], [x1 - 0.25, y1 - 0.115], [x1 - 0.2, y1 - 0.092], [x1 - 0.025, y1]], base: [x1, y1], z: 0.012 });
+      return out;
+    },
+    squid: function (L) {
+      var a = L.X(0.6), b = L.X(0.76), c = L.X(0.92), d = L.X(0.992), out = [];
+      [1, -1].forEach(function (q) {
+        out.push({ poly: [[a, q * L.h(0.6) * 0.7], [b, q * (L.h(0.76) + 0.085)], [c, q * (L.h(0.92) + 0.045)], [d, q * 0.012], [c, q * L.h(0.92) * 0.5], [a, q * L.h(0.6) * 0.4]], base: [b, q * L.h(0.76) * 0.8] });
+      });
+      return out;
+    },
+    lobster: function (L) {
+      var out = [], hx = L.X(0.95);
+      out.push({ poly: [[hx, 0.02], [hx + 0.14, 0.13], [hx + 0.34, 0.235], [hx + 0.145, 0.108], [hx + 0.01, 0.048]], base: [hx, 0.03], m: 1 });
+      out.push({ poly: [[hx + 0.01, 0.01], [hx + 0.12, 0.05], [hx + 0.015, 0.03]], base: [hx, 0.02], m: 1 });
+      [0.62, 0.7, 0.78, 0.86].forEach(function (t, i) {
+        var x = L.X(t), w = L.w(t), k = (i - 1.5) * 0.03;
+        out.push({ poly: [[x + 0.02, w * 0.8], [x + 0.016 + k * 0.5, w + 0.07], [x + k * 1.6, w + 0.12], [x - 0.012 + k * 0.5, w + 0.062], [x - 0.018, w * 0.8]], base: [x, w * 0.8], m: 1 });
+      });
+      return out;
+    },
+    hammer: function (L) {
+      var x = L.X(0.66), w = L.w(0.66), dx = L.X(0.6);
+      return [{ poly: [[x + 0.02, w * 0.7], [x - 0.11, w + 0.15], [x - 0.115, w + 0.1], [x - 0.07, w * 0.7]], base: [x - 0.02, w * 0.7], m: 1 },
+        { poly: [[dx, 0.03], [dx - 0.1, 0.19], [dx - 0.12, 0.12], [dx - 0.14, 0.03]], base: [dx - 0.06, 0.03], v: 1 }];
+    }
+  };
+
+  // the sea pony's spine: [x, y, radius] from the tip of its curled tail up to the end of its snout
+  var HORSE = [[0.03, -0.39, 0.012], [0.09, -0.38, 0.018], [0.105, -0.455, 0.024], [0.03, -0.5, 0.03], [-0.055, -0.45, 0.038], [-0.085, -0.33, 0.05], [-0.06, -0.19, 0.07], [-0.005, -0.05, 0.098],
+    [0.015, 0.09, 0.104], [-0.02, 0.21, 0.086], [-0.045, 0.31, 0.062], [-0.01, 0.4, 0.06], [0.065, 0.435, 0.062], [0.13, 0.415, 0.044], [0.22, 0.375, 0.023], [0.3, 0.345, 0.024]];
+  function layoutHorse(L) {
+    var P = L.P, sp = [], C = HORSE, n = C.length, i, k, d;
+    for (i = 0; i < n - 1; i++) {
+      var p0 = C[Math.max(0, i - 1)], p1 = C[i], p2 = C[i + 1], p3 = C[Math.min(n - 1, i + 2)];
+      for (k = 0; k < 4; k++) {
+        var u = k / 4, u2 = u * u, u3 = u2 * u, pt = [];
+        for (d = 0; d < 3; d++) pt.push(0.5 * (2 * p1[d] + (p2[d] - p0[d]) * u + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * u2 + (3 * p1[d] - p0[d] - 3 * p2[d] + p3[d]) * u3));
+        sp.push(pt);
+      }
+    }
+    sp.push(C[n - 1].slice());
+    L.spine = sp;
+    L.jxs = -0.075; L.jys = 0.13; // the little back fin flutters round this point
+    L.tailPoly = [[0.01, 0.1], [-0.07, 0.115], [-0.105, 0.06], [-0.115, 0], [-0.1, -0.06], [-0.06, -0.1], [0.01, -0.08]].map(function (p) { return [L.jxs + p[0], L.jys + p[1]]; });
+    L.fins = []; L.whiskers = [];
+    L.extras = [{ poly: [[-0.03, 0.445], [-0.045, 0.5], [-0.012, 0.475], [0.005, 0.525], [0.025, 0.482], [0.055, 0.515], [0.06, 0.46]], base: [0.015, 0.45] },
+      { poly: [[0.045, 0.39], [0.0, 0.365], [-0.005, 0.33], [0.035, 0.345]], base: [0.04, 0.38], z: 0.05, front: 1 }];
+    L.eyes = [{ x: 0.082, y: 0.447, z: 0.042, r: P.er }, { x: 0.082, y: 0.447, z: -0.042, r: P.er }];
+    var pts = L.tailPoly.slice();
+    sp.forEach(function (p) { pts.push([p[0] - p[2], p[1] - p[2]], [p[0] + p[2], p[1] + p[2]]); });
+    L.extras.forEach(function (e) { pts = pts.concat(e.poly); });
+    L.box = bbox(pts);
+    L.cx = (L.box[0] + L.box[2]) / 2; L.cy = (L.box[1] + L.box[3]) / 2;
+    L.scale = 1 / (L.box[3] - L.box[1]);
+  }
+  function horseGeo(L) {
+    var sp = L.spine, n = sp.length, m = 8, pos = [], uv = [], idx = [], i, j;
+    for (i = 0; i < n; i++) {
+      var a = sp[Math.max(0, i - 1)], b = sp[Math.min(n - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1, r = sp[i][2];
+      for (j = 0; j < m; j++) {
+        var an = (j / m) * PI * 2, co = Math.cos(an) * r;
+        pos.push(sp[i][0] - ty / tl * co, sp[i][1] + tx / tl * co, Math.sin(an) * r * 0.8);
+        uv.push(i / (n - 1), 0.5 + 0.5 * Math.cos(an));
+      }
+    }
+    for (i = 0; i < n - 1; i++) for (j = 0; j < m; j++) { var A = i * m + j, B = (i + 1) * m + j, D = i * m + (j + 1) % m, C = (i + 1) * m + (j + 1) % m; idx.push(A, D, B, B, D, C); }
+    [0, n - 1].forEach(function (e) {
+      var o = pos.length / 3; pos.push(sp[e][0], sp[e][1], 0); uv.push(e ? 1 : 0, 0.5);
+      for (j = 0; j < m; j++) { if (e) idx.push(o, e * m + j, e * m + (j + 1) % m); else idx.push(o, (j + 1) % m, j); }
+    });
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
   /* ---------- painted skin (shared by texture and portrait) ---------- */
   var skins = {};
   function skin(fish) {
@@ -258,7 +384,7 @@
       if (P.gills) {
         g.strokeStyle = rgba(dark(c1, 0.5), 0.45); g.lineWidth = 2;
         for (i = 0; i < 3; i++) { g.beginPath(); g.moveTo(gx - i * 7, H * 0.38); g.quadraticCurveTo(gx - i * 7 - 3, H * 0.5, gx - i * 7, H * 0.62); g.stroke(); }
-      } else if (P.type !== 'eel' && P.type !== 'long') {
+      } else if (P.type !== 'eel' && P.type !== 'long' && !P.noGill) {
         g.strokeStyle = rgba(dark(c1, 0.5), 0.35); g.lineWidth = 2.5;
         g.beginPath(); g.moveTo(gx, H * 0.22); g.quadraticCurveTo(gx - W * 0.05, H * 0.5, gx, H * 0.8); g.stroke();
       }
@@ -269,7 +395,7 @@
       // mouth line at the nose
       var my = vOf(L.c(1) - L.h(0.97) * 0.15);
       g.strokeStyle = rgba(dark(c1, 0.6), 0.7); g.lineWidth = P.bigMouth ? 3 : 2;
-      g.beginPath(); g.moveTo(W * (P.bigMouth ? 0.92 : 0.96), my + 2); g.lineTo(W, my); g.stroke();
+      if (!P.noMouth) { g.beginPath(); g.moveTo(W * (P.bigMouth ? 0.92 : 0.96), my + 2); g.lineTo(W, my); g.stroke(); }
     } else {
       var eg = g.createLinearGradient(0, 0, 0, H);
       eg.addColorStop(0, rgba(dark(c1, 0.4), 0.45)); eg.addColorStop(0.3, rgba(c1, 0));
@@ -279,6 +405,7 @@
       cg.addColorStop(0, rgba(light(c1, 0.4), 0.45)); cg.addColorStop(1, rgba(c1, 0));
       g.fillStyle = cg; g.fillRect(0, 0, W, H);
     }
+    if (P.segs) P.segs.forEach(function (u) { g.fillStyle = rgba(dark(c1, 0.5), 0.45); g.fillRect(u * W - 1.5, 0, 3, H); });
     speckle(g, W, H, R);
     return (skins[fish.id] = cv);
   }
@@ -340,8 +467,92 @@
           g.beginPath(); g.ellipse(R() * W, H * (side ? 0.05 + R() * 0.65 : R()), 6 + R() * 12, 4 + R() * 8, R() * 3, 0, 7); g.fill();
         }
         break;
+      default:
+        if (PAT2[pat]) PAT2[pat](g, W, H, c1, c2, R, side);
     }
   }
+
+  /* Eighth pass: eight more painted patterns (fresh-water fish). Same canvas as above: x runs tail (0) to nose (W);
+     on side-view bodies y runs back (0) to belly (H), on flat ones edge to edge. c2 is the pattern colour. */
+  var PAT2 = {
+    /* a net of crossing diagonal lines: fine diamond scales */
+    lattice: function (g, W, H, c1, c2) {
+      g.strokeStyle = rgba(c2, 0.78); g.lineWidth = 3; g.lineCap = 'butt';
+      for (var x = -H; x < W + H; x += 24) {
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x + H * 0.9, H); g.stroke();
+        g.beginPath(); g.moveTo(x + H * 0.9, 0); g.lineTo(x, H); g.stroke();
+      }
+    },
+    /* one line along the flank with beads strung on it */
+    lateral: function (g, W, H, c1, c2, R, side) {
+      var y = H * (side ? 0.47 : 0.5), dk = dark(c1, 0.55);
+      g.strokeStyle = rgba(dk, 0.5); g.lineWidth = H * 0.075; g.beginPath(); g.moveTo(0, y + 2); g.lineTo(W, y + 2); g.stroke();
+      g.strokeStyle = rgba(c2, 0.95); g.lineWidth = H * 0.045; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      for (var x = 16; x < W * 0.84; x += 30) {
+        g.fillStyle = rgba(dk, 0.55); g.beginPath(); g.ellipse(x + 1, y + 1.5, 8, 11, 0, 0, 7); g.fill();
+        g.fillStyle = c2; g.beginPath(); g.ellipse(x, y, 6.5, 9.5, 0, 0, 7); g.fill();
+      }
+    },
+    /* leopard rosettes: broken rings with a darker middle */
+    rosettes: function (g, W, H, c1, c2, R, side) {
+      var dk = dark(c1, 0.4), rows = side ? 2 : 3, y0 = side ? 0.2 : 0.2, dy = side ? 0.3 : 0.3;
+      g.lineCap = 'round';
+      for (var j = 0; j < rows; j++) for (var i = 0; i < 7; i++) {
+        var x = W * (0.06 + (i + (j % 2) * 0.5) * 0.135) + (R() - 0.5) * 8, y = H * (y0 + j * dy) + (R() - 0.5) * 10, r = 9.5 + R() * 3.5, a0 = R() * 6.3;
+        g.fillStyle = rgba(dk, 0.5); g.beginPath(); g.ellipse(x, y, r * 0.62, r * 0.8, 0, 0, 7); g.fill();
+        g.strokeStyle = rgba(c2, 0.95); g.lineWidth = 4.2;
+        for (var k = 0; k < 3; k++) { g.beginPath(); g.ellipse(x, y, r, r * 1.25, 0, a0 + k * 2.1, a0 + k * 2.1 + 1.45); g.stroke(); }
+      }
+    },
+    /* saddles: wedges of colour hanging down over the back */
+    saddle: function (g, W, H, c1, c2, R, side) {
+      g.fillStyle = rgba(c2, 0.88);
+      for (var i = 0; i < 5; i++) {
+        var x = W * (0.1 + i * 0.175) + (R() - 0.5) * 6, hw = W * (0.05 + R() * 0.012), d = H * (0.5 + R() * 0.1);
+        g.beginPath(); g.moveTo(x - hw, 0); g.quadraticCurveTo(x - hw * 0.7, d * 0.7, x, d); g.quadraticCurveTo(x + hw * 0.7, d * 0.7, x + hw, 0); g.closePath(); g.fill();
+        if (!side) { g.beginPath(); g.moveTo(x - hw, H); g.quadraticCurveTo(x - hw * 0.7, H - d * 0.7, x, H - d); g.quadraticCurveTo(x + hw * 0.7, H - d * 0.7, x + hw, H); g.closePath(); g.fill(); }
+      }
+    },
+    /* marbling: wandering worm-track lines */
+    marble: function (g, W, H, c1, c2, R, side) {
+      g.strokeStyle = rgba(c2, 0.82); g.lineWidth = 4.5; g.lineCap = 'round'; g.lineJoin = 'round';
+      for (var i = 0; i < 11; i++) {
+        var x = W * (0.04 + (i % 6) * 0.17 + R() * 0.06), y = H * (side ? 0.1 + R() * 0.55 : 0.1 + R() * 0.8), a = R() * 6.3;
+        g.beginPath(); g.moveTo(x, y);
+        for (var k = 0; k < 7; k++) { a += (R() - 0.5) * 2.6; x += Math.cos(a) * 11; y += Math.sin(a) * 9; y = clamp(y, H * 0.05, H * (side ? 0.74 : 0.95)); g.lineTo(x, y); }
+        g.stroke();
+      }
+    },
+    /* one big eye-spot near the tail, and a few freckles on the shoulder */
+    eyespot: function (g, W, H, c1, c2, R, side) {
+      var x = W * 0.25, y = H * 0.48, dk = dark(c1, 0.78);
+      g.fillStyle = rgba(c2, 0.97); g.beginPath(); g.ellipse(x, y, 17, 25, 0, 0, 7); g.fill();
+      g.fillStyle = dk; g.beginPath(); g.ellipse(x, y, 10.5, 15.5, 0, 0, 7); g.fill();
+      g.fillStyle = rgba(c2, 0.9); g.beginPath(); g.ellipse(x + 3.5, y - 5, 2.6, 3.6, 0, 0, 7); g.fill();
+      for (var i = 0; i < 7; i++) { g.fillStyle = rgba(c2, 0.75); g.beginPath(); g.ellipse(W * (0.45 + R() * 0.3), H * (side ? 0.14 + R() * 0.3 : 0.2 + R() * 0.6), 3, 4, 0, 0, 7); g.fill(); }
+    },
+    /* a pale lightning zigzag along the flank */
+    zigzag: function (g, W, H, c1, c2, R, side) {
+      var y = H * (side ? 0.43 : 0.5), amp = H * 0.15, step = 19;
+      [[rgba(dark(c1, 0.6), 0.5), H * 0.11, 2], [rgba(c2, 0.96), H * 0.07, 0]].forEach(function (st) {
+        g.strokeStyle = st[0]; g.lineWidth = st[1]; g.lineCap = 'round'; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(-4, y + st[2]);
+        for (var x = step, k = 0; x < W + step; x += step, k++) g.lineTo(x, y + st[2] + (k % 2 ? amp : -amp));
+        g.stroke();
+      });
+    },
+    /* a few big patches, like a patchwork coat */
+    patches: function (g, W, H, c1, c2, R, side) {
+      var at = [[0.12, 0.42], [0.33, 0.2], [0.52, 0.5], [0.69, 0.2], [0.95, 0.7]];   /* kept clear of the eye */
+      g.fillStyle = rgba(c2, 0.93);
+      at.forEach(function (p, n) {
+        var x = W * (p[0] + (R() - 0.5) * 0.05), y = H * (side ? p[1] : p[1] + 0.12 + (n % 2) * 0.25), r = (17 + R() * 9) * (n === 4 ? 0.6 : 1), pts = [], i;
+        for (i = 0; i < 8; i++) { var an = i / 8 * 6.2832, rr = r * (0.75 + R() * 0.5); pts.push([x + Math.cos(an) * rr, y + Math.sin(an) * rr * 1.15]); }
+        g.beginPath(); g.moveTo((pts[7][0] + pts[0][0]) / 2, (pts[7][1] + pts[0][1]) / 2);
+        for (i = 0; i < 8; i++) { var q = pts[(i + 1) % 8]; g.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + q[0]) / 2, (pts[i][1] + q[1]) / 2); }
+        g.closePath(); g.fill();
+      });
+    }
+  };
 
   /* ---------- three.js resources ---------- */
   var finTex = null, eyeMat = null, hlMat = null, eyeGeo = null, hlGeo = null;
@@ -398,6 +609,7 @@
       var x = L.X(t) - ox, h = L.h(t), w = L.w(t), c = L.c(t);
       for (var j = 0; j < m; j++) {
         var an = (j / m) * PI * 2, y = c + h * Math.cos(an), z = w * Math.sin(an);
+        if (L.P.sq) { y = c + h * (Math.cos(an) < 0 ? -1 : 1) * Math.pow(Math.abs(Math.cos(an)), L.P.sq); z = w * (Math.sin(an) < 0 ? -1 : 1) * Math.pow(Math.abs(Math.sin(an)), L.P.sq); }
         pos.push(x, y, z);
         var q = side ? y : z;
         uv.push(t, (q - L.qmin) / (L.qmax - L.qmin));
@@ -469,6 +681,15 @@
       var ep = eyeParts(L.eyes, false); G.eyes = ep.eyes; G.hl = ep.hl;
       return (geos[P.type] = G);
     }
+    if (L.mode === 'horse') {
+      G.body = horseGeo(L);
+      G.tailFin = shapeGeo(L.tailPoly, L.jxs, L.jys);
+      var hf = [];
+      L.extras.forEach(function (e) { var hg = shapeGeo(e.poly); if (e.z) hf.push({ g: hg, m: mtx(0, 0, e.z) }, { g: hg, m: mtx(0, 0, -e.z) }); else hf.push({ g: hg }); });
+      G.fins = merge(hf);
+      var eh = eyeParts(L.eyes, false); G.eyes = eh.eyes; G.hl = eh.hl;
+      return (geos[P.type] = G);
+    }
     var side = L.mode === 'side', M = side ? 10 : 12;
     var bodyParts = [];
     if (L.split) {
@@ -496,8 +717,9 @@
       tparts2.push({ g: fl, m: mtx(L.jx - L.jxs + 0.06, 0.005, -0.02, PI / 2, 0, 0) });
     } else {
       var tg = shapeGeo(L.tailPoly, L.jxs, 0);
-      if (!side) tg.rotateX(-PI / 2);
+      if (!side && !P.vtail) tg.rotateX(-PI / 2);
       tparts2.push({ g: tg });
+      if (P.tail === 'arms') tparts2.push({ g: tg, m: mtx(0, 0, 0, PI / 2, 0, 0) });
     }
     G.tailFin = merge(tparts2);
 
@@ -534,6 +756,13 @@
       fins.push(cone(0.0075, d[3], o, [d[0], d[1], d[2]], 3));
       fins.push(cone(0.0075, d[3], [o[0], o[1], -o[2]], [d[0], d[1], -d[2]], 3));
     });
+    L.extras.forEach(function (e) {
+      if (e.bulb) { G.bulb = new THREE.SphereGeometry(e.bulb[2], 7, 5); G.bulb.translate(e.bulb[0], e.bulb[1], 0); return; }
+      var xg = shapeGeo(e.poly);
+      if (!side && !e.v) { xg.rotateX(-PI / 2); fins.push({ g: xg }); if (e.m) fins.push({ g: xg, m: mtx(0, 0, 0, PI, 0, 0) }); }
+      else if (e.z) fins.push({ g: xg, m: mtx(0, 0, e.z) }, { g: xg, m: mtx(0, 0, -e.z) });
+      else fins.push({ g: xg });
+    });
     G.fins = fins.length ? merge(fins) : null;
     var ep2 = eyeParts(L.eyes, !side); G.eyes = ep2.eyes; G.hl = ep2.hl;
     return (geos[P.type] = G);
@@ -565,7 +794,8 @@
     } else {
       inner.add(new THREE.Mesh(G.body, bodyMat));
       if (G.fins) inner.add(new THREE.Mesh(G.fins, finMat));
-      tail.position.set(L.jxs, L.split ? L.c(L.split) : 0, 0);
+      tail.position.set(L.jxs, L.split ? L.c(L.split) : (L.jys || 0), 0);
+      if (G.bulb) inner.add(new THREE.Mesh(G.bulb, new THREE.MeshBasicMaterial({ color: light(a.c2 || '#fff3c4', 0.3) })));
       tail.add(new THREE.Mesh(G.tailFin, finMat));
       if (G.rear) tail.add(new THREE.Mesh(G.rear, bodyMat));
       if (G.rearFins) tail.add(new THREE.Mesh(G.rearFins, finMat));
@@ -587,7 +817,7 @@
     return g;
   }
 
-  var AMP = { eel: 0.55, long: 0.45, ray: 0.5, flat: 0.3, puffer: 0.45, jelly: 0.12, shark: 0.3, sword: 0.25 };
+  var AMP = { eel: 0.55, long: 0.45, ray: 0.5, flat: 0.3, puffer: 0.45, jelly: 0.12, shark: 0.3, sword: 0.25, ribbon: 0.5, squid: 0.3, horse: 0.75, hammer: 0.32, lobster: 0.2, box: 0.55, moon: 0.25, angler: 0.3 };
   function swim(group, t, speed) {
     if (!group) return;
     if (speed == null) speed = 1;
@@ -612,6 +842,7 @@
       d.inner.position.z = Math.sin(ph - 1.2) * 0.008 * Math.min(1, sp + 0.3);
       if (d.kind === 'ray' || d.kind === 'flat') { d.inner.rotation.x = Math.sin(ph * 0.5) * 0.07; d.inner.position.y = d.y0 + Math.sin(ph * 0.5 + 1) * 0.01; }
       else d.inner.rotation.z = Math.sin(ph * 0.5) * 0.02;
+      if (d.kind === 'horse') { d.inner.rotation.y = 0; d.inner.position.z = 0; d.inner.rotation.z = Math.sin(t * 1.3) * 0.07; d.inner.position.y = d.y0 + Math.sin(t * 1.9) * 0.02; }
     }
   }
 
@@ -707,6 +938,31 @@
       return (portraits[key] = cv);
     }
 
+    if (L.mode === 'horse') {
+      var hsp = L.spine, hi;
+      var chain = function (grow) { g.beginPath(); for (var ci = 0; ci < hsp.length; ci++) { var c0 = T(hsp[ci][0], hsp[ci][1]), r0 = hsp[ci][2] * s + grow; g.moveTo(c0[0] + r0, c0[1]); g.arc(c0[0], c0[1], r0, 0, 7); } };
+      fin(L.tailPoly, [L.jxs, L.jys]);
+      L.extras.forEach(function (e) { if (!e.front) fin(e.poly, e.base); });
+      glowOn(); chain(lw); g.fillStyle = rgba(INK, 0.9); g.fill(); glowOff();
+      chain(0); g.fillStyle = c1; g.fill();
+      g.save(); chain(0); g.clip();
+      var h0 = T(L.box[0], L.box[3]), h1 = T(L.box[2], L.box[1]);
+      g.save(); g.translate(h0[0], h1[1]); g.rotate(-PI / 2); g.drawImage(skinCv, 0, 0, h1[1] - h0[1], h1[0] - h0[0]); g.restore();
+      var hb = T(0.03, 0.05), hg2 = g.createRadialGradient(hb[0], hb[1], 0, hb[0], hb[1], s * 0.22);
+      hg2.addColorStop(0, 'rgba(255,255,255,.38)'); hg2.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = hg2; g.fillRect(0, 0, px, ph);
+      g.strokeStyle = rgba(dark(c1, 0.5), 0.32); g.lineWidth = Math.max(0.6, lw * 0.6);
+      for (hi = 14; hi < 44; hi += 3) {
+        var ha = hsp[hi - 1], hc = hsp[hi + 1], hp = hsp[hi], hx = hc[0] - ha[0], hy = hc[1] - ha[1], hl2 = Math.hypot(hx, hy) || 1;
+        var q0 = T(hp[0] - hy / hl2 * hp[2], hp[1] + hx / hl2 * hp[2]), q1 = T(hp[0] + hy / hl2 * hp[2], hp[1] - hx / hl2 * hp[2]);
+        g.beginPath(); g.moveTo(q0[0], q0[1]); g.lineTo(q1[0], q1[1]); g.stroke();
+      }
+      g.restore();
+      L.extras.forEach(function (e) { if (e.front) fin(e.poly, e.base, light(c3, 0.1)); });
+      eye(L.eyes[0]);
+      return (portraits[key] = cv);
+    }
+
     var side = L.mode === 'side', n = 40, bodyPoly = [], top = [], bot = [];
     for (var i = 0; i <= n; i++) {
       var t = i / n;
@@ -732,6 +988,7 @@
       fin(L.tailPoly, [L.jx + 0.02, 0]);
     }
     L.fins.forEach(function (f) { fin(f.poly, f.base); });
+    L.extras.forEach(function (e) { if (e.bulb || e.v) return; fin(e.poly, e.base); if (e.m) fin(e.poly.map(function (p) { return [p[0], -p[1]]; }), [e.base[0], -e.base[1]]); });
     if (P.spikes) {
       for (i = 2; i < n - 3; i += 3) {
         [top[i], bodyPoly[bodyPoly.length - 1 - i]].forEach(function (pt, k) {
@@ -766,6 +1023,10 @@
       sg.addColorStop(0, 'rgba(74,53,38,0)'); sg.addColorStop(1, 'rgba(74,53,38,.28)');
       g.fillStyle = sg; g.fillRect(0, 0, px, ph);
     }
+    if (P.segs) {
+      g.strokeStyle = rgba(dark(c1, 0.5), 0.55); g.lineWidth = lw;
+      P.segs.forEach(function (u) { var sa = T(L.X(u), L.w(u)), sb = T(L.X(u), -L.w(u)); g.beginPath(); g.moveTo(sa[0], sa[1]); g.quadraticCurveTo(sa[0] - s * 0.03, (sa[1] + sb[1]) / 2, sb[0], sb[1]); g.stroke(); });
+    }
     g.restore();
     path(bodyPoly); outline();
 
@@ -776,12 +1037,28 @@
       fin(pp, [pe.x, pe.y], light(c3, 0.1));
     }
     // mouth
-    if (side) {
+    if (side && !P.noMouth) {
       var mt = 0.985, mx = L.X(mt), my = L.c(mt) - L.h(mt) * 0.2, ml = P.bigMouth ? 0.06 : 0.032;
       var m0 = T(mx - ml, my - 0.008), m1 = T(L.X(1) - 0.004, L.c(1) - 0.004);
       g.strokeStyle = rgba(INK, 0.85); g.lineWidth = lw; g.beginPath(); g.moveTo(m0[0], m0[1]);
       g.quadraticCurveTo((m0[0] + m1[0]) / 2, m0[1] + lw, m1[0], m1[1]); g.stroke();
     }
+    if (P.jaw) {
+      var j0 = T(L.X(0.8), L.c(0.8) - L.h(0.8) * 0.5), jc = T(L.X(0.92), L.c(0.9) - L.h(0.9) * 0.2), j1 = T(L.X(0.994), L.c(1) + 0.04);
+      g.fillStyle = CREAM; g.strokeStyle = rgba(INK, 0.9); g.lineWidth = lw * 0.7;
+      for (i = 1; i <= 4; i++) {
+        var ju = i / 5 + 0.04, jx = (1 - ju) * (1 - ju) * j0[0] + 2 * ju * (1 - ju) * jc[0] + ju * ju * j1[0], jy = (1 - ju) * (1 - ju) * j0[1] + 2 * ju * (1 - ju) * jc[1] + ju * ju * j1[1];
+        g.beginPath(); g.moveTo(jx - s * 0.013, jy); g.lineTo(jx + s * 0.002, jy - s * 0.034); g.lineTo(jx + s * 0.013, jy); g.closePath(); g.fill(); g.stroke();
+      }
+      g.lineWidth = lw * 1.4; g.beginPath(); g.moveTo(j0[0], j0[1]); g.quadraticCurveTo(jc[0], jc[1], j1[0], j1[1]); g.stroke();
+    }
+    L.extras.forEach(function (e) {
+      if (!e.bulb) return;
+      var bq = T(e.bulb[0], e.bulb[1]), br2 = Math.max(1.5, e.bulb[2] * s);
+      g.shadowColor = rgba(c2, 0.95); g.shadowBlur = px * 0.08; g.fillStyle = light(c2, 0.3);
+      g.beginPath(); g.arc(bq[0], bq[1], br2, 0, 7); g.fill(); glowOff();
+      g.strokeStyle = rgba(INK, 0.9); g.lineWidth = lw * 0.8; g.stroke();
+    });
     L.eyes.forEach(eye);
     return (portraits[key] = cv);
   }

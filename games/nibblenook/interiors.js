@@ -42,18 +42,31 @@
     for (const [rw, rd, rx, rz] of [[w + .12, .1, 0, d / 2], [w + .12, .1, 0, -d / 2], [.1, d + .12, w / 2, 0], [.1, d + .12, -w / 2, 0]]) { const rim = new THREE.Mesh(new THREE.BoxGeometry(rw, .1, rd), lam({ color: '#5a4030' })); rim.position.set(rx, standH + h, rz); g.add(rim); }
     return { g, w, h, d, y0: standH, fish: [] };
   }
+  /* Eighth pass: a water can hold thirty kinds now, so a tank shows at most TANK_SHOW of them at once. The rest wait
+     their turn: every TANK_SWAP seconds the one that has swum longest makes room for the next. tk.bring(id) (tour.js)
+     fetches a waiting fish at once and keeps it in view until tk.bring(null). */
+  const TANK_SHOW = 14, TANK_SWAP = 14;
+  function addSwimmer(t, it) {
+    const sp = it.fish; let m = it.m; if (!m) { try { m = NNFishArt.model(sp); } catch (e) { return null; } it.m = m; }
+    const sc = Math.max(.28, Math.min(t.h * .55, (it.cm || (sp.size[0] + sp.size[1]) / 2) / 45)) * (it.scale || 1);
+    m.scale.setScalar(sc);
+    const o = { m, sp, it, ax: t.w * .38, az: t.d * .3, cy: t.y0 + .3 + Math.random() * (t.h - .7) + .1, ph: Math.random() * 6.28, spd: .25 + Math.random() * .35 };
+    t.g.add(m); t.fish.push(o); return o;
+  }
+  function bringFish(t, id) {
+    const i = t.wait ? t.wait.findIndex(it => it.fish.id === id) : -1; if (i < 0) return;
+    const it = t.wait.splice(i, 1)[0], k = t.fish.findIndex(o => o.sp.id !== t.hold), old = k >= 0 && t.fish.length >= TANK_SHOW ? t.fish.splice(k, 1)[0] : null;
+    if (old) { t.g.remove(old.m); t.wait.push(old.it); }
+    if (!addSwimmer(t, it) && old) { t.wait.pop(); t.g.add(old.m); t.fish.push(old); }
+  }
   function fillTank(t, list) {
-    for (const f of t.fish) t.g.remove(f.m); t.fish = [];
+    for (const f of t.fish) t.g.remove(f.m); t.fish = []; t.wait = []; t.hold = null; t.swapAt = 0;
+    if (!t.bring) t.bring = id => { t.hold = id || null; if (id) bringFish(t, id); };
     if (!window.NNFishArt) return;
-    for (const it of list) {
-      const sp = it.fish; let m; try { m = NNFishArt.model(sp); } catch (e) { continue; }
-      const sc = Math.max(.28, Math.min(t.h * .55, (it.cm || (sp.size[0] + sp.size[1]) / 2) / 45)) * (it.scale || 1);
-      m.scale.setScalar(sc);
-      const o = { m, sp, ax: t.w * .38, az: t.d * .3, cy: t.y0 + .3 + Math.random() * (t.h - .7) + .1, ph: Math.random() * 6.28, spd: .25 + Math.random() * .35 };
-      t.g.add(m); t.fish.push(o);
-    }
+    for (const it of list) { if (t.fish.length >= TANK_SHOW) t.wait.push(it); else addSwimmer(t, it); }
   }
   function swimTank(t, time) {
+    if (t.wait && t.wait.length) { if (!t.swapAt) t.swapAt = time + TANK_SWAP; else if (time > t.swapAt) { t.swapAt = time + TANK_SWAP; bringFish(t, t.wait[0].fish.id); } }
     for (const o of t.fish) { const a = o.ph + time * o.spd;
       o.m.position.set(Math.cos(a) * o.ax, o.cy + Math.sin(a * 2.1) * .1, Math.sin(a) * o.az);
       o.m.rotation.y = -a - Math.PI / 2 * 0 + Math.PI; // face along the loop
@@ -87,17 +100,28 @@
     const curator = { x: 4, z: 6 };
     // the cabinet of curiosities: everything that isn't a fish, along the back wall above the tanks
     const cab = new THREE.Group(); scene.add(cab); let cabLabel = null;
-    const cabs = []; let cabKey = null, fishKey = null;   // what the cabinets and tanks show now, so a visit with nothing new rebuilds nothing
+    const cabs = []; let cabKey = null, fishKey = null, cabTmp = null;   // what the cabinets and tanks show now, so a visit with nothing new rebuilds nothing
     function setFinds(ids, byId) {
       if (cabKey === ids.join() && cab.children.length) return; cabKey = ids.join();
+      for (const c of cabs) if (c.tex) c.tex.dispose();
       NNActors.freeAll(cab); while (cab.children.length) cab.remove(cab.children[0]); cabs.length = 0; const all = window.NN_FINDS || []; if (!all.length || !window.NNFindArt) return;
-      const kinds = Object.keys(NN_FINDINFO.kinds), groups = kinds.map(k => all.filter(f => f.kind === k)), cols = groups.map(g => Math.ceil(g.length / 2)), step = Math.min(1.3, (Wd - 6) / (cols.reduce((a, b) => a + b, 0) + kinds.length * .8));
+      const cabPick = new THREE.SpriteMaterial({ visible: false });
+      const kinds = Object.keys(NN_FINDINFO.kinds), groups = kinds.map(k => all.filter(f => f.kind === k)), rowsOf = g => g.length > 24 ? 3 : 2, cols = groups.map(g => Math.ceil(g.length / rowsOf(g))), step = Math.min(1.3, (Wd - 6) / (cols.reduce((a, b) => a + b, 0) + kinds.length * .8));
       let x = -(cols.reduce((a, b) => a + b, 0) + (kinds.length - 1) * .8) * step / 2;
       groups.forEach((g, gi) => { const w = cols[gi] * step, have = g.filter(f => ids.includes(f.id)).length;
         const back = new THREE.Mesh(new THREE.PlaneGeometry(w + .3, 2.5), lam({ color: have === g.length ? '#f6e6b4' : '#efe6d2' })); back.position.set(x + w / 2, 5.4, -D / 2 + .08); cab.add(back); const cb = { kind: kinds[gi], x: x + w / 2, z: -D / 2 + .1, w: w + .6, back, sprites: [] }; cabs.push(cb);
         const fr = new THREE.Mesh(new THREE.PlaneGeometry(w + .6, 2.8), lam({ color: '#6a4a30' })); fr.position.set(x + w / 2, 5.4, -D / 2 + .05); cab.add(fr);
-        g.forEach((f, i) => { const on = ids.includes(f.id), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, color: on ? '#ffffff' : '#000000', opacity: on ? 1 : .14 }));
-          sp.scale.set(step * .86, step * .86, 1); sp.position.set(x + (i % cols[gi] + .5) * step, i < cols[gi] ? 5.98 : 4.82, -D / 2 + .3); cab.add(sp); cb.sprites.push({ id: f.id, o: sp }); });
+        /* Eighth pass: a cabinet may hold sixty things now, so each cabinet is ONE painted sheet (one draw, not sixty).
+           The sprites are never drawn: they are only there for the close-up viewer to tap and to follow. */
+        const R = rowsOf(g), pitch = R === 3 ? .8 : 1.16, px = 128, ph = Math.round(px * pitch / step), cvs = document.createElement('canvas'), cg = (cvs.width = cols[gi] * px, cvs.height = R * ph, cvs.getContext('2d')), pk = px * .86;
+        if (!cabTmp) { cabTmp = document.createElement('canvas'); cabTmp.width = cabTmp.height = 128; }
+        g.forEach((f, i) => { const on = ids.includes(f.id), c = i % cols[gi], r = Math.floor(i / cols[gi]), sp = new THREE.Sprite(cabPick);
+          let pic = null; try { pic = NNFindArt.portrait(f, 128); } catch (e) {}
+          if (pic && !on) { const tg = cabTmp.getContext('2d'); tg.globalCompositeOperation = 'source-over'; tg.clearRect(0, 0, 128, 128); tg.drawImage(pic, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = '#000'; tg.fillRect(0, 0, 128, 128); pic = cabTmp; }
+          if (pic) { cg.globalAlpha = on ? 1 : .14; cg.drawImage(pic, (c + .5) * px - pk / 2, (r + .5) * ph - pk / 2, pk, pk); }
+          sp.visible = false; sp.scale.set(step * .86, step * .86, 1); sp.position.set(x + (c + .5) * step, 5.4 + ((R - 1) / 2 - r) * pitch, -D / 2 + .3); cab.add(sp); cb.sprites.push({ id: f.id, o: sp }); });
+        cb.tex = new THREE.CanvasTexture(cvs); cb.tex.colorSpace = THREE.SRGBColorSpace;
+        const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, R * pitch), new THREE.MeshBasicMaterial({ map: cb.tex, transparent: true, depthWrite: false })); sheet.position.set(x + w / 2, 5.4, -D / 2 + .3); cab.add(sheet);
         const lb = NNActors.label(`${NN_FINDINFO.kinds[kinds[gi]]} · ${have}/${g.length}`, { h: .36, bg: have === g.length ? '#f0a83a' : undefined, fg: have === g.length ? '#4a3526' : undefined }); lb.position.set(x + w / 2, 6.86, -D / 2 + .35); cab.add(lb);
         x += w + .8 * step; });
     }

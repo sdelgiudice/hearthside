@@ -40,10 +40,11 @@
     X.paintPortraits(el);
     const on = $('vStrip').querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
-  function frame() { const s = stops[idx]; base = s.cam; sel = null; G.view = Object.assign({ spin: s.spin || 0 }, base); G.adjY = G.adjP = 0; }
+  function frame() { const s = stops[idx]; base = s.cam; sel = null; if (s.tk && s.tk.bring) s.tk.bring(null); G.view = Object.assign({ spin: s.spin || 0 }, base); G.adjY = G.adjP = 0; }
   function go(i) { idx = (i + stops.length) % stops.length; frame(); X.AU.sfx('ui'); render(); }
   function pick(id) {
     const s = stops[idx]; if (sel === id) id = null; sel = id; X.AU.sfx('pop');
+    if (s.tk && s.tk.bring) s.tk.bring(id);   /* a crowded museum tank shows some fish at a time: fetch this one */
     const o = id && s.objs ? (s.objs().find(o => o.id === id) || {}).o : null;
     G.view = Object.assign({ spin: 0 }, base, o ? { follow: o, d: base.fd || 3.4, dp: base.fdp || 4.4, pitch: Math.min(base.pitch, .12) } : { spin: id ? 0 : stops[idx].spin || 0 });
     render();

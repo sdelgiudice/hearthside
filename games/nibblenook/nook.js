@@ -157,7 +157,7 @@
       if (!fd && D()[id].bubbles) for (let b = 0; b < 4; b++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNWorld.TX.dot, color: '#eaffff', transparent: true, opacity: .7, depthWrite: false })); s.userData = { x: m.position.x, z: m.position.z, p: b / 4 }; s.scale.setScalar(.07 * k); g.add(s); o.bub.push(s); } });
     o.T = T;
     (it.crit || []).forEach((id, i) => { const f = FIND(id); if (!f || !window.NNFindArt) return; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true })), z = .34 * k; s.scale.set(z, z, 1);
-      s.userData = { ph: i * 2.3 + 1, y: fl + z * .46, sp: .1 + (i % 3) * .04, z: (i % 2 ? .5 : -.4) * (T.round ? T.w * .22 : T.d * .26) }; g.add(s); o.crit.push(s); });   // sea creatures pottering about on the tank floor
+      s.userData = { ph: i * 2.3 + 1, y: fl + z * .46 + (f.art.shape === 'jelly' ? T.h * .4 : 0), sp: .1 + (i % 3) * .04, z: (i % 2 ? .5 : -.4) * (T.round ? T.w * .22 : T.d * .26) }; g.add(s); o.crit.push(s); });   // sea creatures pottering about on the tank floor
     for (const f of it.fish || []) { const sp = by[f.f]; if (!sp || !window.NNFishArt) continue; let m; try { m = NNFishArt.model(sp, !!f.g); } catch (e) { continue; }
       const sc = clamp((f.cm || 20) / 42, .26, Math.min(T.h * .5, T.w * .42)) * (o.d.id === 't_bowl' ? .8 : 1.25); const s2 = Math.min(sc, T.w * .5); m.scale.setScalar(s2); const rr = Math.max(.08, T.w / 2 - s2 / 2 - .08);
       g.add(m); o.fish.push({ m, ax: rr, az: T.round ? rr : Math.max(.05, T.d / 2 - .16), cy: T.y0 + .32 + Math.random() * Math.max(.05, T.h - .62), ph: Math.random() * 6.28, spd: (.22 + Math.random() * .3) * (Math.random() < .5 ? 1 : -1) }); }

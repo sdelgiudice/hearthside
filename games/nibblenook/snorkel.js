@@ -43,7 +43,7 @@
     [1, 5, 0, 300, false, '5 kinds photographed'], [2, 15, 0, 800, true, '15 kinds photographed'],
     [4, 30, 0, 2000, true, '30 kinds photographed'], [8, 0, 10, 1200, true, 'three stars on 10 kinds']];
   const STATUS = 'Nibble Nook · snorkelling at Coral Cove';
-  const SALT_BED = ['tidepool', 'pot_salt'];    // sea creatures that make sense on the reef floor
+  const SALT_BED = ['tidepool', 'pot_salt', 'rockpool', 'wrack', 'glow', 'pot_open'];    // sea creatures that make sense on the reef floor
   const HINT_KEY = 'nibblenook-snorkel-tip';
 
   let X, G, T = null, S = null, eye = null, active = false, busyT = false, spot = null, rack = null;
@@ -250,15 +250,15 @@
   function setKind(o, f, gold) {       // give a swimmer its species (and model); the old model is only unhooked, fishart keeps the shapes
     if (o.m) o.g.remove(o.m);
     o.f = f; o.id = f.id; o.gold = !!gold; o.cm = X.rollSize(f); o.L = lenOf(o.cm); o.m = NNFishArt.model(f, o.gold); o.m.scale.setScalar(o.L); o.g.add(o.m);
-    const b = f.art.body; o.body = b; o.low = b === 'ray' || b === 'flat' || b === 'catfish'; o.jelly = b === 'jelly';
-    o.sp = o.jelly ? .25 : (b === 'eel' ? .7 : 1.05) * (.8 + Math.random() * .4) * (f.rarity > 2 ? 1.15 : 1); o.turn = o.jelly ? .5 : 1.6;
+    const b = f.art.body; o.body = b; o.low = b === 'ray' || b === 'flat' || b === 'catfish' || b === 'lobster'; o.jelly = b === 'jelly';
+    o.sp = o.jelly ? .25 : (b === 'eel' || b === 'ribbon' ? .7 : b === 'horse' || b === 'lobster' || b === 'box' ? .5 : 1.05) * (.8 + Math.random() * .4) * (f.rarity > 2 ? 1.15 : 1); o.turn = o.jelly ? .5 : 1.6;
     o.nerv = 0; o.flee = 0; o.life = rnd(SINGLE_LIFE[0], SINGLE_LIFE[1]);
   }
   function swimmer(mode) { const g = new T.Group(); g.rotation.order = 'YZX'; S.add(g); const o = { kind: 'fish', mode, g, m: null, x: 0, y: 2, z: 0, a: Math.random() * 6.28, pf: 0, tx: 0, ty: 2, tz: 0, t: Math.random() * 9, lead: null, ox: 0, oy: 0, oz: 0, home: null, wait: 0, side: 1 }; fish.push(o); return o; }
   function dropAt(o, far) { for (let i = 0; i < 8; i++) { const a = Math.random() * 6.28, d = 4 + Math.random() * 16; o.x = Math.cos(a) * d + 2; o.z = Math.sin(a) * d; if (Math.hypot(o.x - P.x, o.z - P.z) > (far ? 13 : 6)) break; } o.y = o.low ? bedH(o.x, o.z) + .7 : rnd(1.6, SURF - 1.6); waypoint(o); }
   function rollSingle(o, c, far) {
     const list = reefNow(c), f = pickW(list); setKind(o, f, Math.random() < GOLD);
-    const peeky = o.body === 'eel' || o.body === 'long' || o.body === 'puffer' || (!o.jelly && !o.low && Math.random() < .3);
+    const peeky = o.body === 'eel' || o.body === 'long' || o.body === 'puffer' || o.body === 'horse' || o.body === 'angler' || (!o.jelly && !o.low && Math.random() < .3);
     o.mode = peeky ? 'peek' : 'roam';
     if (peeky) { let h = heads[Math.random() * heads.length | 0]; if (far) for (let i = 0; i < 6 && Math.hypot(h.x - P.x, h.z - P.z) < 11; i++) h = heads[Math.random() * heads.length | 0]; o.home = h; o.side = Math.random() < .5 ? 1 : -1; o.x = h.x; o.z = h.z + h.r + .4; o.y = Math.min(h.h + .1, SURF - 1.5); o.wait = 0; peekTarget(o); }
     else dropAt(o, far);
@@ -286,9 +286,9 @@
     // sea creatures pottering on the sand by the coral
     const beds = bedList().filter(f => outNow(f, c)), used = {};
     for (let i = 0; i < 4 && beds.length; i++) { const f = pickW(beds); if (used[f.id]) continue; used[f.id] = 1;
-      const mat = critMats[f.id] || (critMats[f.id] = new T.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, alphaTest: .08 })), sp2 = new T.Sprite(mat), h = heads[(i * 5 + (Math.random() * heads.length | 0)) % heads.length], a = Math.random() * 6.28, L = f.art && /octopus|lobster|nautilus/.test(f.art.shape) ? .8 : .55;
+      const mat = critMats[f.id] || (critMats[f.id] = new T.SpriteMaterial({ map: NNFindArt.texture(f), transparent: true, alphaTest: .08 })), sp2 = new T.Sprite(mat), h = heads[(i * 5 + (Math.random() * heads.length | 0)) % heads.length], a = Math.random() * 6.28, L = f.art && /octopus|lobster|nautilus|squidlet/.test(f.art.shape) ? .8 : .55;
       const x = h.x + Math.cos(a) * (h.r + .9), z = h.z + Math.sin(a) * (h.r + .9); sp2.scale.set(L, L, 1); sp2.position.set(x, bedH(x, z) + L * .42, z); S.add(sp2);
-      crit.push({ kind: 'find', f, id: f.id, g: sp2, x, y: sp2.position.y, z, x0: x, z0: z, L: L * .9, t: Math.random() * 9, walk: f.art && /crab|hermit|lobster|shrimp/.test(f.art.shape) }); }
+      crit.push({ kind: 'find', f, id: f.id, g: sp2, x, y: sp2.position.y, z, x0: x, z0: z, L: L * .9, t: Math.random() * 9, walk: f.art && /crab|hermit|lobster|shrimp|prawn/.test(f.art.shape) }); }
   }
   function clearLife() { for (const o of fish) S.remove(o.g); for (const o of crit) S.remove(o.g); fish = []; crit = []; }
 

@@ -37,7 +37,7 @@
     big: { say: 'big fish', fits: f => f.shadow >= 4 },
     salt: { say: 'the less common sea and pier fish', fits: f => SALT.includes(f.water) && f.rarity >= 2 }
   };
-  const WHERE = { water: 'fresh', flowers: 'meadow', grass: 'meadow', trees: 'big', beach: 'salt' };
+  const WHERE = { water: 'fresh', flowers: 'meadow', grass: 'meadow', trees: 'big', beach: 'salt', pondtop: 'fresh', ground: 'meadow', rocks: 'big', logs: 'big' };
   function bugTags(bug) {
     const t = [];
     if (bug.weather) t.push('rain');

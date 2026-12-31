@@ -61,7 +61,7 @@
     if (window.NNKin && NNKin.event) NNKin.event(c, ev, labels);
     ev.label = labels.join('  ·  '); return ev;
   }
-  function legend() { const l = X.FISH.filter(f => f.rarity === 5 && f.id !== X.BIG_ID && !f.need && f.water !== 'open'); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
+  function legend() { const l = (X.weekIdx() <= 2974 ? X.FISH.slice(0, 136) : X.FISH).filter(f => f.rarity === 5 && f.id !== X.BIG_ID && !f.need && f.water !== 'open'); return l[Math.floor(hash(X.weekIdx() * 911 + 3) * l.length)]; }
   function derbyPoints(f, cm) { return Math.round(((cm - f.size[0]) / (f.size[1] - f.size[0]) * 60 + 40) * (1 + (f.rarity - 1) * .2)); }
 
   /* ---------- the family aquarium ---------- */
@@ -75,7 +75,7 @@
   }
   function stock() {
     const T = X.Wd.bigTank; for (const o of tankFish) T.g.remove(o.m); for (const s of tankCrit) T.g.remove(s); tankFish = []; tankCrit = []; if (!window.NNFishArt) return;
-    [...famIds].filter(crit).slice(0, 12).forEach((id, i, a) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(crit(id)), transparent: true })); s.scale.set(.55, .55, 1); s.userData = { id, a: i / a.length * 6.283, r: 1.1 + (i % 3) * .45 }; T.g.add(s); tankCrit.push(s); });   // sea creatures on the sand
+    (l => { const k = l.length > 12 ? Math.floor(Date.now() / 3600000) % l.length : 0; return l.slice(k).concat(l.slice(0, k)); })([...famIds].filter(crit)).slice(0, 12).forEach((id, i, a) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: NNFindArt.texture(crit(id)), transparent: true })); s.scale.set(.55, .55, 1); s.userData = { id, a: i / a.length * 6.283, r: 1.1 + (i % 3) * .45 }; T.g.add(s); tankCrit.push(s); });   // sea creatures on the sand
     const ids = [...famIds].filter(id => X.BYID[id]).sort((a, b) => hash(a.length * 31 + a.charCodeAt(0) * 7 + a.charCodeAt(a.length - 1)) - hash(b.length * 31 + b.charCodeAt(0) * 7 + b.charCodeAt(b.length - 1))).slice(0, 26);
     ids.forEach((id, i) => { const f = X.BYID[id]; let m; try { m = NNFishArt.model(f); } catch (e) { return; } m.scale.setScalar(Math.max(.55, Math.min(1.5, (f.size[0] + f.size[1]) / 2 / 42))); T.g.add(m);
       tankFish.push({ id, m, r: .7 + (i % 4) * .42, y: 1.15 + (i * .37 % 1) * 2.2, ph: i * 2.4, sp: (.18 + (i % 5) * .05) * (i % 2 ? 1 : -1) }); });

@@ -423,3 +423,8 @@ body.snk #hud,body.snk #acts,body.snk #joy,body.snk #hint,body.snk #reel,body.sn
 .snkGoals{margin:2px 0 4px}.snkGoals .tag2{font-size:13px}.snkGoals .tag2.done{background:#d9f0c8}
 @media (max-height:430px){#snkShot{width:78px;height:78px;font-size:30px}#snkCard{display:grid;grid-template-columns:auto 1fr;width:min(470px,74vw);column-gap:10px;align-items:center;text-align:left}#snkCard canvas{grid-row:1/5;width:min(250px,36vw);margin:0}#snkTip{bottom:calc(14px + var(--sab));max-width:46vw}}
 /* ==== snorkel (end) ==== */
+
+/* ==== journal jump chips (eighth pass: 244 fish is a long scroll) ==== */
+.jchips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.jchip{font:inherit;font-size:13px;min-height:36px;padding:4px 10px;border-radius:999px;border:2px solid #4a3323;background:#fff8e6;color:#4a3323;cursor:pointer}
+.jchip small{opacity:.65;font-size:12px}

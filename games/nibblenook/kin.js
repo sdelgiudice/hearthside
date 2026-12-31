@@ -144,13 +144,17 @@
   let RUNFISH = [], posts = null, postG = null, netM = null, bar = null, run = null, prog = 0, fullT = 0, teemT = 0, holdT = -99, partner = null, doneWith = {}, doneKey = 0;
   const START = { morning: 5, day: 10, evening: 17, night: 21 };
   const runMemo = {};
+  /* Eighth pass (many more species): the run fish is picked by its place in a list, so new river fish would change runs
+     already posted on the notice board. Island seasons up to RUN_PIN_S (ends 5 Jan 2027) still pick among the first
+     RUN_PIN_N rows of the fish list (the 136 kinds from before that pass); later seasons pick among all of them. */
+  const RUN_PIN_S = 12598, RUN_PIN_N = 136;
   function runsOf(S) { return runMemo[S] || (runMemo[S] = runsMake(S)); }
   function runsMake(S) {
     const season = ((S % 4) + 4) % 4, out = [], h = X.hash32;
     for (let k = 0; k < 2; k++) {
       const day = S * 7 + (k ? 4 + Math.min(2, Math.floor(h(S * 613 + 17) * 3)) : 1 + Math.min(1, Math.floor(h(S * 977 + 5) * 2)));   // days 2-3 and 5-7 of a season: never the festival or the derby
       const pi = Math.min(2, Math.floor(h(S * 389 + k * 71 + 9) * 3)), part = X.PARTS[pi];
-      const list = RUNFISH.filter(f => f.seasons.includes(season) && (f.parts === 'any' || f.parts.includes(part))); if (!list.length) continue;
+      const list = (S <= RUN_PIN_S ? RUNFISH.filter(f => X.FISH.indexOf(f) < RUN_PIN_N) : RUNFISH).filter(f => f.seasons.includes(season) && (f.parts === 'any' || f.parts.includes(part))); if (!list.length) continue;
       out.push({ day, part, pi, f: list[Math.min(list.length - 1, Math.floor(h(S * 211 + k * 37 + 3) * list.length))], key: day * 4 + pi });
     }
     return out;
@@ -246,7 +250,9 @@
   const WX_TX = { storm: 'a storm', fog: 'thick fog', snow: 'falling snow', rain: 'the rain', sunny: 'bright sunshine', cloudy: 'grey cloud' };
   /* a little hand-written colour for each legend: what somebody glimpsed (never its name) */
   const GLIMPSE = { stormcaller_marlin: 'a fin like a ship\u2019s sail', mistwraith_koi: 'a pale shape, white as milk', frostcrown_huchen: 'something long with a glittering crown', old_lullaby: 'a long neck and a low humming song',
-    rainbow_empress_ray: 'a great flat shadow trailing colours', lightkeeper_leviathan: 'a back like an island, rising and sinking', crystal_cavern_wyrm: 'a long coil that made the stones hum' };
+    rainbow_empress_ray: 'a great flat shadow trailing colours', lightkeeper_leviathan: 'a back like an island, rising and sinking', crystal_cavern_wyrm: 'a long coil that made the stones hum',
+    grandfather_willow: 'a mossy back as broad as a rowboat', lilypad_monarch: 'a crown of lily pads gliding against the wind',
+    old_anvilhead: 'a head as wide as a rowing boat is long', tidewarden_seasteed: 'a tall curled shape wearing a little gold crown' };
   const orList = a => a.length < 2 ? a[0] : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   const placeOf = f => PLACE[f.water] || `in the ${X.INFO.waters[f.water] || 'water'}`;
   const whenOf = f => `${f.seasons.length >= 4 ? 'all year round' : 'in ' + orList(f.seasons.map(s => X.INFO.seasons[s].toLowerCase()))}, ${f.parts === 'any' ? 'at any hour' : orList(f.parts.map(p => PART_TX[p] || p))}`;
