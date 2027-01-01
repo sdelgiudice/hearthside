@@ -25,9 +25,12 @@
   const TAG_OWN_DAYS = 2;           // island days before you can meet your own tagged fish again
   const TAG_REFRESH = 6 * 60;       // seconds between reads of the family's tags
   const RUN_SHARE = .75;            // share of river and river-mouth fish that are the run fish during a run
-  const RUN_CAP = 5, RUN_FEW = 6;   // extra shadows near you, and shadows allowed in the river stretch, during a run
-  const RUN_TEEM = 8;               // during a run, the river and mouth near you are topped up to this many shadows
-  const RUN_OTHER = 3;              // during a run, the most shadows in other water near you (the rest of the room is kept for the run)
+  const RUN_TEEM = 4;               // during a run, the water near you is topped up to this many shadows in all, the game's own included (generous, not a crowd; it was 8)
+  const RUN_FEW = 4;                // shadows allowed in the river stretch during a run
+  const RUN_OTHER = 1;              // during a run, the most shadows in other water near you (the rest of the room is kept for the run)
+  const RUN_PACE = [2, 4.5];        // seconds between arrivals while the run tops the river up
+  const RUN_HUSH = 8;               // seconds the run holds off after a runner frightens a fish
+  const TAG_BACK = 25;              // seconds before a tagged fish frightened off by a runner swims back
   const RUN_NEAR = 16;              // how close to the river or its mouth you must be for the run to count
   const NET_R = 2.4, NET_SECS = 12; // how close to a post you stand, and how long a haul takes
   const HAUL_MIN = 4, HAUL_MAX = 7, HAUL_RARE = .12, HAUL_CHARM = .06;
@@ -61,7 +64,7 @@
   let pool = [];                 // other players' tags that are still out there: { id, f, cm, w, d, g, by, name, uid }
   let gone = new Set();          // tag ids someone has landed
   const heard = new Set();       // ...the ones I landed or heard about live this session (a board read must not forget them)
-  let tagS = null, mark = null, tagT = 30, tagBusy = false, told = [], toldT = 6;
+  let tagBack = null, tagS = null, mark = null, tagT = 30, tagBusy = false, told = [], toldT = 6;
   function cleanTag(t, today) {
     if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !/^[\w-]{3,40}$/.test(t.id)) return null;
     const f = X.BYID[t.f]; if (!f || f.id === X.BIG_ID || !isFinite(t.cm) || !isFinite(t.d)) return null;
@@ -95,8 +98,11 @@
     return list.length ? list[Math.floor(Math.random() * list.length)] : null;
   }
   function tagSpawn(ns, force) {
-    if (tagS && G.shadows.includes(tagS)) return false; if (!force && Math.random() >= TAG_ODDS) return false;
-    const t = waiting(ns.water); if (!t) return false; const s = swap(ns, X.BYID[t.f], !!t.g); if (!s) return false;
+    if (tagS && G.shadows.includes(tagS)) return false;
+    /* one a runner frightened right off (game.js normally hides it and swims it back itself) comes back to the same water after a pause, instead of waiting on the dice again */
+    let back = null; if (tagBack) { if (gone.has(tagBack.t.id) || (save.tagGot || []).includes(tagBack.t.id) || G.t > tagBack.at + 600) tagBack = null; else if (G.t >= tagBack.at && !G.running && ns.water === tagBack.t.w) { back = tagBack.t; tagBack = null; } }
+    if (!back && !force && Math.random() >= TAG_ODDS) return false;
+    const t = back || waiting(ns.water); if (!t) return false; const s = swap(ns, X.BYID[t.f], !!t.g); if (!s) return false;
     s.gold = !!t.g; s.cm = grown(t); s.tag = t; s.life = Math.max(s.life, 120); tagS = s; return true;
   }
   function markMesh() {
@@ -124,6 +130,7 @@
       if (t.own) finish(t.id); else { save.tagGot = uniq([...(save.tagGot || []), t.id], TAG_GOT_MAX); X.writeSave(); publish(); if (X.NET && X.NET.count && X.NET.count() > 0) X.NET.event('tagc', { id: t.id }); }
     }
     if (f.id === X.BIG_ID || !ev.box) return;
+    if ((X.save.stats.caught || 0) < 3 || (X.welcomed && !X.welcomed())) return;   /* nothing new on the card until three fish are caught and the welcome is over */
     const b = document.createElement('button'); b.className = 'btn kintag'; b.textContent = t ? '🏷️ Tag again & let go' : '🏷️ Tag & let go'; ev.box.insertBefore(b, ev.box.firstChild ? ev.box.firstChild.nextSibling : null);
     b.onclick = () => {
       save = X.save; const care = []; if (ev.gold) care.push('golden'); if (ev.first) care.push('your first'); else if (!save.museum.includes(f.id) && !save.bag.some(o => o.f === f.id)) care.push('one the museum needs');
@@ -165,24 +172,28 @@
     if (!X) return; const r = runNow(c); if (!r) return; ev.run = r.key; ev.runFish = r.f.id;
     labels.push(X.save.journal[r.f.id] ? `🐟 ${r.f.name} run in the river` : '🐟 A fish run in the river');
   }
+  /* the two posts stand where the world says (SPOTS.net), one on each bank of the river mouth. Each is nudged along the line
+     between them until it is on dry ground beside the water, so the net always spans the river whatever the bank does there. */
   function findPosts() {
-    const W = X.Wd; let best = null;
-    for (let z = 20; z <= 26; z += .5) { let x0 = null, x1 = null; for (let x = -40; x <= 10; x += .25) { const w = W.waterAt(x, z); if (w && w.type === 'mouth' && w.depth > .05) { if (x0 === null) x0 = x; x1 = x; } }
-      if (x0 === null) continue; const a = { x: x0 - 1.1, z }, b = { x: x1 + 1.1, z };
-      if (W.waterAt(a.x, a.z) || W.waterAt(b.x, b.z) || W.deckAt(a.x, a.z) || W.deckAt(b.x, b.z)) continue;
-      if ((W.COLLIDERS || []).some(c => Math.hypot(c.x - a.x, c.z - a.z) < c.r + 1.6 || Math.hypot(c.x - b.x, c.z - b.z) < c.r + 1.6)) continue;   /* not under a tree or against a rock */
-      if (!best || x1 - x0 < best.w) best = { a, b, w: x1 - x0 }; }
-    if (!best) return null; best.a.y = W.H(best.a.x, best.a.z); best.b.y = W.H(best.b.x, best.b.z); return best;
+    const W = X.Wd, N = W.SPOTS && W.SPOTS.net; if (!N || !N.a || !N.b) return null;
+    const dx = N.b.x - N.a.x, dz = N.b.z - N.a.z, len = Math.hypot(dx, dz); if (len < 2) return null; const ux = dx / len, uz = dz / len;
+    const wet = (x, z) => { const w = W.waterAt(x, z); return !!(w && w.depth > .05); };
+    const dry = (x, z) => !wet(x, z) && !W.deckAt(x, z) && W.H(x, z) > -.05 && !(W.collidersNear ? W.collidersNear(x, z, .5).length : 0);
+    let t0 = null, t1 = null; for (let t = -6; t <= len + 6; t += .2) { const x = N.a.x + ux * t, z = N.a.z + uz * t, w = W.waterAt(x, z); if (w && (w.type === 'mouth' || w.type === 'river') && w.depth > .05) { if (t0 === null) t0 = t; t1 = t; } }
+    if (t0 === null) return null;                                                     /* no river between them: no net */
+    const seat = (t, dir) => { for (let k = 0; k < 40; k++, t += dir * .2) { const x = N.a.x + ux * t, z = N.a.z + uz * t; if (dry(x, z)) return { x, z, y: W.H(x, z) }; } return null; };
+    const a = seat(t0 - 1.1, -1), b = seat(t1 + 1.1, 1); if (!a || !b) return null;
+    return { a, b, w: t1 - t0 };
   }
   function buildPosts() {
     if (postG || !posts) return; const g = new THREE.Group(), wood = new THREE.MeshLambertMaterial({ color: '#8a5a34' }), rope = new THREE.MeshLambertMaterial({ color: '#e8d8a8' }), flag = new THREE.MeshLambertMaterial({ color: '#f08a4a', side: THREE.DoubleSide });
     const pg = new THREE.CylinderGeometry(.13, .16, 1.7, 8), rg = new THREE.TorusGeometry(.2, .06, 6, 12), fg = new THREE.PlaneGeometry(.5, .3); rg.rotateX(Math.PI / 2);
-    for (const p of [posts.a, posts.b]) { const m = new THREE.Mesh(pg, wood); m.position.set(p.x, p.y + .8, p.z); const r = new THREE.Mesh(rg, rope); r.position.set(p.x, p.y + 1.2, p.z); const f = new THREE.Mesh(fg, flag); f.position.set(p.x, p.y + 1.5, p.z + .27); f.rotation.y = Math.PI / 2; g.add(m, r, f); }
+    for (const p of [posts.a, posts.b]) { const m = new THREE.Mesh(pg, wood); m.position.set(p.x, p.y + .8, p.z); const r = new THREE.Mesh(rg, rope); r.position.set(p.x, p.y + 1.2, p.z); const f = new THREE.Mesh(fg, flag); f.position.set(p.x + posts.nx * .27, p.y + 1.5, p.z + posts.nz * .27); f.rotation.y = posts.ry; g.add(m, r, f); }
     // the net: a strip between the post tops that sags into the water
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.strokeStyle = '#f4ead0'; c.lineWidth = 3; for (let i = -64; i <= 64; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 64, 64); c.stroke(); c.beginPath(); c.moveTo(i + 64, 0); c.lineTo(i, 64); c.stroke(); }
     const tx = new THREE.CanvasTexture(cv); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(10, 2);
     const geo = new THREE.PlaneGeometry(1, 1, 12, 2), pos = geo.attributes.position, A = posts.a, B = posts.b;
-    for (let i = 0; i < pos.count; i++) { const u = pos.getX(i) + .5, v = pos.getY(i) + .5, sag = Math.sin(u * Math.PI); pos.setXYZ(i, A.x + (B.x - A.x) * u, (A.y + (B.y - A.y) * u + 1.15) * (1 - sag * .75) + v * .9 - .55 * sag, A.z + (B.z - A.z) * u + sag * .5 * (v - .5)); }
+    for (let i = 0; i < pos.count; i++) { const u = pos.getX(i) + .5, v = pos.getY(i) + .5, sag = Math.sin(u * Math.PI); pos.setXYZ(i, A.x + (B.x - A.x) * u, (A.y + (B.y - A.y) * u + 1.15) * (1 - sag * .75) + v * .9 - .55 * sag, A.z + (B.z - A.z) * u + sag * .5 * (v - .5) * posts.nz); if (posts.nx) pos.setX(i, pos.getX(i) + sag * .5 * (v - .5) * posts.nx); }
     geo.computeVertexNormals(); netM = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tx, transparent: true, opacity: .9, side: THREE.DoubleSide, depthWrite: false })); netM.renderOrder = 3; netM.visible = false; g.add(netM);
     postG = g; g.userData.free = [pg, rg, fg, geo, wood, rope, flag, tx, netM.material]; X.island.add(g);
   }
@@ -197,8 +208,8 @@
     for (let i = 0; i < n; i++) { const cm = X.rollSize(f);
       if (save.bag.length < X.BAG_MAX) { save.bag.push({ f: f.id, cm }); kept++; const j = save.journal[f.id];
         save.journal[f.id] = j ? Object.assign(j, { n: j.n + 1, best: Math.max(j.best, cm), small: Math.min(j.small || j.best, cm), last: now }) : { n: 1, best: cm, small: cm, first: now, last: now }; save.stats.caught++; }
-      else sold += f.price; }
-    save.shells += sold; const roll = Math.random();
+      else sold += X.sellBase ? X.sellBase(f.id) : f.price; }
+    sold = Math.round(sold); X.wallet.earn(sold, 'sell'); const roll = Math.random();
     if (roll < HAUL_CHARM && window.NNTackle && NNTackle.giveCharm) { let c = null; try { c = NNTackle.giveCharm(); } catch (e) {} if (c) extra = ` And tangled in the net: a rod charm, the ${c}!`; }
     else if (roll < HAUL_CHARM + HAUL_RARE && save.bag.length < X.BAG_MAX) { const rares = X.FISH.filter(o => (o.water === 'river' || o.water === 'mouth') && o.rarity === 3 && o.rod <= save.rod && X.isOut(o)), o = rares[Math.floor(Math.random() * rares.length)];
       if (o) { const cm = X.rollSize(o), j = save.journal[o.id]; save.bag.push({ f: o.id, cm }); save.journal[o.id] = j ? Object.assign(j, { n: j.n + 1, best: Math.max(j.best, cm), small: Math.min(j.small || j.best, cm), last: now }) : { n: 1, best: cm, small: cm, first: now, last: now }; save.stats.caught++; extra = ` And something special came up with them: a ${o.name}!`; } }
@@ -211,7 +222,7 @@
     if ((r && r.key) !== (run && run.key)) { run = r; prog = 0; partner = null; doneWith = {}; if (r) { buildPosts(); if (G.started && G.area === 'island') X.toast(save.journal[r.f.id] ? `🐟 The ${r.f.name} are running up the river!` : '🐟 A great run of fish is coming up the river!', 4600); } else freePosts(); }
     if (!run || !posts) { G.netHold = 0; if (bar && bar.classList.contains('on')) bar.classList.remove('on'); return; }
     // the run itself: the river and its mouth fill up near you, mostly with the run fish, without any walking
-    if (nearRun && G.area === 'island' && (teemT -= dt) < 0) { teemT = .7; let n = 0; for (const s of G.shadows) if (s.state === 'swim' && (s.water === 'river' || s.water === 'mouth') && Math.hypot(s.x - G.px, s.z - G.pz) < 24) n++;
+    if (nearRun && G.area === 'island' && (teemT -= dt) < 0 && !G.running) { teemT = RUN_PACE[0] + Math.random() * (RUN_PACE[1] - RUN_PACE[0]); let n = 0; for (const s of G.shadows) if (s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 24) n++;
       if (n < RUN_TEEM) for (let i = 0; i < 8; i++) { const a = Math.random() * 6.28, d = 4 + Math.random() * 18, x = G.px + Math.cos(a) * d, z = G.pz + Math.sin(a) * d, w = X.Wd.waterAt(x, z);
         if (!w || (w.type !== 'river' && w.type !== 'mouth') || w.depth <= .45 || X.Wd.deckAt(x, z) || (G.fish && Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) < 4)) continue;
         let free = true; for (const s of G.shadows) if (Math.hypot(s.x - x, s.z - z) < 2.4) { free = false; break; } if (!free) continue;
@@ -239,20 +250,21 @@
     const c = G.clock, on = runNow(c), n = on ? null : nextRun(c); let when = 'watch this space';
     if (on) when = 'now!'; else if (n) { const hrs = ((n.day - c.day) * X.DAY_MS + (START[n.part] / 24) * X.DAY_MS - (c.ms % X.DAY_MS)) / 3600000;
       when = `${dayName(n.day)}, ${X.PART_NAME[n.part].toLowerCase()}${G.test ? '' : `<br>(about ${hrs < 1 ? Math.max(1, Math.round(hrs * 60)) + ' minutes' : hrs < 1.5 ? 'an hour' : hrs < 36 ? Math.round(hrs) + ' hours' : Math.round(hrs / 12) / 2 + ' days'})`}`; }
-    return `<div class="row"><div class="grow"><b>🐟 Fish run</b><small>About twice a season, for one part of a day, the river and river mouth teem with one kind of fish. Two of you can stretch the shared net between the posts at the river mouth.</small></div><small style="text-align:right">${when}</small></div>`;
+    return `<div class="row"><div class="grow"><b>🐟 Fish run</b><small>About twice a season, for one part of a day, the river and river mouth teem with one kind of fish. Two of you can stretch the shared net between the posts at the river mouth, down in Reedy Marsh.</small></div><small style="text-align:right">${when}</small></div>`;
   }
 
   /* ================= 3. legend hunts ================= */
   let LEG = [], huntTold = '';
-  const PLACE = { sea: 'off the open beach', pier: 'off the end of the pier', mouth: 'where the river meets the sea', river: 'in the river', pond: 'in the pond', cliff: 'up in the clifftop river', lake: 'in the Mountain Lake', reef: 'out at Coral Cove', deep: 'under the lighthouse', cave: 'in the Sea Cave pool' };
-  const AT = { sea: 'on the beach', pier: 'at the pier', mouth: 'at the river mouth', river: 'on the river', pond: 'at the pond', cliff: 'on the clifftop river', lake: 'at the Mountain Lake', reef: 'at Coral Cove', deep: 'by the lighthouse', cave: 'in the Sea Cave' };
+  const PLACE = { sea: 'off the open beach', pier: 'off the end of the pier', mouth: 'where the river meets the sea, down past Reedy Marsh', river: 'in the river', pond: 'in the pond by the Old Plaza', cliff: 'up in the Highlands, where the river runs along the clifftop', lake: 'in the Mountain Lake, up in the Highlands', reef: 'out at Coral Cove', deep: 'under the lighthouse, off the end of Long Strand', cave: 'in the Sea Cave pool' };
+  const AT = { sea: 'on the beach', pier: 'at the pier', mouth: 'at the river mouth, below Reedy Marsh', river: 'on the river', pond: 'at the pond', cliff: 'on the clifftop river, up in the Highlands', lake: 'at the Mountain Lake', reef: 'at Coral Cove', deep: 'by the lighthouse', cave: 'in the Sea Cave' };
   const PART_TX = { morning: 'in the morning', day: 'around midday', evening: 'in the evening', night: 'at night' };
   const WX_TX = { storm: 'a storm', fog: 'thick fog', snow: 'falling snow', rain: 'the rain', sunny: 'bright sunshine', cloudy: 'grey cloud' };
   /* a little hand-written colour for each legend: what somebody glimpsed (never its name) */
   const GLIMPSE = { stormcaller_marlin: 'a fin like a ship\u2019s sail', mistwraith_koi: 'a pale shape, white as milk', frostcrown_huchen: 'something long with a glittering crown', old_lullaby: 'a long neck and a low humming song',
     rainbow_empress_ray: 'a great flat shadow trailing colours', lightkeeper_leviathan: 'a back like an island, rising and sinking', crystal_cavern_wyrm: 'a long coil that made the stones hum',
     grandfather_willow: 'a mossy back as broad as a rowboat', lilypad_monarch: 'a crown of lily pads gliding against the wind',
-    old_anvilhead: 'a head as wide as a rowing boat is long', tidewarden_seasteed: 'a tall curled shape wearing a little gold crown' };
+    old_anvilhead: 'a head as wide as a rowing boat is long', tidewarden_seasteed: 'a tall curled shape wearing a little gold crown',
+    great_white_shark: 'a tall grey fin cutting the water without a sound' };
   const orList = a => a.length < 2 ? a[0] : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   const placeOf = f => PLACE[f.water] || `in the ${X.INFO.waters[f.water] || 'water'}`;
   const whenOf = f => `${f.seasons.length >= 4 ? 'all year round' : 'in ' + orList(f.seasons.map(s => X.INFO.seasons[s].toLowerCase()))}, ${f.parts === 'any' ? 'at any hour' : orList(f.parts.map(p => PART_TX[p] || p))}`;
@@ -321,13 +333,13 @@
       X = x; G = X.G; save = X.save;
       LEG = X.FISH.filter(f => f.rarity === 5 && f.id !== X.BIG_ID);
       RUNFISH = X.FISH.filter(f => (f.water === 'river' || f.water === 'mouth') && f.rarity <= 2 && f.rod === 0 && !f.weather && !f.need);
-      try { posts = findPosts(); } catch (e) { posts = null; }
+      try { posts = findPosts(); if (posts) { const l = Math.hypot(posts.b.x - posts.a.x, posts.b.z - posts.a.z) || 1; posts.nx = -(posts.b.z - posts.a.z) / l; posts.nz = (posts.b.x - posts.a.x) / l; posts.ry = Math.atan2(posts.nx, posts.nz) + Math.PI / 2; } } catch (e) { posts = null; }
       bar = document.createElement('div'); bar.id = 'kinnet'; bar.innerHTML = '<div class="prog"><i></i><b>🥅 The shared net</b></div><span></span>'; document.body.appendChild(bar);
 
       X.addMod('gold', v => (forceGold === null ? undefined : forceGold ? 1 : 0));
-      X.addMod('cap', v => (run && nearRun ? v + RUN_CAP : undefined));
+      X.addMod('cap', v => (run && nearRun ? Math.max(v, RUN_TEEM) : undefined));
       X.addMod('few', (v, w) => (run && w === 'river' ? Math.max(v, RUN_FEW) : undefined));
-      X.addMod('free', v => (run && nearRun ? true : undefined));
+      X.addMod('free', v => (run && nearRun && !G.running ? true : undefined));
       X.addMod('weight', (v, c) => (c && c.f && c.f.rarity === 5 && hunting(c.f) ? v * HUNT_MUL : undefined));
       X.addMod('state', st => { if (G.netHold) st.nh = G.netHold; });
 
@@ -335,6 +347,7 @@
         if (!run) return; const inRun = ns.water === 'river' || ns.water === 'mouth';
         if (inRun) { if (ns.f !== run.f && Math.random() < RUN_SHARE) swap(ns, run.f, null); }
         else if (nearRun) { let n = 0; for (const s of G.shadows) if (s !== ns && s.state === 'swim' && s.water !== 'river' && s.water !== 'mouth') n++; if (n >= RUN_OTHER) X.removeShadow(ns); } });
+      X.on('scared', s => { teemT = Math.max(teemT, RUN_HUSH); if (s && s.tag && s.state !== 'hide') tagBack = { t: s.tag, at: G.t + TAG_BACK }; });
       X.on('card', ev => { try { tagCard(ev); legendCard(ev); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'kin card'); } });
       X.on('net', (kind, p, d, name) => { tagNews(kind, p, d, name); haulNews(kind, p, d, name); });
       X.on('helped', v => { save = X.save; if (G.clock && save.clueDay !== G.clock.day) grant(); });
@@ -342,8 +355,8 @@
 
       X.hooks.update.push((dt, c) => { save = X.save; c = c || G.clock; if (!c) return; if ((lookT -= dt) < 0) { lookT = .5; lookAround(); huntUpdate(); } tagUpdate(dt); runUpdate(dt, c); });
       X.hooks.interact.unshift(() => { if (!run || G.fish || !postOf()) return null; return peers().size ? { label: 'Hold the net!', go() {} } : { label: 'Net post', go: explain }; });
-      X.hooks.marks.push(m => { if (run && posts) m.push({ x: (posts.a.x + posts.b.x) / 2, z: posts.a.z, i: '🐟', n: 'Fish run' }); });
-      X.menuTabs.push({ k: 'legends', n: 'Legends', render: legendsHTML, click() {} });
+      X.hooks.marks.push(m => { if (run && posts) m.push({ x: (posts.a.x + posts.b.x) / 2, z: (posts.a.z + posts.b.z) / 2, i: '🐟', n: 'Fish run' }); });
+      X.menuTabs.push({ k: 'legends', n: 'Legends', tab: 'coll', chip: 'Legends', order: 50, when: () => !X.meets || X.meets('menu:legends'), render: legendsHTML, click() {} });
     }
   };
 })();

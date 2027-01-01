@@ -17,7 +17,8 @@ GAMES.push({
     { id: 'famtank', n: 'Aquarium gifts', fmt: v => Number(v) + ' species' },
     // angler rank: the names and points are a copy of RANKS in progress.js, keep the two in step
     { id: 'rank', n: 'Angler rank', fmt: v => { const R = [[0, 'Barefoot Beginner'], [30, 'Pond Dabbler'], [100, 'Minnow Minder'], [250, 'Reed Rambler'], [500, 'Brook Wanderer'], [900, 'Tide Watcher'], [1500, 'Pier Regular'], [2400, 'River Reader'], [3800, 'Reef Rover'], [5800, 'Lantern Angler'], [8500, 'Storm Caster'], [12500, 'Deepwater Hand'], [18000, 'Moonwood Master'], [27000, 'Keeper of the Cove'], [40000, 'Island Legend']]; let name = R[0][1]; for (const r of R) if (Number(v) >= r[0]) name = r[1]; return name + ' · ⭐ ' + Number(v).toLocaleString(); } },
-    { id: 'fund', n: 'Island Fund', fmt: v => '🐚 ' + Number(v).toLocaleString() },
+    { id: 'fund', n: 'Given to the island', fmt: v => '🐚 ' + Number(v).toLocaleString() },
+    { id: 'seals', n: 'Collector\'s seals', fmt: v => '🔖 ' + Number(v) },
     { id: 'tw-' + Math.floor((Date.now() - 345600000) / 604800000), n: 'This week\'s tourney', fmt: v => Number(v) + ' cm' }
   ],
   summary(save) {

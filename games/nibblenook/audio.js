@@ -7,6 +7,16 @@
 //   NNAudio.music(on) / NNAudio.sound(on) toggles (saved in localStorage 'nibblenook-audio')
 //   NNAudio.state()                       -> {music, sound}
 //   NNAudio.debug()                       -> scheduler counters (for testing)
+// "The island sounds like where you are" (fourteenth pass): audio.js finds out where the player is by itself
+// (window.NNX: G.px, G.pz, G.area, Wd.districtAt) a few times a second from its own tick, and blends
+//   - ambience per place: quiet noise beds (BEDS) and now-and-then sounds (EV), cross-faded over 2 to 3 seconds;
+//   - a musical colour per place (COLOURS): the same time-of-day loop, another lead / register / one added voice,
+//     picked up at the next bar line.
+// One table, PLACES, holds every district and room: a new place is one row there.
+//   NNAudio.sfx('step' | 'zing' | 'musicbox' ...)   step reads the ground itself; NNAudio.musicbox === true
+//   NNAudio.where()                       -> what is sounding now (place mix, beds, rates, colour, counters)
+//   NNAudio.force(key | {key: weight} | null)   testing: pretend to be somewhere
+//   NNAudio.render({place, part, weather, season, sec, music, sound, seed, walk})  testing: offline render -> levels
 (function () {
   'use strict';
 
@@ -31,6 +41,11 @@
   var MAX_VOICES = 32;                      // buffer voices (music + sfx notes)
   var INST_SR = 24000;                      // instrument pre-render sample rate (warm, cheap)
   var FADE = 4;                             // mood crossfade seconds
+  var PLACE_LEVEL = 0.8;                    // the bus every place bed and place sound goes through
+  var XF_TAU = 0.85, XF_ROOM = 0.5;         // place cross-fade time constants (about 2.5 s and 1.5 s to settle)
+  var POLL = 0.3;                           // seconds between looks at where the player is
+  var PLACE_VOICES = 8;                     // sources of now-and-then place sounds alive at once (quietest is stolen)
+  var INST_CAP = 110;                       // pre-rendered notes kept (least recently used go first)
 
   // ---------------------------------------------------------------- state
   var ctx = null;
@@ -41,7 +56,8 @@
   var scene = { part: 'day', weather: 'sunny', season: 0, sea: 0, river: 0, indoors: false };
   var players = [];
   var curRoot = 60;
-  var voices = 0;
+  var VC = { n: 0 };                        // live buffer voices (an object, so an offline test render keeps its own count)
+  var simNow = null, instant = false;      // offline test render only
   var lastSfx = {};
   var stats = { notes: 0, ticks: 0, sfx: 0, ambEvents: 0, moods: 0, skipped: 0 };
 
@@ -89,9 +105,10 @@
     return G(1);
   }
   function smooth(param, v, tau) {
-    var now = ctx.currentTime;
+    if (instant) { param.cancelScheduledValues(0); param.value = v; return; }
+    var now = simNow != null ? simNow : ctx.currentTime;
     param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
+    if (simNow == null) param.setValueAtTime(param.value, now);
     param.setTargetAtTime(v, now, tau);
   }
 
@@ -155,7 +172,9 @@
 
   // ---- instrument notes, pre-rendered once per (instrument, pitch)
   var instCache = {};
-  var INST_DUR = { guitar: 2.0, uke: 1.3, kalimba: 1.8, marimba: 1.1, bass: 1.6, bell: 2.4 };
+  var instUse = {}, instN = 0, instClock = 0;
+  var INST_DUR = { guitar: 2.0, uke: 1.3, kalimba: 1.8, marimba: 1.1, bass: 1.6, bell: 2.4,
+    musicbox: 1.3, celesta: 1.3, reed: 1.15, glass: 2.6, drone: 4.4, mguitar: 1.0 };
 
   function ksPluck(d, f, sr, o) {
     var n = d.length, p = sr / f - 0.5, i;
@@ -204,6 +223,7 @@
   function instBuf(kind, midi) {
     midi = Math.round(midi);
     var key = kind + midi;
+    instUse[key] = ++instClock;
     if (instCache[key]) return instCache[key];
     var sr = INST_SR, f = mtof(midi), n = Math.floor(sr * (INST_DUR[kind] || 1.5));
     var d = new Float32Array(n);
@@ -212,32 +232,46 @@
     else if (kind === 'bass') additive(d, f, sr, [[1, 1, 0.6], [2, 0.22, 0.25], [3, 0.07, 0.12]], 0.006);
     else if (kind === 'kalimba') additive(d, f, sr, [[1, 1, 0.9], [5.4, 0.16, 0.05], [8.9, 0.05, 0.02]], 0.002);
     else if (kind === 'marimba') additive(d, f, sr, [[1, 1, 0.42], [4, 0.26, 0.09], [9.9, 0.05, 0.025]], 0.0015);
+    else if (kind === 'musicbox') additive(d, f, sr, [[1, 1, 0.55], [2, 0.12, 0.3], [3.01, 0.22, 0.18], [5.9, 0.12, 0.07], [8.2, 0.05, 0.04]], 0.001);
+    else if (kind === 'celesta') additive(d, f, sr, [[1, 1, 0.6], [2, 0.3, 0.35], [4, 0.12, 0.12], [6.3, 0.03, 0.05]], 0.003);
+    else if (kind === 'reed') additive(d, f, sr, [[1, 1, 0.7], [1.006, 0.55, 0.7], [2, 0.5, 0.6], [3, 0.34, 0.55], [4, 0.16, 0.45], [5, 0.1, 0.4], [6, 0.04, 0.3]], 0.05);
+    else if (kind === 'glass') additive(d, f, sr, [[1, 1, 1.1], [1.004, 0.6, 1.1], [2, 0.25, 0.7], [3, 0.06, 0.4]], 0.3);
+    else if (kind === 'drone') additive(d, f, sr, [[1, 1, 2.2], [1.5, 0.35, 2.0], [2, 0.3, 1.6], [2.005, 0.2, 1.6], [3, 0.05, 1.0]], 0.7);
+    else if (kind === 'mguitar') ksPluck(d, f, sr, { bright: 0.22, loss: 0.992, pos: 0.3, tau: 0.45 });
     else additive(d, f, sr, [[1, 1, 1.4], [2.76, 0.4, 0.5], [5.4, 0.2, 0.22], [8.93, 0.08, 0.1]], 0.002); // bell
     finish(d, sr);
     var buf = ctx.createBuffer(1, n, sr);
     buf.getChannelData(0).set(d);
     instCache[key] = buf;
+    if (++instN > INST_CAP) {                 // forget the notes played longest ago (a playing note keeps its own buffer)
+      var ks = Object.keys(instCache).sort(function (a, b) { return instUse[a] - instUse[b]; });
+      for (var q = 0; q < 12 && q < ks.length; q++) { delete instCache[ks[q]]; delete instUse[ks[q]]; instN--; }
+    }
     return buf;
   }
 
   function playBuf(buf, t, gain, dest, rate, important) {
-    if ((voices >= MAX_VOICES && !important) || voices >= MAX_VOICES + 10) { stats.skipped++; return null; }
+    var vc = VC;
+    if ((vc.n >= MAX_VOICES && !important) || vc.n >= MAX_VOICES + 10) { stats.skipped++; return null; }
     var s = ctx.createBufferSource(), g = ctx.createGain();
     s.buffer = buf;
     if (rate) s.playbackRate.value = rate;
     g.gain.value = gain;
     s.connect(g); g.connect(dest);
-    voices++;
-    s.onended = function () { voices--; s.disconnect(); g.disconnect(); };
+    vc.n++;
+    s.onended = function () { vc.n--; s.disconnect(); g.disconnect(); };
     s.start(Math.max(t, ctx.currentTime));
     return s;
   }
 
   // ---------------------------------------------------------------- graph
-  function build() {
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+  function build(off) {
+    if (off) ctx = off;
+    else {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      try { ctx = new AC(); } catch (e) { ctx = null; return false; }
+    }
 
     var comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18; comp.knee.value = 12; comp.ratio.value = 3;
@@ -292,6 +326,9 @@
     bus.windEnv = G(0.7);
     bus.windLvl = G(0);
     srcB.connect(bus.windFilt); bus.windFilt.connect(bus.windEnv); bus.windEnv.connect(bus.windLvl); bus.windLvl.connect(bus.ambIn);
+
+    bus.comp = comp; bus.verb = verb; bus.srcW = srcW; bus.srcB = srcB;
+    buildPlace();
 
     srcW.start(0); srcB.start(0, 1.3);
 
@@ -370,7 +407,10 @@
     this.m = moodFor(part, season);
     this.steps = this.m.beats * 2;
     this.stepDur = 60 / this.m.bpm / 2;
-    this.rng = mulberry(((Date.now() / 1000) | 0) * 31 + part.length * 977 + season * 131);
+    var seed = fixSeed != null ? fixSeed : ((Date.now() / 1000) | 0) * 31 + part.length * 977 + season * 131;
+    this.rng = mulberry(seed);
+    this.crng = mulberry(seed ^ 0x51ce);                   // the place colour draws its own numbers, so the tune itself never changes
+    this.col = NOCOL;
     this.out = G(0);
     this.out.connect(bus.music);
     var now = ctx.currentTime;
@@ -408,7 +448,7 @@
 
   Player.prototype.note = function (kind, midi, t, g, ch, prio) {
     while (midi < 31) midi += 12;
-    while (midi > 98) midi -= 12;
+    while (midi > 104) midi -= 12;
     if (playBuf(instBuf(kind, midi), t, g, ch, 0, !!prio)) stats.notes++;
   };
 
@@ -418,8 +458,9 @@
     if (s === 0) {
       if (this.secBar >= this.secLen) this.newSection();
       this.chord = chordOf(this.breath ? m.home : this.prog[this.secBar % 4]);
+      this.col = COLOURS[place.colour] || NOCOL;             // the place's colour changes only here, on a bar line
     }
-    var c = this.chord;
+    var c = this.chord, col = this.col, cr = this.crng, cp;
 
     if (this.breath) {                                       // near-silence: a soft note now and then
       if (s === 0 && r() < 0.6) this.note(m.comp, root + (r() < 0.5 ? c[0] : c[2]), t, m.compG * 0.8, this.comp);
@@ -428,11 +469,11 @@
     }
 
     // bass
-    if (s === 0 && r() < m.bassP) this.note('bass', root - 12 + c[0], t, m.bassG * (0.85 + 0.15 * r()), this.bassCh, true);
-    else if (m.beats === 4 && s === 4 && r() < m.bassP * 0.4) this.note('bass', root - 12 + c[2], t, m.bassG * 0.7, this.bassCh);
+    if (s === 0 && r() < m.bassP) this.note('bass', root - 12 + c[0], t, m.bassG * (col.bassK || 1) * (0.85 + 0.15 * r()), this.bassCh, true);
+    else if (m.beats === 4 && s === 4 && r() < m.bassP * 0.4) this.note('bass', root - 12 + c[2], t, m.bassG * (col.bassK || 1) * 0.7, this.bassCh);
 
     // comping
-    var g = m.compG * (0.85 + 0.15 * r()), i, notes;
+    var g = m.compG * (col.compK || 1) * (0.85 + 0.15 * r()), i, notes;
     if (m.style === 'roll') {
       var seq = [c[0], c[2], c[1] + 12, c[2], c[0] + 12, c[2], c[1] + 12, c[2]];
       this.note(m.comp, root + seq[s % 8], t, g * (s === 0 ? 1.15 : s % 2 ? 0.7 : 0.9), this.comp);
@@ -457,6 +498,14 @@
       else if (s === 6 && r() < 0.4) this.note(m.comp, root + c[2] + 12, t, g * 0.55, this.comp);
     }
 
+    // the place's added voice (never in a breath: silent passages stay silent)
+    if ((cp = col.pad)) {
+      if (s === 0 && this.secBar % (cp.every || 1) === 0) {
+        for (i = 0; i < cp.tones.length; i++) this.note(cp.inst, root + (cp.oct || 0) + c[cp.tones[i]], t + i * 0.03, cp.g, this.comp);
+      } else if (cp.mid && s === steps / 2 && cr() < cp.mid) this.note(cp.inst, root + (cp.oct || 0) + c[1], t, cp.g * 0.8, this.comp);
+    }
+    if ((cp = col.spark) && s > 0 && s % 2 === 0 && cr() < cp.p) this.note(cp.inst, root + cp.oct + c[Math.floor(cr() * 3)], t, cp.g, this.lead);
+
     // melody
     var phrase = Math.floor(this.secBar / 4), pb = this.secBar % 4;
     if (phrase === this.restPhrase) return;
@@ -464,7 +513,9 @@
     if (!ev) return;
     var idx = clamp(ev.i + (phrase === 1 ? this.shift : 0), 0, PENTA.length - 1);
     if (ev.strong) idx = snapToChord(idx, c);
-    this.note(m.lead, root + PENTA[idx], t, m.leadG * ev.v * (s === 0 ? 1 : 0.88), this.lead, true);
+    var lg = m.leadG * ev.v * (s === 0 ? 1 : 0.88), lm = root + PENTA[idx] + (col.reg || 0);
+    this.note(col.lead || m.lead, lm, t, lg * (col.leadK || 1), this.lead, true);
+    if ((cp = col.echo)) this.note(cp.inst, lm + cp.semis, t + cp.steps * this.stepDur, lg * cp.g, this.lead);
   };
 
   function snapToChord(idx, c) {
@@ -531,15 +582,17 @@
   function ambTargets() {
     var w = scene.weather, part = scene.part, se = scene.season;
     var t = {};
-    t.sea = 0.3 * scene.sea;
+    var P = place;
+    t.sea = Math.min(0.3, 0.3 * scene.sea + (scene.indoors ? 0 : P.surf));     // never more surf than standing at the shore today
     t.river = 0.55 * scene.river;
     t.rain = w === 'rain' ? 0.13 : w === 'storm' ? 0.2 : 0;
     t.wind = w === 'fog' ? 0.28 : w === 'snow' ? 0.34 : w === 'storm' ? 0.4 : w === 'cloudy' ? 0.08 : 0;
+    t.wind = Math.min(0.4, t.wind + (scene.indoors ? 0 : P.wind));
     var bw = { sunny: 1, cloudy: 0.8, fog: 0.4, rain: 0.15, storm: 0, snow: 0.2 }[w];
     if (bw == null) bw = 1;
-    t.birds = (part === 'morning' ? 0.4 : part === 'day' ? 0.18 : part === 'evening' ? 0.04 : 0) * bw * (se === 3 ? 0.4 : 1);
+    t.birds = (part === 'morning' ? 0.4 : part === 'day' ? 0.18 : part === 'evening' ? 0.04 : 0) * bw * (se === 3 ? 0.4 : 1) * P.birds;
     var cw = (w === 'rain' ? 0.2 : (w === 'storm' || w === 'snow') ? 0 : 1);
-    t.crickets = (part === 'night' ? 1 : (part === 'evening' && se === 1) ? 0.4 : 0) * cw * (se === 3 ? 0 : 1);
+    t.crickets = (part === 'night' ? 1 : part === 'evening' ? Math.max(se === 1 ? 0.4 : 0, P.dusk) : 0) * cw * (se === 3 ? 0 : 1) * P.crickets;
     t.storm = w === 'storm';
     return t;
   }
@@ -550,7 +603,7 @@
     if (force || Math.abs(t.sea - amb.sea) > 0.004) { smooth(bus.seaLvl.gain, t.sea, 0.8); amb.sea = t.sea; }
     if (force || Math.abs(t.river - amb.river) > 0.006) { smooth(bus.rivLvl.gain, t.river, 0.8); amb.river = t.river; }
     if (force || t.rain !== amb.rain) { smooth(bus.rainLvl.gain, t.rain, 1.5); amb.rain = t.rain; }
-    if (force || t.wind !== amb.wind) { smooth(bus.windLvl.gain, t.wind, 1.5); amb.wind = t.wind; }
+    if (force || Math.abs(t.wind - amb.wind) > 0.004) { smooth(bus.windLvl.gain, t.wind, 1.5); amb.wind = t.wind; }
     amb.birds = t.birds; amb.crickets = t.crickets; amb.storm = t.storm;
     if (force || amb.indoors !== scene.indoors || amb.on !== on) {
       amb.indoors = scene.indoors; amb.on = on;
@@ -617,6 +670,7 @@
     var s = ctx.createBufferSource(), lp = F('lowpass', rr(110, 170), 0.6), g = ctx.createGain();
     s.buffer = noiseB; s.playbackRate.value = 0.55;
     var pk = rr(0.22, 0.38);
+    g.gain.value = 0;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(pk * 0.7, t + 0.35);
     g.gain.linearRampToValueAtTime(pk * 0.45, t + 0.9);
@@ -679,6 +733,576 @@
     } else if (amb.thunderNext < now + 5) amb.thunderNext = now + rr(6, 15);
   }
 
+  // ---------------------------------------------------------------- places: the island sounds like where you are
+  // Beds: quiet continuous layers. src W = white noise, B = brown noise, hum = two soft reeds (bees).
+  // f = filters in a row; env = [shortest, longest swell in s, lowest, highest level]; fj = the first filter wanders between these.
+  var BEDS = {
+    lap:     { src: 'W', f: [['bandpass', 650, 0.8]], env: [0.9, 2.2, 0.25, 1] },                           // water lapping on hulls and stones
+    leaves:  { src: 'W', f: [['highpass', 2400, 0.5], ['lowpass', 7000, 0.5]], env: [1.5, 4, 0.35, 1] },    // leaf rustle
+    reeds:   { src: 'W', f: [['bandpass', 1700, 1.0]], env: [1.2, 3.2, 0.3, 1], fj: [1300, 2300] },         // reeds and long grass in wind
+    hum:     { src: 'hum', f: [['lowpass', 560, 0.7]], env: [0.8, 2.4, 0.5, 1] },                           // bees, a garden hum
+    trickle: { src: 'W', f: [['bandpass', 3200, 1.6]], env: [0.08, 0.2, 0.6, 1], fj: [2400, 4200] },        // a fountain, a little stream
+    deep:    { src: 'B', f: [['lowpass', 320, 0.7]], env: [3, 6, 0.6, 1] },                                 // muffled deep water, a fire's low breath
+    hush:    { src: 'W', f: [['highpass', 4200, 0.5], ['lowpass', 9000, 0.5]] }                             // still air
+  };
+  var BEDN = Object.keys(BEDS);
+
+  // Musical colours: the same loop, tinted. lead = another lead instrument, reg = its register (semitones),
+  // leadK / compK / bassK = how loud each part is, pad = held chord tones at the bar line, spark = a rare bright note,
+  // echo = the tune answered by another voice. Every row keeps the whole no louder than the plain loop.
+  var NOCOL = {};
+  var COLOURS = {
+    concertina: { compK: 0.85, pad: { inst: 'reed', tones: [0, 2], oct: 12, g: 0.03, mid: 0.5 } },
+    musicbox:   { lead: 'musicbox', reg: 12, leadK: 1.0, compK: 0.85, bassK: 0.8 },
+    cloud:      { compK: 0.7, bassK: 0.8, pad: { inst: 'drone', tones: [0], oct: -12, g: 0.05, every: 2 }, spark: { inst: 'bell', oct: 24, p: 0.14, g: 0.03 } },
+    meadow:     { lead: 'kalimba', compK: 0.85, echo: { inst: 'kalimba', semis: 12, steps: 1, g: 0.35 } },
+    aqua:       { compK: 0.7, bassK: 0.8, leadK: 0.9, pad: { inst: 'glass', tones: [0, 1, 2], oct: 12, g: 0.022 } },
+    museum:     { lead: 'celesta', reg: 12, leadK: 0.8, compK: 0.8 },
+    home:       { lead: 'mguitar', leadK: 1.05, compK: 0.85 },
+    hush:       { compK: 0.6, bassK: 0.7, leadK: 0.8 },
+    marsh:      { lead: 'marimba', reg: -12, compK: 0.85 },
+    high:       { compK: 0.85, spark: { inst: 'bell', oct: 24, p: 0.08, g: 0.028 } },
+    cape:       { compK: 0.8, pad: { inst: 'reed', tones: [0], oct: 0, g: 0.028, every: 2 } },
+    strand:     { lead: 'uke', compK: 0.9 },
+    cove:       { compK: 0.85, echo: { inst: 'marimba', semis: 12, steps: 2, g: 0.4 } },
+    workshop:   { compK: 0.9, spark: { inst: 'uke', oct: 12, p: 0.2, g: 0.05 } },
+    lantern:    { lead: 'celesta', leadK: 0.85, compK: 0.85, spark: { inst: 'musicbox', oct: 24, p: 0.1, g: 0.022 } },
+    deep:       { reg: -12, leadK: 0.6, compK: 0.5, pad: { inst: 'glass', tones: [0, 2], oct: 0, g: 0.024, every: 2 } }
+  };
+
+  // THE TABLE. One row per place. Districts are the names NNWorld.districtAt gives; rooms are G.area
+  // ('shop:tailor' falls back to 'shop', 'nook:<id>:loft' to 'nook', anything unknown to 'indoors').
+  //   beds:   { bed: level } or { bed: [level, when] }
+  //   ev:     { sound: [times a minute, when] }       (the sounds are in EV below)
+  //   wind / surf: added to the weather's wind and the shore's sea, never past today's loudest
+  //   birds / crickets: how much of the island's usual birdsong and crickets (1 = as before); dusk: crickets at dusk
+  //   colour: a row of COLOURS; enter: a sound once on walking in; hour: a sound on the island hour
+  // when: 'light' morning and day, 'dusk' evening and night, 'night', 'evening', 'warm' not winter, 'winter',
+  //       'fountain' once the family has earned the plaza fountain, 'lightwarm'.
+  var PLACES = {
+    lawn:      {},                                                                      // open grass: exactly the island as it always sounded
+    plaza:     { beds: { trickle: [0.05, 'fountain'] }, ev: { sparrow: [5, 'light'] }, hour: 'clock' },
+    harbour:   { beds: { lap: 0.06 }, wind: 0.03, ev: { gull: [2.2, 'light'], creak: [3.5], moor: [0.7], seabird: [0.6, 'light'] }, birds: 0.5, colour: 'concertina' },
+    makers:    { ev: { saw: [0.9, 'light'], hammer: [1.4, 'light'], chime: [1.6] }, birds: 0.8, colour: 'workshop' },
+    court:     { beds: { hush: 0.012 }, ev: { tinkle: [2.2], sparrow: [1.5, 'light'] }, birds: 0.6, colour: 'lantern' },
+    nooklane:  { ev: { sparrow: [3, 'light'], chime: [0.5] }, colour: 'home' },
+    woods:     { beds: { leaves: 0.03, hush: 0.008 }, ev: { woodpecker: [0.8, 'light'], owl: [1.1, 'night'] }, birds: 0.7, colour: 'hush' },
+    birchwood: { beds: { leaves: 0.036 }, ev: { woodpecker: [0.6, 'light'], owl: [0.6, 'night'] }, colour: 'hush' },
+    pinewood:  { beds: { leaves: 0.016 }, wind: 0.06, ev: { woodpecker: [0.5, 'light'], owl: [1.2, 'night'] }, birds: 0.5, colour: 'hush' },
+    meadow:    { beds: { hum: [0.03, 'lightwarm'] }, ev: { skylark: [1.6, 'light'] }, birds: 1.2, crickets: 1.3, dusk: 0.6, colour: 'meadow' },
+    marsh:     { beds: { reeds: 0.04, lap: 0.018 }, ev: { frog: [9, 'dusk'], peeper: [5, 'dusk'], bittern: [0.35, 'dusk'], plop: [2] }, birds: 0.6, colour: 'marsh' },
+    highlands: { wind: 0.07, ev: { hawk: [0.5, 'light'] }, birds: 0.45, colour: 'high' },
+    cloudtop:  { wind: 0.15, beds: { hush: 0.01 }, ev: { hawk: [0.35, 'light'] }, birds: 0.15, crickets: 0.3, colour: 'cloud' },
+    cape:      { wind: 0.08, surf: 0.1, ev: { surfhit: [6], seabird: [1.8, 'light'], gull: [0.8, 'light'] }, birds: 0.15, crickets: 0.5, colour: 'cape' },
+    westpoint: { wind: 0.09, surf: 0.08, beds: { reeds: 0.014 }, ev: { surfhit: [4.5], seabird: [1.5, 'light'] }, birds: 0.3, colour: 'cape' },
+    strand:    { surf: 0.05, ev: { wash: [6], gull: [0.7, 'light'] }, birds: 0.35, colour: 'strand' },
+    cove:      { surf: 0.03, beds: { lap: 0.045 }, ev: { wash: [5], seabird: [0.8, 'light'] }, birds: 0.6, colour: 'cove' },
+    beach:     { ev: { wash: [4], gull: [0.5, 'light'] }, birds: 0.5 },
+    shore:     { ev: { wash: [3] }, birds: 0.6 },
+    sea:       { wind: 0.1, beds: { lap: 0.07 }, ev: { creak: [3], seabird: [1, 'light'] }, birds: 0, crickets: 0, colour: 'concertina' },   // out in the rowboat
+    cave:      { beds: { deep: 0.05, lap: 0.035 }, ev: { drip: [14] }, birds: 0, crickets: 0, colour: 'deep' },                               // the Sea Cave islet
+    // near a named spot outdoors (see POINTS): laid over the district
+    bank:      { over: true, ev: { tick: [60], scratch: [5, 'light'] } },
+    // rooms
+    indoors:   {},
+    museum:           { beds: { hush: 0.008 }, colour: 'museum' },
+    'museum:tunnel':  { beds: { deep: 0.06 }, ev: { bubble: [14] }, colour: 'aqua' },
+    'museum:coral':   { beds: { deep: 0.045 }, ev: { bubble: [8] }, colour: 'aqua' },
+    'museum:river':   { beds: { trickle: 0.03 }, colour: 'museum' },
+    'museum:deep':    { beds: { deep: 0.055, hush: 0.004 }, ev: { glint: [2.5], bubble: [3] }, colour: 'deep' },
+    'museum:bugs':    { beds: { hum: 0.03, leaves: 0.012 }, ev: { chirr: [10], sparrow: [1.5] }, colour: 'meadow' },
+    aqua:      { beds: { deep: 0.055 }, ev: { bubble: [12] }, colour: 'aqua' },
+    shop:      { colour: 'musicbox', enter: 'shopbell' },
+    nook:      { beds: { deep: [0.02, 'winter'] }, ev: { crackle: [70, 'winter'] }, colour: 'home' },
+    snorkel:   { beds: { deep: 0.06 }, ev: { bubble: [16] }, colour: 'aqua' }
+  };
+  // Named spots (NNWorld.place) that lay a row over the district when you stand within r of them.
+  var POINTS = [{ spot: 'bank', r: 7, key: 'bank' }];
+  var SAND = { beach: 1, strand: 1, cove: 1, shore: 1 };
+
+  var forced = null, fixSeed = null;
+  function newPlace() {
+    var P = { pollAt: 0, area: null, room: null, mix: {}, tb: {}, bed: {}, rate: {}, next: {}, wind: 0, surf: 0, birds: 1, crickets: 1, dusk: 0,
+      colour: null, lvl: -1, hour: -1, ferryAt: 0, zing: false, tk: 0, first: true, here: 'lawn', smp: [null, null, null, null, null], si: 0, enterAt: 0, enter: null };
+    for (var i = 0; i < BEDN.length; i++) { P.tb[BEDN[i]] = 0; P.bed[BEDN[i]] = 0; }
+    return P;
+  }
+  var place = newPlace();
+  var EVR = { list: [], srcs: 0, dying: 0, nodes: 0, made: 0, stolen: 0, skipped: 0 };   // now-and-then place sounds alive
+
+  function buildPlace() {
+    bus.place = G(0); bus.place.connect(bus.comp);
+    var send = G(0.15); bus.place.connect(send); send.connect(bus.verb);
+    bus.placeEv = G(1); bus.placeEv.connect(bus.place);
+    bus.bed = {};
+    var hum = null;
+    for (var i = 0; i < BEDN.length; i++) {
+      var d = BEDS[BEDN[i]], last, first = null, j;
+      if (d.src === 'hum') {
+        hum = G(0.3);
+        [196, 203.5].forEach(function (f) { var o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(hum); o.start(0); });
+        last = hum;
+      } else last = d.src === 'B' ? bus.srcB : bus.srcW;
+      for (j = 0; j < d.f.length; j++) { var f = F(d.f[j][0], d.f[j][1], d.f[j][2]); last.connect(f); last = f; if (!first) first = f; }
+      var env = G(1), lvl = G(0);
+      last.connect(env); env.connect(lvl); lvl.connect(bus.place);
+      bus.bed[BEDN[i]] = { filt: first, env: env, lvl: lvl, next: 0, def: d };
+    }
+  }
+
+  function when(k) {
+    if (!k) return 1;
+    var p = scene.part, se = scene.season;
+    switch (k) {
+      case 'light': return p === 'morning' || p === 'day' ? 1 : 0;
+      case 'lightwarm': return (p === 'morning' || p === 'day') && se !== 3 ? 1 : 0;
+      case 'dusk': return p === 'evening' ? 1 : p === 'night' ? 0.8 : 0;
+      case 'evening': return p === 'evening' ? 1 : 0;
+      case 'night': return p === 'night' ? 1 : 0;
+      case 'warm': return se !== 3 ? 1 : 0;
+      case 'winter': return se === 3 ? 1 : 0;
+      case 'fountain': try { var W = window.NNX && NNX.Wd, f = W && W.fountain && W.fountain[0]; return f && f.parent && f.parent.visible ? 1 : 0; } catch (e) { return 0; }
+    }
+    return 1;
+  }
+
+  function roomKey(area) {
+    var a = String(area);
+    while (a) { if (PLACES[a]) return a; var i = a.lastIndexOf(':'); if (i < 0) break; a = a.slice(0, i); }
+    return 'indoors';
+  }
+  var OFFS = [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]], OFFW = [0.4, 0.15, 0.15, 0.15, 0.15];
+  function deckAt(W, x, z) {
+    var D = W.DECKS; if (!D) return null;
+    for (var i = 0; i < D.length; i++) { var d = D[i]; if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1 && (!d.pts || !W.pathDist || W.pathDist(x, z, [d.pts]) <= d.w / 2)) return d; }
+    return null;
+  }
+  function offshore(W, x, z) {               // districtAt gave nothing: a deck, the boat, the cave islet or a rock in the sea
+    var d = deckAt(W, x, z);
+    if (d) return d.bridge || d.line ? 'lawn' : d.walk ? 'shore' : 'harbour';
+    var C = W.CAVE, O = W.OPEN;
+    if (C && Math.hypot(x - C.x, z - C.z) < (C.r || 8) + 6) return 'cave';
+    if (O && Math.hypot(x - O.x, z - O.z) < (O.r || 20) + 2) return 'sea';
+    return 'cape';
+  }
+  // Where is the player? Fills place.mix = { rowKey: weight }. Outdoors the weights come from five samples
+  // (here and 7 units each way), so a border is a blend by distance, not a line.
+  function readPlace() {
+    var P = place, mix = P.mix, k, i;
+    for (k in mix) mix[k] = 0;
+    if (forced) {
+      if (typeof forced === 'string') mix[forced] = 1; else for (k in forced) mix[k] = forced[k];
+      P.area = 'forced'; P.room = null; P.here = typeof forced === 'string' ? forced : P.here; return;
+    }
+    var X = window.NNX, g = X && X.G, W = X && X.Wd;
+    if (!g || typeof g.px !== 'number') { mix.lawn = 1; return; }
+    var area = g.area || 'island';
+    if (area !== 'island') {
+      k = roomKey(area);
+      if (P.room !== k && !P.first && PLACES[k].enter) { P.enter = PLACES[k].enter; P.enterAt = (simNow != null ? simNow : ctx.currentTime) + 0.4; }
+      P.room = k; P.area = area; P.here = k; mix[k] = 1; P.first = false; return;
+    }
+    P.room = null; P.area = area; P.first = false;
+    if (!W || !W.districtAt) { mix.lawn = 1; return; }
+    try {
+      var x = g.px, z = g.pz, smp = P.smp;
+      smp[0] = W.districtAt(x, z) || offshore(W, x, z);
+      for (i = 0; i < 2; i++) {               // two of the four neighbours each look; the other two keep their last answer
+        var n = 1 + (P.si = (P.si + 1) % 4);
+        smp[n] = W.districtAt(x + OFFS[n][0], z + OFFS[n][1]);
+      }
+      P.here = smp[0];
+      for (i = 0; i < 5; i++) { k = smp[i] || smp[0]; if (!PLACES[k]) k = 'lawn'; mix[k] = (mix[k] || 0) + OFFW[i]; }
+      for (i = 0; i < POINTS.length; i++) {
+        var pt = POINTS[i], s = W.place && W.place(pt.spot); if (!s) continue;
+        var dd = Math.hypot(x - s.x, z - s.z), w = clamp(1 - (dd - pt.r * 0.45) / (pt.r * 0.55), 0, 1);
+        if (w > 0) mix[pt.key] = w;
+      }
+    } catch (e) { mix.lawn = 1; }
+  }
+
+  function bedWx(b) {
+    var w = scene.weather, k = w === 'snow' ? 0.7 : 1;
+    if (b === 'leaves' || b === 'reeds') k *= w === 'storm' ? 1.8 : w === 'rain' ? 1.3 : w === 'cloudy' ? 1.2 : 1;
+    if (b === 'hum' && !place.room) k *= w === 'rain' || w === 'storm' || w === 'snow' ? 0 : w === 'cloudy' || w === 'fog' ? 0.7 : 1;
+    return k;
+  }
+  function evWx(d) {
+    if (place.room) return 1;
+    var w = scene.weather;
+    var k = w === 'rain' ? (d.rain == null ? 0.4 : d.rain) : w === 'storm' ? (d.storm == null ? 0.1 : d.storm) : w === 'snow' ? (d.snow == null ? 0.5 : d.snow) : w === 'fog' ? 0.7 : 1;
+    if (scene.season === 3 && d.winter != null) k *= d.winter;
+    return k;
+  }
+
+  // Turn the mix into levels and rates, and send the levels on their way (never a jump: every change is a glide).
+  function placeTargets(now, force) {
+    if (!ctx) return;
+    var P = place, mix = P.mix, tb = P.tb, k, b, e, i, row, w, top = null, tw = 0;
+    for (i = 0; i < BEDN.length; i++) tb[BEDN[i]] = 0;
+    for (i = 0; i < EVN.length; i++) P.rate[EVN[i]] = 0;
+    var wind = 0, surf = 0, birds = 0, cr = 0, dusk = 0, ws = 0;
+    for (k in mix) {
+      w = mix[k]; if (!w) continue;
+      row = PLACES[k] || PLACES.lawn;
+      if (row.beds) for (b in row.beds) { var v = row.beds[b]; tb[b] += w * (typeof v === 'number' ? v : v[0] * when(v[1])); }
+      if (row.ev) for (e in row.ev) { var sp = row.ev[e]; if (EV[e]) P.rate[e] += w * sp[0] * when(sp[1]) * evWx(EV[e]); }
+      if (row.over) continue;
+      wind += w * (row.wind || 0); surf += w * (row.surf || 0); dusk += w * (row.dusk || 0);
+      birds += w * (row.birds == null ? 1 : row.birds); cr += w * (row.crickets == null ? 1 : row.crickets); ws += w;
+      if (w > tw) { tw = w; top = k; }
+    }
+    if (ws <= 0) { ws = 1; birds = cr = 1; }
+    P.wind = wind / ws; P.surf = surf / ws; P.dusk = dusk / ws; P.birds = birds / ws; P.crickets = cr / ws;
+    var tau = P.room || P.wasRoom ? XF_ROOM : XF_TAU; P.wasRoom = !!P.room;
+    for (i = 0; i < BEDN.length; i++) {
+      b = BEDN[i]; var t = tb[b] * bedWx(b);
+      if (force || Math.abs(t - P.bed[b]) > 0.0008) { smooth(bus.bed[b].lvl.gain, t, tau); P.bed[b] = t; }
+    }
+    var L = prefs.sound ? PLACE_LEVEL : 0;
+    if (force || L !== P.lvl) { smooth(bus.place.gain, L, 0.25); P.lvl = L; }
+    if (top && tw >= 0.55) P.colour = (PLACES[top] || PLACES.lawn).colour || null;      // the music takes it up at its next bar line
+    applyAmb(force);
+  }
+
+  // ---- now-and-then sounds. Each is one small event: its sources go through one gain, so a whole sound can be
+  // faded out and stopped if something louder needs its place.
+  function evOpen(lvl) {
+    var R = EVR, e = { out: ctx.createGain(), pn: panner(rr(-0.7, 0.7)), lvl: lvl, n: 0, srcs: [], R: R, stolen: false };
+    e.out.connect(e.pn); e.pn.connect(bus.placeEv); R.list.push(e); R.nodes += 2; R.made++;
+    return e;
+  }
+  function evDone(e) {
+    e.out.disconnect(); e.pn.disconnect(); e.R.nodes -= 2;
+    var i = e.R.list.indexOf(e); if (i >= 0) e.R.list.splice(i, 1);
+    e.srcs.length = 0;
+  }
+  function evAdd(e, src, nodes, t0, t1, off) {
+    var R = e.R;
+    e.n++; R.srcs++; R.nodes += nodes.length + 1; e.srcs.push(src);
+    src.onended = function () {
+      src.disconnect(); for (var i = 0; i < nodes.length; i++) nodes[i].disconnect();
+      R.srcs--; R.nodes -= nodes.length + 1; if (e.stolen) R.dying--;
+      if (--e.n === 0) evDone(e);
+    };
+    if (off != null) src.start(t0, off); else src.start(t0);
+    src.stop(t1);
+  }
+  function evSteal(e, now) {
+    e.stolen = true; e.R.dying += e.n; e.R.stolen++;
+    e.out.gain.setTargetAtTime(0, now, 0.02);
+    for (var i = 0; i < e.srcs.length; i++) { try { e.srcs[i].stop(now + 0.09); } catch (err) { /* ignore */ } }
+  }
+  // one voice: a source, an optional filter, and a gain that rises from nothing and returns to nothing (no clicks)
+  function eV(e, src, t, dur, gpts, filt, off) {
+    var g = ctx.createGain(), i;
+    g.gain.value = 0;                        // silent before its start too (a noise source can leak one sample otherwise)
+    g.gain.setValueAtTime(0, t);
+    for (i = 0; i < gpts.length; i++) g.gain.linearRampToValueAtTime(gpts[i][1], t + gpts[i][0]);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    if (filt) { src.connect(filt); filt.connect(g); } else src.connect(g);
+    g.connect(e.out);
+    evAdd(e, src, filt ? [g, filt] : [g], t, t + dur + 0.03, off);
+  }
+  function eOsc(type, t, fpts) {
+    var o = ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(fpts[0][1], t);
+    for (var i = 1; i < fpts.length; i++) o.frequency.exponentialRampToValueAtTime(fpts[i][1], t + fpts[i][0]);
+    return o;
+  }
+  function eNz(brown) { var s = ctx.createBufferSource(); s.buffer = brown ? noiseB : noiseW; s.loop = true; return s; }
+  function eB(e, kind, midi, t, g, rate) {   // a pre-rendered note (bell, music box)
+    var s = ctx.createBufferSource(), gn = ctx.createGain(), buf = instBuf(kind, midi);
+    s.buffer = buf; if (rate) s.playbackRate.value = rate;
+    gn.gain.value = g; s.connect(gn); gn.connect(e.out);
+    evAdd(e, s, [gn], t, t + buf.duration / (rate || 1) + 0.02);
+  }
+  function pulses(n, period, on, peak, att, jit) {
+    var a = [];
+    for (var i = 0; i < n; i++) { var t0 = i * period, pk = peak * (jit ? rr(1 - jit, 1) : 1); a.push([t0, 0], [t0 + att, pk], [t0 + on, 0]); }
+    return a;
+  }
+  var CH = [0, 2, 4, 7, 9, 12, 14];
+  function cry(e, t, k, hi) {                 // gulls (low, 2 to 4 cries) and smaller sea birds (hi)
+    var n = hi ? 1 + Math.floor(rnd() * 3) : 2 + Math.floor(rnd() * 3), f0 = rr(850, 1050) * (hi ? 1.55 : 1), L = hi ? 0.2 : 0.32;
+    var fp = [[0, f0]], gp = [], tt = 0, pk = (hi ? 0.011 : 0.017) * k;
+    for (var i = 0; i < n; i++) {
+      fp.push([tt + 0.001, f0], [tt + L * 0.28, f0 * 1.45], [tt + L, f0 * 1.08]);
+      gp.push([tt, 0], [tt + 0.04, pk], [tt + L * 0.7, pk * 0.7], [tt + L, 0]);
+      tt += L + rr(0.1, 0.2); f0 *= rr(0.94, 1.02);
+    }
+    eV(e, eOsc('triangle', t, fp), t, tt, gp, F('lowpass', 2800, 0.7));
+  }
+  function bellAt(e, t, k, list) { for (var i = 0; i < list.length; i++) eB(e, list[i][3] || 'bell', list[i][0], t + list[i][1], list[i][2] * k); }
+  function click(t, g, rate) { playBuf(clickBufs[Math.floor(rnd() * clickBufs.length)], t, g, bus.placeEv, rate, false); }
+
+  // lvl = how much it matters when voices run short; rain / storm / snow / winter = how much of it is left then
+  // (unset: 0.4 in rain, 0.1 in a storm, 0.5 in snow, all of it in winter). raw = made of tiny clicks, no event.
+  var EV = {
+    gull:    { lvl: 0.5, winter: 0.7, fn: function (e, t, k) { cry(e, t, k, false); } },
+    seabird: { lvl: 0.4, winter: 0.7, fn: function (e, t, k) { cry(e, t, k, true); } },
+    creak:   { lvl: 0.4, rain: 1, storm: 1.6, snow: 1, fn: function (e, t, k) {
+      var f = rr(60, 95), pk = 0.026 * k;
+      eV(e, eOsc('sawtooth', t, [[0, f], [0.25, f * 1.25], [0.62, f * 0.9]]), t, 0.66, [[0.08, pk], [0.4, pk * 0.6]], F('bandpass', rr(500, 900), 7)); } },
+    moor:    { lvl: 0.7, n: 2, rain: 1, storm: 1.5, snow: 1, fn: function (e, t, k) {
+      var m = rnd() < 0.5 ? 74 : 76; eB(e, 'bell', m, t, 0.045 * k); if (rnd() < 0.45) eB(e, 'bell', m, t + rr(0.8, 1.2), 0.028 * k); } },
+    saw:     { lvl: 0.3, rain: 0.6, storm: 0, fn: function (e, t, k) {
+      var n = 4 + Math.floor(rnd() * 4);
+      eV(e, eNz(), t, n * 0.3, pulses(n, 0.3, 0.27, 0.011 * k, 0.1, 0.3), F('bandpass', rr(1500, 1900), 2.5), rr(0, 2)); } },
+    hammer:  { lvl: 0.35, n: 2, rain: 0.6, storm: 0, fn: function (e, t, k) {
+      var n = 2 + Math.floor(rnd() * 3), per = rr(0.28, 0.4);
+      eV(e, eOsc('sine', t, [[0, 210]]), t, n * per, pulses(n, per, 0.06, 0.02 * k, 0.003, 0.3));
+      eV(e, eNz(), t, n * per, pulses(n, per, 0.02, 0.01 * k, 0.002, 0.3), F('bandpass', 2400, 1.5), rr(0, 2)); } },
+    chime:   { lvl: 0.45, n: 5, rain: 1, storm: 1.6, snow: 0.8, fn: function (e, t, k) {
+      var n = 3 + Math.floor(rnd() * 3), tt = 0;
+      for (var i = 0; i < n; i++) { eB(e, 'bell', 86 + CH[Math.floor(rnd() * 6)], t + tt, rr(0.012, 0.026) * k); tt += rr(0.1, 0.45); } } },
+    sparrow: { lvl: 0.25, winter: 0.5, fn: function (e, t, k) {
+      var n = 3 + Math.floor(rnd() * 5), per = rr(0.09, 0.13), f = rr(3200, 4200), fp = [[0, f]];
+      for (var i = 0; i < n; i++) fp.push([i * per + 0.001, f * rr(0.95, 1.08)], [i * per + 0.05, f * 0.8]);
+      eV(e, eOsc('sine', t, fp), t, n * per, pulses(n, per, 0.055, 0.011 * k, 0.008, 0.4)); } },
+    clock:   { lvl: 0.9, n: 4, rain: 1, storm: 1, snow: 1, fn: function (e, t, k) { bellAt(e, t, k, [[67, 0, 0.05], [72, 0.7, 0.045], [69, 1.4, 0.045], [64, 2.1, 0.05]]); } },
+    tinkle:  { lvl: 0.3, n: 3, rain: 1, storm: 1, snow: 1, fn: function (e, t, k) {
+      var n = 2 + Math.floor(rnd() * 2);
+      for (var i = 0; i < n; i++) eB(e, 'musicbox', 93 + CH[Math.floor(rnd() * 6)], t + i * rr(0.09, 0.2), rr(0.01, 0.018) * k); } },
+    woodpecker: { lvl: 0.35, winter: 0.5, fn: function (e, t, k) {
+      var n = 6 + Math.floor(rnd() * 6);
+      eV(e, eNz(), t, n * 0.052, pulses(n, 0.052, 0.03, 0.03 * k, 0.003, 0.25), F('bandpass', rr(900, 1300), 5), rr(0, 2)); } },
+    owl:     { lvl: 0.6, rain: 0.5, fn: function (e, t, k) {
+      var f = rr(330, 400), pk = 0.02 * k;
+      eV(e, eOsc('sine', t, [[0, f], [0.38, f * 0.95], [0.55, f], [0.75, f * 0.96], [0.8, f], [1.22, f * 0.93]]), t, 1.24,
+        [[0.08, pk], [0.3, pk * 0.8], [0.38, 0], [0.55, 0], [0.61, pk * 0.8], [0.75, 0], [0.8, 0], [0.9, pk], [1.1, pk * 0.7]]); } },
+    skylark: { lvl: 0.3, winter: 0, fn: function (e, t, k) {
+      var n = 14 + Math.floor(rnd() * 11), per = rr(0.07, 0.1), fp = [[0, 3400]];
+      for (var i = 0; i < n; i++) { var f = rr(2800, 4600); fp.push([i * per + 0.001, f], [i * per + per * 0.7, f * rr(0.85, 1.2)]); }
+      eV(e, eOsc('sine', t, fp), t, n * per, pulses(n, per, per * 0.8, 0.008 * k, 0.01, 0.4)); } },
+    frog:    { lvl: 0.45, rain: 1.3, storm: 0.5, snow: 0, winter: 0, fn: function (e, t, k) {
+      var f = rr(140, 210), a = pulses(5 + Math.floor(rnd() * 3), 0.028, 0.02, 0.028 * k, 0.004, 0.2), off = a[a.length - 1][0] + rr(0.12, 0.2);
+      var b = pulses(6 + Math.floor(rnd() * 3), 0.028, 0.02, 0.028 * k, 0.004, 0.2);
+      for (var i = 0; i < b.length; i++) { b[i][0] += off; a.push(b[i]); }
+      eV(e, eOsc('sawtooth', t, [[0, f], [off + 0.2, f * 1.12]]), t, a[a.length - 1][0] + 0.01, a, F('bandpass', rr(700, 1100), 3)); } },
+    peeper:  { lvl: 0.25, rain: 1.2, storm: 0.4, snow: 0, winter: 0, fn: function (e, t, k) {
+      var n = 2 + Math.floor(rnd() * 3), f = rr(2500, 3000), fp = [[0, f]];
+      for (var i = 0; i < n; i++) fp.push([i * 0.32 + 0.001, f], [i * 0.32 + 0.09, f * 1.12]);
+      eV(e, eOsc('sine', t, fp), t, n * 0.32, pulses(n, 0.32, 0.1, 0.007 * k, 0.015, 0.2)); } },
+    bittern: { lvl: 0.6, n: 2, winter: 0, fn: function (e, t, k) {
+      var n = 2 + Math.floor(rnd() * 2), gp = pulses(n, 1.3, 0.55, 0.035 * k, 0.2, 0.1), g2 = pulses(n, 1.3, 0.5, 0.009 * k, 0.2, 0.1);
+      eV(e, eOsc('sine', t, [[0, 112], [n * 1.3, 96]]), t, n * 1.3, gp);
+      eV(e, eOsc('sine', t, [[0, 224], [n * 1.3, 192]]), t, n * 1.3, g2); } },
+    plop:    { lvl: 0.3, rain: 1.5, storm: 1, fn: function (e, t, k) { eV(e, eOsc('sine', t, [[0, rr(420, 520)], [0.1, 150]]), t, 0.11, [[0.004, 0.02 * k]]); } },
+    hawk:    { lvl: 0.5, winter: 0.6, fn: function (e, t, k) {
+      var pk = 0.011 * k;
+      eV(e, eOsc('triangle', t, [[0, 2300], [0.12, 2600], [0.85, 1700]]), t, 0.88, [[0.1, pk], [0.5, pk * 0.6]], F('lowpass', 3200, 0.7)); } },
+    bubble:  { lvl: 0.2, fn: function (e, t, k) {
+      var n = 1 + Math.floor(rnd() * 4), per = rr(0.09, 0.2), f = rr(260, 520), fp = [[0, f]];
+      for (var i = 0; i < n; i++) fp.push([i * per + 0.001, f * rr(0.9, 1.2)], [i * per + 0.07, f * 2]);
+      eV(e, eOsc('sine', t, fp), t, n * per, pulses(n, per, 0.075, 0.02 * k, 0.012, 0.4), F('lowpass', 900, 0.7)); } },
+    glint:   { lvl: 0.5, n: 2, fn: function (e, t, k) {
+      var m = 96 + CH[Math.floor(rnd() * 7)]; eB(e, 'musicbox', m, t, 0.016 * k); if (rnd() < 0.4) eB(e, 'musicbox', m + 7, t + 0.18, 0.01 * k); } },
+    scratch: { lvl: 0.15, fn: function (e, t, k) {
+      var n = 3 + Math.floor(rnd() * 4), gp = [], tt = 0;
+      for (var i = 0; i < n; i++) { var L = rr(0.05, 0.14); gp.push([tt, 0], [tt + 0.015, 0.006 * k], [tt + L, 0]); tt += L + rr(0.03, 0.09); }
+      eV(e, eNz(), t, tt, gp, F('bandpass', rr(3000, 4200), 1.8), rr(0, 2)); } },
+    chirr:   { lvl: 0.15, fn: function (e, t, k) { eV(e, eOsc('sine', t, [[0, rr(4100, 4600)]]), t, 4 * 0.034, pulses(4, 0.034, 0.016, 0.006 * k, 0.004)); } },
+    drip:    { lvl: 0.3, fn: function (e, t, k) {
+      var f = rr(1200, 1700), pk = 0.02 * k;
+      eV(e, eOsc('sine', t, [[0, f], [0.05, f * 0.7], [0.22, f], [0.27, f * 0.7]]), t, 0.3, [[0.003, pk], [0.05, 0], [0.22, 0], [0.223, pk * 0.35], [0.27, 0]]); } },
+    wash:    { lvl: 0.3, rain: 1, storm: 1.3, snow: 1, fn: function (e, t, k) {
+      var d = rr(3, 4.5), pk = 0.014 * k;
+      eV(e, eNz(), t, d, [[d * 0.25, pk], [d * 0.45, pk * 0.6]], F('highpass', 2200, 0.5), rr(0, 2)); } },
+    surfhit: { lvl: 0.4, n: 2, rain: 1, storm: 1.4, snow: 1, fn: function (e, t, k) {
+      eV(e, eNz(true), t, 1.6, [[0.12, 0.08 * k], [0.5, 0.035 * k]], F('lowpass', 500, 0.6), rr(0, 3));
+      eV(e, eNz(), t, 2.2, [[0.25, 0.012 * k], [0.9, 0.005 * k]], F('highpass', 1800, 0.5), rr(0, 2)); } },
+    shopbell: { lvl: 1, n: 4, fn: function (e, t, k) { bellAt(e, t, k, [[93, 0, 0.05], [93, 0.11, 0.035], [96, 0.19, 0.03], [93, 0.27, 0.022]]); } },
+    ferrybell: { lvl: 1, n: 3, fn: function (e, t, k) { bellAt(e, t, k, [[72, 0, 0.065], [79, 0.01, 0.018], [72, 1.1, 0.045]]); } },
+    tick:    { raw: true, every: 1, nom: 60, fn: function (e, t, k) { var tk = place.tk++ % 2; playBuf(clickBufs[tk ? 0 : 2], t, 0.035 * k, bus.placeEv, tk ? 0.62 : 0.5, false); } },
+    crackle: { raw: true, fn: function (e, t, k) { click(t, rr(0.02, 0.05) * k, rr(0.35, 0.7)); if (rnd() < 0.25) click(t + rr(0.03, 0.09), rr(0.015, 0.03) * k, rr(0.4, 0.8)); } }
+  };
+  var EVN = Object.keys(EV), lastEv = [];
+
+  function fireEv(name, t, k) {
+    if (!ctx || !prefs.sound || hidden) return false;
+    var d = EV[name], R = EVR, now = simNow != null ? simNow : ctx.currentTime;
+    if (!d) return false;
+    stats.placeEvents = (stats.placeEvents || 0) + 1;
+    lastEv.push(name); if (lastEv.length > 8) lastEv.shift();
+    try {
+      if (d.raw) { d.fn(null, t, k); return true; }
+      for (var tries = 0; tries < 4 && R.srcs - R.dying + (d.n || 1) > PLACE_VOICES; tries++) {   // full: the quietest gives way, unless the new one is the quietest
+        var q = null, i;
+        for (i = 0; i < R.list.length; i++) if (!R.list[i].stolen && (!q || R.list[i].lvl < q.lvl)) q = R.list[i];
+        if (!q || q.lvl >= d.lvl) { R.skipped++; return false; }
+        evSteal(q, now);
+      }
+      if (R.srcs - R.dying + (d.n || 1) > PLACE_VOICES) { R.skipped++; return false; }
+      var e = evOpen(d.lvl);
+      d.fn(e, t, k);
+      if (e.n === 0) evDone(e);
+    } catch (err) { if (window.console) console.warn('NNAudio place', name, err); }
+    return true;
+  }
+
+  function placeTick(now) {
+    var P = place, i, b, e, r, d;
+    if (now >= P.pollAt) {
+      P.pollAt = now + POLL;
+      readPlace();
+      placeTargets(now, false);
+      if (simNow == null) placeMoments(now);
+    }
+    if (P.enter && now >= P.enterAt) { fireEv(P.enter, now + 0.05, 1); P.enter = null; }
+    for (i = 0; i < BEDN.length; i++) {                 // the beds breathe (only the ones you can hear)
+      b = bus.bed[BEDN[i]]; d = b.def;
+      if (!d.env || P.bed[BEDN[i]] < 0.001 || now < b.next) continue;
+      var dur = rr(d.env[0], d.env[1]);
+      b.env.gain.setTargetAtTime(rr(d.env[2], d.env[3]), now, dur * 0.4);
+      if (d.fj) b.filt.frequency.setTargetAtTime(rr(d.fj[0], d.fj[1]), now, dur * 0.4);
+      b.next = now + dur;
+    }
+    for (i = 0; i < EVN.length; i++) {
+      e = EVN[i]; r = P.rate[e];
+      if (!(r > 0)) { P.next[e] = 0; continue; }
+      d = EV[e];
+      if (d.every) {                                    // steady (a clock): only when you are really there
+        if (r < d.nom * 0.3) { P.next[e] = 0; continue; }
+        if (!P.next[e]) P.next[e] = now + d.every;
+        else if (now >= P.next[e]) { fireEv(e, now + 0.05, Math.min(1, r / d.nom)); P.next[e] = Math.max(now, P.next[e] + d.every); }
+        continue;
+      }
+      if (!P.next[e]) { P.next[e] = now + Math.min(12, 60 / r * rr(0.05, 0.4)); continue; }   // newly in earshot: the first one comes fairly soon
+      if (now >= P.next[e]) {
+        fireEv(e, now + 0.05, 1);
+        P.next[e] = now + Math.max(60 / r * 0.3, -Math.log(1 - rnd()) * 60 / r);
+      }
+    }
+  }
+
+  // Small moments that are not places: the town clock on the island hour, the ferry bell, the line singing.
+  var FERRY_KEY = 'nibblenook-ferrybell';
+  function placeMoments(now) {
+    var P = place, X = window.NNX, g = X && X.G, W = X && X.Wd;
+    if (!g) return;
+    var F = g.fish, run = !!(F && F.ph === 'surge');
+    if (run && !P.zing) sfx('zing');
+    P.zing = run;
+    if (W && W.env && typeof W.env.hour === 'number') {
+      var h = Math.floor(W.env.hour);
+      if (P.hour >= 0 && h !== P.hour && !P.room) {
+        for (var k in P.mix) { var row = PLACES[k]; if (row && row.hour && P.mix[k] >= 0.4) fireEv(row.hour, now + 0.05, Math.min(1, P.mix[k] + 0.3)); }
+      }
+      P.hour = h;
+    }
+    if (now >= P.ferryAt && g.started) {
+      P.ferryAt = now + 8;
+      try {
+        var V = window.NNVisitors, list = V && V.today ? V.today() : null;
+        if (list) {
+          var ids = [], i, seen = '', key = FERRY_KEY + '-' + ((g.me && g.me.id) || 'me');   // per player, like the photo album
+          for (i = 0; i < list.length; i++) if (list[i] && list[i].id != null) ids.push(String(list[i].id));
+          try { seen = localStorage.getItem(key) || ''; } catch (e2) { seen = P.ferrySeen || ''; }
+          var old = seen ? seen.split(',') : [], fresh = false;
+          for (i = 0; i < ids.length; i++) if (old.indexOf(ids[i]) < 0) fresh = true;
+          if (fresh || ids.join(',') !== seen) {
+            P.ferrySeen = ids.join(',');
+            try { localStorage.setItem(key, P.ferrySeen); } catch (e3) { /* ignore */ }
+            if (fresh && !P.room && g.area === 'island') fireEv('ferrybell', now + 0.3, 1);
+          }
+        }
+      } catch (e) { /* visitors not there: no bell */ }
+    }
+  }
+
+  function isRunning() { try { return !!(window.NNX && NNX.G && NNX.G.running); } catch (e) { return false; } }
+  function stepGround() {
+    try {
+      var X = window.NNX, g = X && X.G, W = X && X.Wd;
+      if (!g) return 'grass';
+      if (g.area && g.area !== 'island') return 'floor';
+      if (W) {
+        if (deckAt(W, g.px, g.pz)) return 'boards';
+        if (W.paved && W.paved(g.px, g.pz)) return 'cobble';
+        if (SAND[place.here]) return 'sand';
+        if (W.env && W.env.snowCover > 0.3) return 'snow';
+      }
+    } catch (e) { /* ignore */ }
+    return 'grass';
+  }
+
+  function where() {
+    var P = place, o = { area: P.area, here: P.here, room: P.room, colour: P.colour, mix: {}, beds: {}, rates: {}, wind: +P.wind.toFixed(3), surf: +P.surf.toFixed(3),
+      birds: +P.birds.toFixed(2), crickets: +P.crickets.toFixed(2), dusk: +P.dusk.toFixed(2), ground: stepGround(),
+      ev: { alive: EVR.list.length, srcs: EVR.srcs, nodes: EVR.nodes, made: EVR.made, stolen: EVR.stolen, skipped: EVR.skipped }, voices: VC.n,
+      notes: instN, players: players.length, playing: [], last: lastEv.slice(), gains: null }, k;
+    for (k in P.mix) if (P.mix[k]) o.mix[k] = +P.mix[k].toFixed(2);
+    for (k in P.bed) if (P.bed[k]) o.beds[k] = +P.bed[k].toFixed(4);
+    for (k in P.rate) if (P.rate[k]) o.rates[k] = +P.rate[k].toFixed(2);
+    for (k = 0; k < players.length; k++) o.playing.push({ part: players[k].part, bar: players[k].secBar, colour: colourName(players[k].col), fading: !!players[k].stopAt });
+    if (ctx && bus.bed) {
+      o.gains = { place: +bus.place.gain.value.toFixed(4), amb: +bus.amb.gain.value.toFixed(4), music: +bus.music.gain.value.toFixed(4), sfx: +bus.sfx.gain.value.toFixed(4),
+        sea: +bus.seaLvl.gain.value.toFixed(4), wind: +bus.windLvl.gain.value.toFixed(4), river: +bus.rivLvl.gain.value.toFixed(4), rain: +bus.rainLvl.gain.value.toFixed(4) };
+      for (k in bus.bed) o.gains[k] = +bus.bed[k].lvl.gain.value.toFixed(5);
+    }
+    return o;
+  }
+  function colourName(c) { for (var k in COLOURS) if (COLOURS[k] === c) return k; return null; }
+
+  // Testing only: render a few seconds of one place offline and measure it. Nothing here touches the live sound.
+  // o: { place, part, weather, season, sea, river, sec, music, sound, seed, walk: [[seconds, place], ...] }
+  function render(o) {
+    o = o || {};
+    var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) return Promise.reject(new Error('no OfflineAudioContext'));
+    var sec = o.sec || 8, sr = 44100, skip = o.skip == null ? 1 : o.skip;
+    var keep = { ctx: ctx, bus: bus, noiseW: noiseW, noiseB: noiseB, clickBufs: clickBufs, players: players, VC: VC, amb: amb, scene: scene, musicKey: musicKey,
+      rnd: rnd, place: place, EVR: EVR, prefs: prefs, hidden: hidden, forced: forced, fixSeed: fixSeed, stats: stats, curRoot: curRoot };
+    var p, info = {};
+    try {
+      bus = {}; players = []; VC = { n: 0 }; musicKey = ''; hidden = false;
+      amb = { sea: 0, river: 0, rain: 0, wind: 0, birds: 0, crickets: 0, storm: false, indoors: false };
+      scene = { part: partName(o.part || 'day'), weather: o.weather || 'sunny', season: seasonIndex(o.season || 0), sea: num(o.sea, 0), river: num(o.river, 0), indoors: !!o.indoors };
+      prefs = { music: o.music !== false, sound: o.sound !== false };
+      rnd = mulberry(o.seed || 7); fixSeed = o.seed || 7; forced = o.place || 'lawn';
+      place = newPlace(); EVR = { list: [], srcs: 0, dying: 0, nodes: 0, made: 0, stolen: 0, skipped: 0 };
+      stats = { notes: 0, ticks: 0, sfx: 0, ambEvents: 0, moods: 0, skipped: 0 };
+      build(new OAC(2, Math.floor(sr * sec), sr));
+      simNow = 0; instant = true;
+      readPlace(); placeTargets(0, true);
+      if (prefs.music) { bus.music.gain.value = MUSIC_LEVEL; startMood(0.02); }
+      instant = false;
+      var walk = (o.walk || []).slice(), maxSrc = 0, maxV = 0;
+      for (var now = 0; now < sec; now += TICK_MS / 1000) {
+        simNow = now;
+        while (walk.length && now >= walk[0][0]) { forced = walk.shift()[1]; place.pollAt = 0; }
+        musicTick(now); placeTick(now); ambTick(now);
+        if (EVR.srcs > maxSrc) maxSrc = EVR.srcs; if (VC.n > maxV) maxV = VC.n;
+      }
+      info = { events: stats.placeEvents || 0, ambEvents: stats.ambEvents, notes: stats.notes, maxPlaceSrcs: maxSrc, scheduledVoices: maxV, stolen: EVR.stolen, skipped: EVR.skipped,
+        colour: place.colour, beds: where().beds, rates: where().rates };
+      p = ctx.startRendering();
+    } finally {
+      simNow = null; instant = false;
+      ctx = keep.ctx; bus = keep.bus; noiseW = keep.noiseW; noiseB = keep.noiseB; clickBufs = keep.clickBufs; players = keep.players; VC = keep.VC; amb = keep.amb;
+      scene = keep.scene; musicKey = keep.musicKey; rnd = keep.rnd; place = keep.place; EVR = keep.EVR; prefs = keep.prefs; hidden = keep.hidden; forced = keep.forced;
+      fixSeed = keep.fixSeed; stats = keep.stats; curRoot = keep.curRoot;
+    }
+    return p.then(function (buf) {
+      var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, i0 = Math.floor(skip * sr), n = a.length, peak = 0, sum = 0, clip = 0, i;
+      var win = Math.floor(sr * 0.05), wr = [], ws = 0, step = 0;
+      for (i = i0; i < n; i++) {
+        var x = a[i], y = b[i], m = Math.max(Math.abs(x), Math.abs(y)), d = Math.max(Math.abs(x - a[i - 1]), Math.abs(y - b[i - 1]));
+        if (m > peak) peak = m; if (m >= 0.99) clip++; if (i > i0 && d > step) step = d;
+        sum += (x * x + y * y) / 2; ws += (x * x + y * y) / 2;
+        if ((i - i0) % win === win - 1) { wr.push(Math.sqrt(ws / win)); ws = 0; }
+      }
+      var rms = Math.sqrt(sum / Math.max(1, n - i0)), jump = 0;
+      for (i = 1; i < wr.length; i++) { var j = Math.abs(20 * Math.log10((wr[i] + 1e-5) / (wr[i - 1] + 1e-5))); if (j > jump) jump = j; }
+      info.peak = +peak.toFixed(4); info.rms = +rms.toFixed(5); info.db = +(20 * Math.log10(rms + 1e-9)).toFixed(1); info.clipped = clip;
+      info.maxStep = +step.toFixed(4); info.maxWinJumpDb = +jump.toFixed(1); info.sec = sec;
+      if (o.raw) info.win = wr;
+      if (o.spikes) { info.spikes = []; for (i = i0 + 1; i < n && info.spikes.length < 12; i++) if (Math.abs(a[i] - a[i - 1]) > o.spikes) info.spikes.push(+(i / sr).toFixed(3)); }
+      return info;
+    });
+  }
+
   // ---------------------------------------------------------------- reel
   var reelState = { on: false, tension: 0, next: 0, osc: null, gain: null, lfo: null };
 
@@ -734,6 +1358,7 @@
     att = att || 0.005;
     s.buffer = noiseW;
     if (f2) f.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.value = 0.0001;                   // not 1 until its start: a noise source could leak one loud sample
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + att);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -812,9 +1437,32 @@
     pop: function (t) {
       tone('sine', 380, t, 0.07, 0.17, 950, 0.004);
     },
-    step: function (t) {
-      hiss(t, rr(0.05, 0.08), rr(0.04, 0.075), 'lowpass', rr(600, 1100), 0, 0.7, 0.004);
-      tone('sine', rr(110, 140), t, 0.05, 0.025, 80, 0.003);
+    step: function (t, opt) {                 // the ground decides the sound; running (or opt 'soft') steps are lighter
+      var gr = stepGround(), k = (opt === 'soft' || (opt && opt.soft) || isRunning()) ? 0.6 : 1;
+      if (gr === 'sand') hiss(t, rr(0.09, 0.12), rr(0.025, 0.04) * k, 'bandpass', rr(1400, 2000), 0, 0.6, 0.012);
+      else if (gr === 'boards') {
+        tone('sine', rr(150, 190), t, 0.07, 0.05 * k, 100, 0.003);
+        tone('triangle', rr(290, 330), t, 0.03, 0.014 * k, 0, 0.002);
+        hiss(t, 0.04, 0.025 * k, 'lowpass', 900, 0, 0.7, 0.003);
+      } else if (gr === 'cobble') {
+        hiss(t, 0.035, rr(0.035, 0.055) * k, 'bandpass', rr(2200, 3000), 0, 1.5, 0.002);
+        tone('sine', rr(170, 200), t, 0.035, 0.016 * k, 120, 0.002);
+      } else if (gr === 'floor') {
+        tone('sine', rr(125, 145), t, 0.05, 0.035 * k, 90, 0.003);
+        hiss(t, 0.04, 0.03 * k, 'lowpass', 700, 0, 0.7, 0.003);
+      } else if (gr === 'snow') hiss(t, rr(0.09, 0.12), rr(0.035, 0.055) * k, 'bandpass', rr(900, 1300), 0, 2, 0.01);
+      else {                                  // grass: the step the game always had
+        hiss(t, rr(0.05, 0.08), rr(0.04, 0.075) * k, 'lowpass', rr(600, 1100), 0, 0.7, 0.004);
+        tone('sine', rr(110, 140), t, 0.05, 0.025 * k, 80, 0.003);
+      }
+    },
+    zing: function (t) {                      // the line singing off the reel when a fish runs
+      hiss(t, 0.34, 0.05, 'bandpass', 2600, 5200, 6, 0.02);
+      tone('triangle', 1500, t, 0.3, 0.028, 2700, 0.02);
+    },
+    musicbox: function (t) {                  // the furniture music box: a little six-note air
+      var r = sfxRoot(), N = [16, 19, 24, 23, 19, 28], T = [0, 0.24, 0.48, 0.84, 1.08, 1.44];
+      for (var i = 0; i < 6; i++) inst('musicbox', r + 12 + N[i], t + T[i], i === 5 ? 0.2 : 0.16);
     },
     door: function (t) {
       tone('sine', 160, t, 0.14, 0.28, 110, 0.003);
@@ -842,6 +1490,7 @@
     stats.ticks++;
     try {
       musicTick(now);
+      placeTick(now);
       ambTick(now);
       reelTick(now);
     } catch (e) {
@@ -876,7 +1525,8 @@
         var s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050);
         s.connect(ctx.destination); s.start(0);
       } catch (e) { /* ignore */ }
-      applyAmb(true);
+      readPlace();
+      placeTargets(ctx.currentTime, true);
       if (prefs.music) {
         bus.music.gain.value = MUSIC_LEVEL;
         startMood(2.5);
@@ -904,15 +1554,16 @@
     applyAmb(false);
   }
 
-  function sfx(name) {
+  var SFX_GAP = { zing: 0.5, musicbox: 3 };
+  function sfx(name, opt) {
     if (!ctx || !prefs.sound || hidden) return;
     var f = SFX[name];
     if (!f) return;
     var now = ctx.currentTime;
-    if (lastSfx[name] && now - lastSfx[name] < 0.03) return;   // drop accidental per-frame repeats
+    if (lastSfx[name] && now - lastSfx[name] < (SFX_GAP[name] || 0.03)) return;   // drop accidental per-frame repeats
     lastSfx[name] = now;
     stats.sfx++;
-    try { f(now + 0.01); } catch (e) { if (window.console) console.warn('NNAudio sfx', name, e); }
+    try { f(now + 0.01, opt); } catch (e) { if (window.console) console.warn('NNAudio sfx', name, e); }
   }
 
   function reel(on, tension) {
@@ -936,7 +1587,8 @@
     if (!ctx) return;
     smooth(bus.sfx.gain, prefs.sound ? SFX_LEVEL : 0, 0.1);
     if (!prefs.sound) reel(false, 0);
-    applyAmb(false);
+    place.lvl = -1;                          // the place bus follows the Sound switch at once
+    placeTargets(ctx.currentTime, false);
   }
 
   window.NNAudio = {
@@ -947,12 +1599,18 @@
     music: music,
     sound: sound,
     state: function () { return { music: prefs.music, sound: prefs.sound }; },
+    musicbox: true,
+    where: where,
+    force: function (k) { forced = k || null; place.pollAt = 0; },
+    render: render,
+    places: function () { return { PLACES: PLACES, POINTS: POINTS, COLOURS: COLOURS, BEDS: BEDS, EV: EV }; },
     debug: function () {
       return {
         ctx: ctx ? ctx.state : 'none', time: ctx ? +ctx.currentTime.toFixed(2) : 0,
         notes: stats.notes, ticks: stats.ticks, sfx: stats.sfx, ambEvents: stats.ambEvents,
-        moods: stats.moods, skipped: stats.skipped, voices: voices, players: players.length,
-        cachedNotes: Object.keys(instCache).length, scene: JSON.parse(JSON.stringify(scene))
+        moods: stats.moods, skipped: stats.skipped, voices: VC.n, players: players.length,
+        cachedNotes: Object.keys(instCache).length, scene: JSON.parse(JSON.stringify(scene)),
+        place: where()
       };
     }
   };

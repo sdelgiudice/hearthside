@@ -817,6 +817,17 @@
       ['trout', '#39447a', '#f4f0c8', '#8a9ae0', 'lateral', true],
       'It swims along the silver path the moon lays on the lake, and your lantern makes a second one.')),
     /* FRESH-FISH-END */
+    /* OWNER-FISH-START (asked for by name; add new fish only after the rows above) */
+    F('great_white_shark', 'Great White Shark', 'deep', [0, 1, 2], ['morning', 'evening'], null, 5, [380, 600], 6, 10, 11000, 3,
+      ['shark', '#7f8c98', '#f6f6f2', '#5f6c78', 'belly'],
+      'Grey above and white below, it patrols the deep water round the lighthouse like a slow, silent ship.'),
+    F('tiger_shark', 'Tiger Shark', 'reef', [1, 2], ['evening', 'night'], null, 4, [260, 430], 6, 9, 3400, 3,
+      ['shark', '#b4bba4', '#4d5848', '#6f7a68', 'bands'],
+      'The dark stripes down its sides fade as it grows up, so the boldest stripes belong to the youngest.'),
+    F('ocean_sunfish', 'Ocean Sunfish', 'sea', [1], ['day'], ['sunny'], 4, [150, 300], 5, 6, 2600, 2,
+      ['moon', '#aeb8c4', '#f0f2f2', '#7d8a98', 'mottled'],
+      'As round as a cartwheel, it lies on its side at the surface on hot days and lets the sun warm it through.'),
+    /* OWNER-FISH-END */
   ].filter(Boolean);
 
   // Self-check: lists every water x season x day-part with fewer than 3 catchable
@@ -838,6 +849,48 @@
       }
     });
     return gaps;
+  };
+
+  /* ---------------- home stretches (the bigger island) ----------------
+     A long water runs through different parts of the island, and some of its fish belong to one stretch of it.
+     This is a separate table on purpose: the fish rows above, their order and their ids never change for it.
+     stretches[water][key] = { name (plain words, shown once the fish is caught), at: named places of the world that mark
+     the stretch (a point belongs to the stretch whose nearest mark is closest; 'water:<type>' = where the map writes that
+     water's name), or tier: 'top' | 'up' for the clifftop river above and below its upper falls }.
+     homes[fishId] = stretch key; a '!' after it means the fish is never met anywhere else (legends and a few others).
+     Everything not listed swims the whole of its water. game.js applies it where a shadow is rolled (stretchAt, homeMul). */
+  INFO.stretches = {
+    river: {
+      woods: { name: 'the woodland reach', at: ['bridge', 'green'] },
+      plaza: { name: 'the plaza reach', at: ['riverbank'] },
+      marsh: { name: 'the marsh reach', at: ['water:mouth', 'marshBridge'] }
+    },
+    cliff: {
+      peak: { name: 'the Cloudtop springs', tier: 'top' },
+      high: { name: 'the Highlands run', tier: 'up' }
+    },
+    sea: {
+      strand: { name: 'Long Strand', at: ['point', 'boathouse', 'longStrand'] },
+      harbour: { name: 'the harbour front', at: ['pierEnd', 'ferry'] },
+      west: { name: 'West Point', at: ['windmill', 'lookoutCave', 'westPoint'] },
+      north: { name: 'the north capes', at: ['summit', 'gullsRest', 'observatory', 'hiddenCove', 'northCape', 'northShore'] },
+      east: { name: 'the Coral coast', at: ['reef', 'snorkel'] }
+    }
+  };
+  INFO.homes = {
+    /* river */
+    willowleaf_bleak: 'woods', firefly_tetra: 'woods', silver_ribbon_char: 'woods!',
+    hopscotch_perch: 'plaza', halcyon_jack: 'plaza', grandfather_willow: 'plaza!',
+    reed_pike: 'marsh', gingerroot_catfish: 'marsh', paisley_river_ray: 'marsh!',
+    /* clifftop river */
+    snowmelt_char: 'peak', hoarfrost_sturgeon: 'peak', mistwraith_koi: 'peak!', frostcrown_huchen: 'peak!',
+    bramble_perch: 'high', blossomfall_trout: 'high',
+    /* sea */
+    sandcastle_scuttler: 'strand', sunsail_flyer: 'strand',
+    morningtide_pennant: 'harbour',
+    kelp_wrasse: 'west', harvest_moondisc: 'west!',
+    frost_cod: 'north', barrel_grouper: 'north', stormcaller_marlin: 'north!',
+    coral_snapper: 'east', eggcup_seapony: 'east'
   };
 
   window.NN_FISHINFO = INFO;

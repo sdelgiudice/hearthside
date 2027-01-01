@@ -188,5 +188,5 @@
     };
   }
 
-  window.NNInteriors = { buildMuseum, buildNook };
+  window.NNInteriors = { buildMuseum, buildNook, room, lights, door, tank, addSwimmer, bringFish, fillTank, swimTank, WATERS, TINT, TANK_SHOW };
 })();

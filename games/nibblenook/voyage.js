@@ -33,7 +33,10 @@
   const GHOST = .3;              // chance a new shape is one your rod can't tempt yet (it only looks, and swims on)
   const HAUL = 1;                // the haul from the very bottom is (1 + HAUL) times as long as from the surface
   const SEA_PITCH = .45;         // the camera looks more level out there, so the island shows on the horizon
-  const SEA_VIEW = 28;           // how much further the haze starts out at sea
+  const SEA_VIEW = 28;           // how much further the haze starts out at sea, when the Open Sea is SEA_GAP beyond the pier end (more when it is further)
+  const SEA_GAP = 56;
+  const ROW_PACE = 60;           // a trip takes one second on the veil for every this many units rowed, between ROW_MIN and ROW_MAX: a short pleasant voyage, never a wait
+  const ROW_MIN = .9, ROW_MAX = 2.4;
   const BANDS = ['Shallows', 'Blue water', 'The deep'];
   const RAR_W = [60, 25, 10, 4, 1.2];
 
@@ -57,6 +60,15 @@
   const span = m => { if (m < 2) return 'a minute or so'; if (m < 60) return `about ${m} minutes`; const h = Math.floor(m / 60), r = Math.round((m % 60) / 5) * 5; return `about ${h} hour${h > 1 ? 's' : ''}${r ? ` and ${r} minutes` : ''}`; };
   const angTo = (a, b) => { let d = (b - a) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return d; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /* where things are, read from the world every time: the pier end, how far out the Open Sea lies, and which way is out to sea from the pier */
+  const pierEnd = () => Wd.SPOTS.pierEnd || Wd.SPOTS.boat;
+  const seaGap = () => { const O = Wd.OPEN, e = pierEnd(); return O ? Math.hypot(O.x - e.x, O.z - e.z) : 0; };
+  const seaward = () => { const O = Wd.OPEN, e = pierEnd(), d = seaGap() || 1; return O ? [(O.x - e.x) / d, (O.z - e.z) / d] : [0, 1]; };
+  const seaView = () => SEA_VIEW + Math.max(0, seaGap() - SEA_GAP) * .5;
+  /* a passenger steps out beside the rower, not on top of them: a little away from the boat and a step toward the shore */
+  function stepOut() { const S = Wd.SPOTS.boat, u = seaward(), ax = S.x - S.at.x, az = S.z - S.at.z, al = Math.hypot(ax, az) || 1;
+    for (const k of [1, .6, .3, 0]) { const x = S.x + ax / al * .5 * k - u[0] * 1.2 * k, z = S.z + az / al * .5 * k - u[1] * 1.2 * k; if (!Wd.waterAt(x, z) || Wd.deckAt(x, z)) return { x, z, ry: S.ry }; }
+    return S; }
 
   function veil() {
     if (fade) return fade;
@@ -64,19 +76,22 @@
     fade.style.cssText = 'position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;' +
       'background:linear-gradient(#17405a,#0c2233);color:#fff6e4;font:600 clamp(18px,5vmin,28px) Fredoka,"Trebuchet MS",sans-serif;' +
       'opacity:0;pointer-events:none;transition:opacity .45s ease;';
+    fade.innerHTML = '<div><div data-t></div><div data-s style="margin-top:14px;font-size:.62em;font-weight:500;opacity:.8;letter-spacing:.35em"></div></div>';
     document.body.appendChild(fade); return fade;
   }
   /* every trip: fade out, be moved, fade back in */
-  function trip(text, move, done) {
+  function trip(text, move, done, far) {
     if (rowing || G.area !== 'island') return false; rowing = true;
-    const v = veil(); X.closeAll && X.closeAll(); if (G.fish) X.stopFishing(true);
-    v.textContent = text; v.style.pointerEvents = 'auto'; v.style.opacity = '1'; X.AU.sfx('splash');
+    const v = veil(), vt = v.querySelector('[data-t]'), vs = v.querySelector('[data-s]'); X.closeAll && X.closeAll(); if (G.fish) X.stopFishing(true);
+    const hold = clamp((far || 0) / ROW_PACE, ROW_MIN, ROW_MAX), strokes = Math.max(1, Math.round(hold / .62));   // the further the row, the more strokes of the oars you hear
+    vt.textContent = text; vs.textContent = ''; v.style.pointerEvents = 'auto'; v.style.opacity = '1'; X.AU.sfx('splash');
+    for (let i = 1; i <= strokes; i++) setTimeout(() => { if (!rowing) return; vs.textContent = '\u3030'.repeat(i); X.AU.sfx('plop'); }, 380 + (i - 1) * 620);
     setTimeout(() => {
       try { move(); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'voyage'); }
       G.py = Wd.walkH(G.px, G.pz); G.yaw = 0; G.speed = 0; G.snapCam = true;
       X.AU.sfx('plop'); setTimeout(() => X.AU.sfx('splash'), 380);
       setTimeout(() => { v.style.opacity = '0'; v.style.pointerEvents = 'none'; rowing = false; pin = null; wasLow = lowTide(); try { done && done(); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'voyage'); } }, 850);
-    }, 520);
+    }, 520 + hold * 1000 - ROW_MIN * 1000 + 380);
     return true;
   }
   /* to the cave islet or back to the pier */
@@ -86,7 +101,8 @@
     const S = Wd.SPOTS, s = to === 'cave' ? S.cave : S.boat;
     trip(to === 'cave' ? '🚣 Rowing out to the Sea Cave…' : '🚣 Rowing home…',
       () => { G.px = s.x; G.pz = s.z; G.ry = s.ry; pin = s; },
-      () => { X.toast(to === 'cave' ? '💎 The Sea Cave! Strange fish live in the glowing pool.' : '🏝️ Back on the pier, safe and dry.', 3200); X.emit('voyage', to); });
+      () => { X.toast(to === 'cave' ? '💎 The Sea Cave! Strange fish live in the glowing pool.' : '🏝️ Back on the pier, safe and dry.', 3200); X.emit('voyage', to); },
+      Math.hypot(S.cave.x - S.boat.x, S.cave.z - S.boat.z));
   }
 
   /* ================= the Open Sea ================= */
@@ -111,7 +127,7 @@
       const keep = G.pitch; let at = null;
       if (role === 'ride') at = seatOf(owner);
       if (role === 'ride' && !at) { const s = Wd.SPOTS.boat; G.px = s.x; G.pz = s.z; G.ry = s.ry; pin = s; return; }   // they rowed home meanwhile
-      if (!at) at = { x: O.x, z: O.z - O.r * .5, h: 0 };
+      if (!at) { const u = seaward(); at = { x: O.x - u[0] * O.r * .5, z: O.z - u[1] * O.r * .5, h: Math.atan2(u[0], u[1]) }; }   /* arrive on the island's side of the patch, bow to the open water */
       G.px = at.x; G.pz = at.z; G.ry = at.h; G.pitch = SEA_PITCH; O.hold = role === 'ride';
       sea = { role, owner: owner || null, h: at.h, x: at.x, z: at.z, line: null, ld: null, keep, oar: 0, wake: 0, gone: 0, t: 0, k: 0 };
       shapes.length = 0; shapeT = 1.2; mates = '';
@@ -121,15 +137,15 @@
       const save = X.save, first = !save.seaTrips; save.seaTrips = (save.seaTrips || 0) + 1; save.seaTold = 1; X.writeSave();
       X.toast(role === 'ride' ? `🌊 You climbed aboard with ${name}. Drop a line from your seat!` : first ? '🌊 The Open Sea! No shadows out here: drop your line and watch the depths.' : '🌊 The Open Sea. Row about, then drop a line.', 4200);
       X.emit('voyage', 'sea');
-    });
+    }, seaGap());
   }
   function leaveSea(why) {
     if (!sea || rowing) return; const S = Wd.SPOTS.boat;
     trip(why === 'drift' ? '🚣 The boat is heading home…' : '🚣 Rowing home…', () => {
       const s = sea; sea = null; Wd.OPEN.hold = false; if (s) G.pitch = s.keep || G.pitch;
-      const ride = s && s.role === 'ride', at = ride ? { x: S.x + .5, z: S.z - 1.2, ry: S.ry } : S;   /* a passenger steps out beside the rower, not on top of them */
+      const ride = s && s.role === 'ride', at = ride ? stepOut() : S;
       G.px = at.x; G.pz = at.z; G.ry = at.ry; pin = at; if (myBoat) myBoat.visible = false; document.body.classList.remove('atsea', 'seaidle'); showUI(false);
-    }, () => { X.toast(why === 'drift' ? '🏝️ The boat brought you back to the pier.' : why === 'seat' ? '🏝️ That seat was taken, so you rowed back to the pier.' : '🏝️ Back on the pier, safe and dry.', 3400); X.emit('voyage', 'home'); });
+    }, () => { X.toast(why === 'drift' ? '🏝️ The boat brought you back to the pier.' : why === 'seat' ? '🏝️ That seat was taken, so you rowed back to the pier.' : '🏝️ Back on the pier, safe and dry.', 3400); X.emit('voyage', 'home'); }, seaGap());
   }
 
   /* ---- things out there: my boat, other rowers' boats, a buoy and a few gulls ---- */
@@ -337,7 +353,7 @@
     if (Wd.OPEN) btns.push({ t: 'Row out to sea', p: !out.length, go: () => toSea('row') });
     let text;
     if (lowTide(c)) { text = 'The tide is low. You could row out to the Sea Cave, where crystals glow and pale fish swim in the grotto pool' + (Wd.OPEN ? ', or out to the Open Sea, where the water is deep and blue.' : '.'); btns.push({ t: 'Row to the Sea Cave', p: !Wd.OPEN, go: () => row('cave') }); }
-    else { const n = nextLow(c); text = `The tide is too high to reach the Sea Cave just now. It will be low again ${n.part === 'evening' ? 'this evening' : 'in the morning'}, in ${span(n.mins)}.` + (Wd.OPEN ? ' The Open Sea can be rowed to at any tide.' : ' (Low tide is every morning and evening.)'); }
+    else { const n = nextLow(c); text = `The Sea Cave shows at low tide, and the tide is too high just now. The next one is ${n.part === 'evening' ? 'this evening' : 'in the morning'}, in ${span(n.mins)}.` + (Wd.OPEN ? ' The Open Sea can be rowed to at any tide.' : ' (Low tide is every morning and evening.)'); }
     if (out.length) text += ` ${out[0].name} is out there now, with a seat free.`;
     btns.push({ t: btns.length ? 'Not now' : 'OK', p: !btns.length });
     X.say('Rowboat', text, btns);
@@ -348,6 +364,7 @@
     atSea: () => !!sea, heading: () => sea ? sea.h : 0, sea: () => sea, shapes: () => shapes,
     init(x) {
       X = x; G = X.G; Wd = X.Wd; if (!Wd || !Wd.CAVE || !Wd.SPOTS.boat || !Wd.SPOTS.cave) return;
+      if (X.needKind) X.needKind('lowtide', { ok: () => lowTide(), text: () => { const c = X.clock(); if (lowTide(c)) return 'low tide (it is low now)'; const n = nextLow(c); return `low tide (the next is ${n.part === 'evening' ? 'this evening' : 'in the morning'}, in ${span(n.mins)})`; } });
       X.hooks.interact.push(() => {
         if (G.area !== 'island' || rowing) return null;
         if (sea) { if (G.fish) return null; return sea.line && sea.line.run ? { label: 'Let go', go() {} } : { label: 'Drop line', go: drop }; }
@@ -370,8 +387,8 @@
         if (!Wd.OPEN) return;
         if (sea && G.area !== 'island') { sea = null; Wd.OPEN.hold = false; document.body.classList.remove('atsea', 'seaidle'); showUI(false); if (myBoat) myBoat.visible = false; }
         if (sea) updateSea(dt); else seaHint(dt);
-        Wd.seaView = (Wd.seaView || 0) + ((sea ? SEA_VIEW : 0) - (Wd.seaView || 0)) * Math.min(1, dt * 1.5); if (!sea && Wd.seaView < .05) Wd.seaView = 0;
-        updatePeerBoats(); if (buoy && (sea || pboats.size || Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < 95)) updateScenery(dt);
+        Wd.seaView = (Wd.seaView || 0) + ((sea ? seaView() : 0) - (Wd.seaView || 0)) * Math.min(1, dt * 1.5); if (!sea && Wd.seaView < .05) Wd.seaView = 0;
+        updatePeerBoats(); if (buoy && (sea || pboats.size || Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < seaGap() + 40)) updateScenery(dt);
       });
       X.hooks.marks.push((m, big) => {
         const S = Wd.SPOTS, C = Wd.CAVE, low = lowTide(G.clock && G.clock.part ? G.clock : undefined);

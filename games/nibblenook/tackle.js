@@ -53,11 +53,11 @@
   const bugFits = (bug, f) => bugTags(bug).some(k => TAGS[k].fits(f, bug));
 
   const LURES = [
-    { id: 'flicker', name: 'Flicker Fly', price: 600, say: 'Small, quick fish dart at it.', fits: f => f.shadow <= 2 },
-    { id: 'reed', name: 'Reed Spinner', price: 1200, say: 'In the river, the river mouth and the clifftop river, the less common fish bite more often.', fits: f => (f.water === 'river' || f.water === 'mouth' || f.water === 'cliff') && f.rarity >= 2 },
-    { id: 'thumper', name: 'Thumper Spoon', price: 1800, say: 'Big fish come to see what the thumping is.', fits: f => f.shadow >= 4 },
-    { id: 'plumb', name: 'Plumb Jig', price: 2400, say: 'Sinks a long way. At the pier, the lighthouse and the lake, the less common fish bite more often.', fits: f => (f.water === 'pier' || f.water === 'deep' || f.water === 'lake') && f.rarity >= 2 },
-    { id: 'moon', name: 'Moonbeam Minnow', price: 3000, say: 'Glows softly. Fish that only come out in the evening or at night love it.', fits: f => nightOnly(f.parts) }
+    { id: 'flicker', name: 'Flicker Fly', price: 1000, say: 'Small, quick fish dart at it.', fits: f => f.shadow <= 2 },
+    { id: 'reed', name: 'Reed Spinner', price: 2000, say: 'In the river, the river mouth and the clifftop river, the less common fish bite more often.', fits: f => (f.water === 'river' || f.water === 'mouth' || f.water === 'cliff') && f.rarity >= 2 },
+    { id: 'thumper', name: 'Thumper Spoon', price: 3000, say: 'Big fish come to see what the thumping is.', fits: f => f.shadow >= 4 },
+    { id: 'plumb', name: 'Plumb Jig', price: 4000, say: 'Sinks a long way. At the pier, the lighthouse and the lake, the less common fish bite more often.', fits: f => (f.water === 'pier' || f.water === 'deep' || f.water === 'lake') && f.rarity >= 2 },
+    { id: 'moon', name: 'Moonbeam Minnow', price: 5000, say: 'Glows softly. Fish that only come out in the evening or at night love it.', fits: f => nightOnly(f.parts) }
   ];
   const CHARMS = [
     { id: 'snail', name: 'Patient Snail', say: 'A little longer to hook a bite.' },
@@ -210,18 +210,22 @@
   }
 
   /* ---- Barnaby's shelf (shop tab "Lures") ---- */
+  /* a lure's price comes from the economy table (X.cost); the row's own price is only the fallback */
+  const lprice = l => { const n = X.cost ? X.cost('lure:' + l.id) : null; return n == null ? l.price : n; };
+  const needLine = key => { const t = X.needText ? X.needText(key) : ''; return t ? `<span class="need${X.meets(key) ? ' ok' : ''}">Needs ${t}.</span>` : ''; };
   function shopHTML() {
     const s = S();
     return '<p class="small">A lure stays on your line for good. Wear one at a time; change it under Menu > Tackle.</p>' + LURES.map(l => {
       const have = s.lures.includes(l.id), on = s.lure === l.id;
-      return `<div class="row${on ? ' tkon' : ''}">${img(l.id, 52)}<div class="grow"><b>${l.name}</b><small>${l.say}</small></div>${have ? `<button class="btn" data-tkwear="${l.id}">${on ? '✓ In use' : 'Use'}</button>` : `<button class="btn p" data-tkbuy="${l.id}" ${s.shells < l.price ? 'disabled' : ''}>🐚 ${l.price.toLocaleString()}</button>`}</div>`;
+      return `<div class="row${on ? ' tkon' : ''}">${img(l.id, 52)}<div class="grow"><b>${l.name}</b><small>${l.say}${have ? '' : needLine('lure:' + l.id)}</small></div>${have ? `<button class="btn" data-tkwear="${l.id}">${on ? '✓ In use' : 'Use'}</button>` : `<button class="btn p" data-tkbuy="${l.id}" ${X.wallet.canPay(lprice(l)) ? '' : 'disabled'}>${X.wallet.label(lprice(l))}</button>`}</div>`;
     }).join('');
   }
   function shopClick(e, rerender) {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset, s = S();
-    if (d.tkbuy) { const l = LBY[d.tkbuy]; if (!l || s.lures.includes(l.id) || s.shells < l.price) return;
-      if (!X.sure(b, `Buy for 🐚 ${l.price.toLocaleString()}?`)) return;
-      s.shells -= l.price; s.lures.push(l.id); s.lure = l.id; hudKey = ''; X.AU.sfx('coin'); X.writeSave(); rerender(); X.toast(`${l.name}! It is on your line now.`, 3000); }
+    if (d.tkbuy) { const l = LBY[d.tkbuy]; if (!l || s.lures.includes(l.id)) return; const p = lprice(l), sav = X.wallet.fromSavings(p); if (!X.wallet.canPay(p)) return;
+      if (!X.sure(b, sav > 0 ? `Pay 🐚 ${sav.toLocaleString()} from savings?` : `Buy for 🐚 ${p.toLocaleString()}?`)) return;
+      if (!X.wallet.pay(p, 'lure', b)) return;
+      s.lures.push(l.id); s.lure = l.id; hudKey = ''; X.AU.sfx('coin'); X.writeSave(); rerender(); X.toast(`${l.name}! It is on your line now.`, 3000); }
     else if (d.tkwear && s.lures.includes(d.tkwear)) { s.lure = s.lure === d.tkwear ? null : d.tkwear; hudKey = ''; X.AU.sfx('pop'); X.writeSave(); rerender(); }
   }
 
@@ -251,11 +255,11 @@
   }
 
   window.NNTackle = {
-    LURES, CHARMS,
+    LURES, CHARMS, icon,
     init(x) {
       X = x; G = X.G;
       addMods();
-      X.menuTabs.push({ k: 'tackle', n: 'Tackle', render: tackleHTML, click: tackleClick });
+      X.menuTabs.push({ k: 'tackle', n: 'Tackle', tab: 'bag', chip: 'Tackle box', order: 20, when: () => !X.meets || X.meets('menu:tackle'), render: tackleHTML, click: tackleClick });
       X.shopTabs.push({ k: 'lures', n: 'Lures', render: shopHTML, click: shopClick });
       X.on('caught', () => { try { milestones(); } catch (e) { console.error(e); } });
       makeHud(); X.hooks.update.push(update);

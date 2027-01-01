@@ -1337,11 +1337,15 @@
     return cv;
   }
 
-  var portraits = {}, textures = {};
+  /* most-recently-used cache measured in bytes (see fishart.js); a texture made from a portrait keeps its own canvas */
+  var portraits = new Map(), portBytes = 0, PORT_MAX = 10 * 1048576, textures = {};
+  function keep(key, cv) { portraits.set(key, cv); portBytes += cv.width * cv.height * 4;
+    while (portBytes > PORT_MAX && portraits.size > 8) { var k0 = portraits.keys().next().value, v0 = portraits.get(k0); portraits.delete(k0); portBytes -= v0.width * v0.height * 4; }
+    return cv; }
   function portrait(find, px) {
     px = Math.max(16, Math.round(px || 128));
-    var key = (find && find.id) + '@' + px;
-    if (portraits[key]) return portraits[key];
+    var key = (find && find.id) + '@' + px, hit = portraits.get(key);
+    if (hit) { portraits.delete(key); portraits.set(key, hit); return hit; }
     var cv = makeCanvas(px), a = (find && find.art) || {};
     var paint = P[a.shape] || P.seaglass;
     var c1 = a.c1 || '#d8b48a', c2 = a.c2 || dark(c1, 0.3), c3 = a.c3 || CREAM;
@@ -1353,7 +1357,7 @@
     g.lineJoin = 'round'; g.lineCap = 'round';
     GD = [0, 1];
     try { paint(c1, c2, c3); } finally { GD = [0, 1]; g.restore(); g = null; }
-    return (portraits[key] = cv);
+    return keep(key, cv);
   }
 
   function texture(find) {
@@ -1365,5 +1369,5 @@
     return (textures[find.id] = t);
   }
 
-  window.NNFindArt = { portrait: portrait, texture: texture, shapes: Object.keys(P) };
+  window.NNFindArt = { trim: function () { portraits.clear(); portBytes = 0; }, portrait: portrait, texture: texture, shapes: Object.keys(P) };
 })();

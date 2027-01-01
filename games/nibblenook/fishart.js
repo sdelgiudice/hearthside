@@ -847,11 +847,18 @@
   }
 
   /* ---------- 2D portrait ---------- */
-  var portraits = {};
+  /* Portraits are kept in a small most-recently-used cache measured in bytes (an iPhone caps the total memory of all 2D
+     canvases in a page). A picture that falls out is simply painted again when next asked for; nothing is ever emptied,
+     so a caller still holding one keeps a good picture. */
+  function Lru(maxBytes) { var m = new Map(), bytes = 0;
+    return { get: function (k) { var v = m.get(k); if (v) { m.delete(k); m.set(k, v); } return v; },
+      set: function (k, v) { m.set(k, v); bytes += v.width * v.height * 4; while (bytes > maxBytes && m.size > 8) { var k0 = m.keys().next().value, v0 = m.get(k0); m.delete(k0); bytes -= v0.width * v0.height * 4; } return v; },
+      clear: function () { m.clear(); bytes = 0; }, size: function () { return m.size; }, bytes: function () { return bytes; } }; }
+  var portraits = Lru(14 * 1048576);
   function portrait(fish, px) {
     px = Math.max(16, Math.round(px || 128));
-    var key = fish.id + '@' + px;
-    if (portraits[key]) return portraits[key];
+    var key = fish.id + '@' + px, hit = portraits.get(key);
+    if (hit) return hit;
     var ph = Math.round(px * 0.6), cv = canvas(px, ph), g = cv.getContext('2d');
     var a = fish.art || {}, L = layout(a.body), P = L.P;
     var c1 = a.c1 || '#d8b48a', c2 = a.c2 || '#fff3e0', c3 = a.c3 || c1;
@@ -935,7 +942,7 @@
       g.strokeStyle = c3; g.lineWidth = Math.max(1.5, s * 0.03); g.beginPath(); g.moveTo(r0[0], r0[1]); g.lineTo(r1[0], r1[1]); g.stroke();
       path(bellPoly); outline();
       L.eyes.forEach(function (E) { if (E.front) eye(E); });
-      return (portraits[key] = cv);
+      return portraits.set(key, cv);
     }
 
     if (L.mode === 'horse') {
@@ -960,7 +967,7 @@
       g.restore();
       L.extras.forEach(function (e) { if (e.front) fin(e.poly, e.base, light(c3, 0.1)); });
       eye(L.eyes[0]);
-      return (portraits[key] = cv);
+      return portraits.set(key, cv);
     }
 
     var side = L.mode === 'side', n = 40, bodyPoly = [], top = [], bot = [];
@@ -1060,7 +1067,7 @@
       g.strokeStyle = rgba(INK, 0.9); g.lineWidth = lw * 0.8; g.stroke();
     });
     L.eyes.forEach(eye);
-    return (portraits[key] = cv);
+    return portraits.set(key, cv);
   }
 
   /* ---- golden variants: the same painting recoloured through a gold ramp ---- */
@@ -1075,7 +1082,7 @@
     }
     g.putImageData(im, 0, 0); return cv;
   }
-  var goldProtos = {}, goldPorts = {};
+  var goldProtos = {}, goldPorts = Lru(4 * 1048576);
   function goldModel(fish) {
     if (!goldProtos[fish.id]) {
       var base = proto(fish), g = base.clone(), tex = new THREE.CanvasTexture(goldify(skin(fish))); tex.colorSpace = THREE.SRGBColorSpace;
@@ -1083,7 +1090,7 @@
       g.traverse(function (o) {
         if (!o.isMesh || o.material === eyeMat || o.material === hlMat) return;
         var k = o.material.uuid;
-        if (!mats[k]) { var m = o.material.clone(); if (m.map && m.map !== finTex) { m.map = tex; m.emissiveMap = tex; m.emissive = new THREE.Color('#ffffff'); m.emissiveIntensity = 0.35; } else { m.color = new THREE.Color('#ffcf48'); m.emissive = new THREE.Color('#a86a00'); m.emissiveIntensity = 0.5; } mats[k] = m; }
+        if (!mats[k]) { var m = o.material.clone(); if (m.isMeshBasicMaterial) { m.color = new THREE.Color('#fff0a0'); } else if (m.map && m.map !== finTex) { m.map = tex; m.emissiveMap = tex; m.emissive = new THREE.Color('#ffffff'); m.emissiveIntensity = 0.35; } else { m.color = new THREE.Color('#ffcf48'); m.emissive = new THREE.Color('#a86a00'); m.emissiveIntensity = 0.5; } mats[k] = m; }
         o.material = mats[k];
       });
       goldProtos[fish.id] = g;
@@ -1091,12 +1098,15 @@
     var c = goldProtos[fish.id].clone(); c.userData = { nnBody: fish.art && fish.art.body, nnId: fish.id, gold: true }; return c;
   }
   function goldPortrait(fish, px) {
-    var key = fish.id + '@' + px; if (goldPorts[key]) return goldPorts[key];
+    var key = fish.id + '@' + px, hit = goldPorts.get(key); if (hit) return hit;
     var cv = goldify(portrait(fish, px)), g = cv.getContext('2d'), R = rng(hash(fish.id) + 5);
     g.fillStyle = '#fffbe0';
     for (var i = 0; i < 5; i++) { var x = (0.15 + R() * 0.7) * cv.width, y = (0.15 + R() * 0.7) * cv.height, r = cv.width * (0.018 + R() * 0.02);
       g.beginPath(); g.moveTo(x, y - r * 2); g.lineTo(x + r * 0.5, y - r * 0.5); g.lineTo(x + r * 2, y); g.lineTo(x + r * 0.5, y + r * 0.5); g.lineTo(x, y + r * 2); g.lineTo(x - r * 0.5, y + r * 0.5); g.lineTo(x - r * 2, y); g.lineTo(x - r * 0.5, y - r * 0.5); g.closePath(); g.fill(); }
-    return (goldPorts[key] = cv);
+    return goldPorts.set(key, cv);
   }
-  window.NNFishArt = { model: function (f, gold) { return gold ? goldModel(f) : model(f); }, swim: swim, portrait: function (f, px, gold) { return gold ? goldPortrait(f, Math.max(16, Math.round(px || 128))) : portrait(f, px); } };
+  /* trim(): forget the model prototypes and painted skins (one 256 x 128 canvas per kind of fish ever shown). Fish already
+     swimming keep their own; the next model of a kind paints its skin again. Called by the game when rooms are let go. */
+  function trim(all) { var n = 0, k; for (k in protos) n++; if (!all && n < 40) return 0; protos = {}; skins = {}; goldProtos = {}; if (all) { portraits.clear(); goldPorts.clear(); } return n; }
+  window.NNFishArt = { trim: trim, cached: function () { var n = 0, k; for (k in protos) n++; return { protos: n, portraits: portraits.size(), portraitMB: +(portraits.bytes() / 1048576).toFixed(1) }; }, model: function (f, gold) { return gold ? goldModel(f) : model(f); }, swim: swim, portrait: function (f, px, gold) { return gold ? goldPortrait(f, Math.max(16, Math.round(px || 128))) : portrait(f, px); } };
 })();

@@ -1,15 +1,20 @@
 'use strict';
 /* ============ Nibble Nook · live island ============
    Lets family members who are playing at the same time see each other, on any device.
-   Transport: the hub's shared live-play layer, Hub.room('nibblenook', {...}) (ADDING_A_GAME.md section 9): one drop-in
+   Transport: the hub's shared live-play layer, Hub.room('nibblenook2', {...}) (ADDING_A_GAME.md section 9): one drop-in
    room for everyone. The hub does who's-here, reconnects, smoothing and the message allowance (alone, nothing is
    sent). Standalone, or when the hub has no room for us, it falls back to a BroadcastChannel between tabs of this
    browser with a tiny hello/state protocol of its own.
    Nothing is stored: it's only live positions, emotes, quick-chat, typed chat and show-offs.
    Exposes window.NNNet with the same shape either way. The game works the same when nobody else is around.
+   Positions glide between samples, except when the state's `j` changes (game.js ticks it on a door, a boat trip or any
+   sudden move), which makes the other side jump there instead of sliding across the island.
    Everything from other players is untrusted: names are cut short, states must have finite numbers. */
 (function(){
   const PEER_TIMEOUT = 9000, HELLO_GAPS = [8000, 3000];
+  /* The room for the bigger island. A page still open on the old island (room 'nibblenook') sends old positions, so the two
+     never share a room: nobody sees a ghost standing in the wrong place, and the shared net and the Big One compare like with like. */
+  const ROOM = 'nibblenook2';
   let me = null, room = null, hub = null, last = 0, lastSent = '', lastHello = 0, hellos = 0, palKey = '', handlers = [];
   const peers = new Map();
   function emit(kind, id, data) { for (const h of handlers) try { h(kind, id, data); } catch (e) {} }
@@ -22,7 +27,7 @@
   /* ---------- the hub's room ---------- */
   function startHub() {
     let r = null;
-    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room('nibblenook', { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'a' }, chat: { over: true, max: 90, button: false, quick: me.says || [], at: me.head } }); } catch (e) {}
+    try { if (window.Hub && typeof Hub.room === 'function') r = Hub.room(ROOM, { info: { look: me.pal || null }, smooth: { move: ['x', 'y', 'z'], turn: ['r'], same: 'j' }, chat: { over: true, max: 90, button: false, quick: me.says || [], at: me.head } }); } catch (e) {}
     if (!r) return false; hub = r; palKey = JSON.stringify(me.pal || 0);
     const put = pl => { if (!pl || pl.me || typeof pl.id !== 'string') return null; let p = peers.get(pl.id), fresh = !p;
       if (!p) { p = { id: pl.id, name: 'Friend', pal: null, state: null, seen: 0 }; peers.set(pl.id, p); }
@@ -54,7 +59,7 @@
   function bye() { if (room && me) try { room.postMessage({ t: 'bye', id: me.id }); } catch (e) {} }
   function startLocal() {
     if (typeof BroadcastChannel !== 'function') return false;
-    room = new BroadcastChannel('nibblenook-live'); room.onmessage = e => receive(e.data); knock();
+    room = new BroadcastChannel(ROOM + '-live'); room.onmessage = e => receive(e.data); knock();
     addEventListener('pagehide', bye);
     document.addEventListener('visibilitychange', () => { if (document.hidden) bye(); else { last = 0; lastSent = ''; knock(); } });
     return true;

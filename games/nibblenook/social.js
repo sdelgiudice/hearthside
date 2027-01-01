@@ -27,7 +27,9 @@
     { k: 'donate', goal: 12, grow: .3, text: g => `Give the museum ${g} new things together`, unit: 'things' },
     { k: 'help', goal: 8, grow: .5, text: g => `Bring islanders ${g} things they asked for, together`, unit: 'favours' }
   ];
-  const REWARD = { shells: 800, bait: 5 }, REWARD2 = { shells: 600, bait: 5 }, STRETCH = 2, HELPERS_MAX = 8;
+  const GF = (window.NN_ECON && NN_ECON.GIFTS) || {}, GQ = GF.quest || {};   // gift amounts live in econdata.js; the numbers after || are only for a missing table
+  const REWARD = GQ.first || { shells: 500, bait: 5 }, REWARD2 = GQ.second || { shells: 300, bait: 5 }, STRETCH = 2, HELPERS_MAX = 8;
+  const BESTIE = GF.bestFriends != null ? GF.bestFriends : 600, BIG_HELP = GF.bigHelp != null ? GF.bigHelp : 400, DAILY = GF.daily || { base: 20, perHeart: 15, bait: 1 };
   let fam = [], famWeek = -1, loading = false;
   const pickQ = week => QUESTS[Math.floor(X.hash32(week * 131 + 7) * QUESTS.length) % QUESTS.length];
   /* the goal for h helpers: one helper (or not known, or playing on your own) gets the plain goal */
@@ -54,7 +56,7 @@
       if (one) give(REWARD); if (two) give(REWARD2);
       if (one || two) X.toast(`🌟 Last week\u2019s family quest ${two ? 'went twice as far as it needed to' : 'was finished'}! Your reward is here.`, 4200); } catch (e) {}
   }
-  function give(r) { r = r || REWARD; save.shells += r.shells; save.bait += r.bait; save.stars = (save.stars || 0) + 1; X.writeSave(); X.AU.sfx('rare'); }
+  function give(r) { r = r || REWARD; X.wallet.earn(r.shells, 'gift'); save.bait += r.bait; save.stars = (save.stars || 0) + 1; X.writeSave(); X.AU.sfx('rare'); }
   function announce() { const q = quest(mine().w), t = total(); if (t < q.goal || mine().n <= 0) return;
     const flag = 'nibblenook-quest-done-' + mine().w, flag2 = 'nibblenook-quest-twice-' + mine().w;
     if (!localStorage.getItem(flag)) { localStorage.setItem(flag, '1'); if (!mine().claimed) X.toast('🌟 The family quest is complete! Claim your reward at the notice board.', 5000); if (window.ONLINE && fam.length) ONLINE.event('quest', { text: q.text }); }
@@ -114,9 +116,9 @@
     const day = G.clock.day, first = save.friendDay[v.id] !== day;
     if (first) { save.friendDay[v.id] = day; gain(v.id, 1); }
     const h = hearts(v.id), told = save.story[v.id] || 0;
-    if (h > told) { save.story[v.id] = told + 1; if (told + 1 === 5) { save.shells += 1000; if (window.ONLINE) ONLINE.event('bestie', { who: v.name }); } X.writeSave(); X.AU.sfx('rare');
-      X.say(`${v.name} ${heartStr(v.id)}`, `${STORY[v.id][told]}\n💛 Heart ${told + 1} of 5${PERK[told] ? ': ' + PERK[told] : ''}${told + 1 === 5 ? ' · 🐚 1,000' : ''}.`, [{ t: 'Aww!', p: true, go: () => X.talkVillager(n) }], n); return true; }
-    if (first && h >= 2) { const sh = 20 + h * 15; save.shells += sh; save.bait += 1; X.writeSave(); X.AU.sfx('coin'); X.toast(`${v.name} saved you a present: 🐚 ${sh} and some bait.`, 3000); }
+    if (h > told) { save.story[v.id] = told + 1; if (told + 1 === 5) { X.wallet.earn(BESTIE, 'gift'); if (window.ONLINE) ONLINE.event('bestie', { who: v.name }); } X.writeSave(); X.AU.sfx('rare');
+      X.say(`${v.name} ${heartStr(v.id)}`, `${STORY[v.id][told]}\n💛 Heart ${told + 1} of 5${PERK[told] ? ': ' + PERK[told] : ''}${told + 1 === 5 ? ' · 🐚 ' + BESTIE.toLocaleString() : ''}.${told + 1 < 5 && PERK[told + 1] ? `\nAt ${['', 'two', 'three', 'four', 'five'][told + 1]} hearts: ${PERK[told + 1]}.` : ''}`, [{ t: 'Aww!', p: true, go: () => X.talkVillager(n) }], n); return true; }
+    if (first && h >= 2) { const sh = DAILY.base + h * DAILY.perHeart; X.wallet.earn(sh, 'gift'); save.bait += DAILY.bait; X.writeSave(); X.AU.sfx('coin'); X.toast(`${v.name} saved you a present: 🐚 ${sh} and some bait.`, 3000); }
     return false;
   }
   /* an extra line for their greeting once you're close enough for tips */
@@ -191,21 +193,41 @@
      shadow, and hides it while someone nearby is already reeling theirs. save.bigKey = the day part I last finished one,
      save.bigHelps = times I helped land it. */
   const BIG_ODDS = .09;   // share of day parts it shows up in: about one or two sightings a real day (there are 16 day parts in one)
-  const HELP_R = 26; let bigS = null, bigTold = '', helpedT = -99, landedAt = 0;
+  const HELP_R = 26; let bigS = null, helpedT = -99, landedAt = 0;
   const bigKey = c => c.day * 4 + X.PARTS.indexOf(c.part), bigOn = c => X.hash32(bigKey(c) * 53 + 17) < BIG_ODDS;
   function reelers() { const out = []; for (const p of X.peerViews.values()) { const st = (X.NET.peers().get(p.id) || {}).state; if (st && st.bg && p.area === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R) out.push(p); } return out; }
   function bigHelp() { let n = 0; for (const [id, p] of X.NET.peers()) { const st = p.state; if (st && st.hb && st.a === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R + 4) n++; } return n; }
-  function bigSpot() { const P = X.Wd.SPOTS.boat, t = G.t * .12; for (const dz of [11, 9, 13, 7]) { const x = P.x + .6 + Math.cos(t) * 5, z = P.z + dz + Math.sin(t * 1.3) * 2.5, w = X.Wd.waterAt(x, z); if (w && w.depth > .45) return { x, z, w }; } return null; }
+  /* Where it is, read from the world: off the end of the pier (SPOTS.pierEnd), out along the line the pier runs. */
+  const BIG_NEAR = 70;    // the fish itself is only drawn for players this close to the pier end; the call and the map mark reach the whole island
+  const BIG_OUT = [6, 4, 8, 2.5], BIG_ACROSS = 5, BIG_ALONG = 2.5;   // how far beyond the pier end its circle sits, and the circle's size
+  function bigPier() { const Wd = X.Wd, S = Wd.SPOTS, e = S.pierEnd || S.boat; let dx = 0, dz = 1;
+    try { const P = Wd.PIER && Wd.PIER(); if (P) { dx = e.x - (P.x0 + P.x1) / 2; dz = e.z - (P.z0 + P.z1) / 2; } else if (S.pierEnd) { dx = e.x - S.boat.x; dz = e.z - S.boat.z; } } catch (err) {}
+    const l = Math.hypot(dx, dz) || 1; return { x: e.x, z: e.z, ux: dx / l, uz: dz / l }; }
+  function bigSpot() { const E = bigPier(), t = G.t * .12, a = Math.cos(t) * BIG_ACROSS, b = Math.sin(t * 1.3) * BIG_ALONG;
+    for (const d of BIG_OUT) { const x = E.x + E.ux * (d + b) - E.uz * a, z = E.z + E.uz * (d + b) + E.ux * a, w = X.Wd.waterAt(x, z); if (w && w.depth > .45) return { x, z, w }; } return null; }
+  /* family reeling it anywhere on the island (reelers() is only those close enough to help) */
+  function bigHooked() { for (const p of X.NET.peers().values()) { const st = p.state; if (st && st.bg && st.a === 'island' && !p.away) return p; } return null; }
+  /* a gentle call for everyone on the island: a quiet news line when you are far off, never a popup */
+  function bigCall(msg, ms) { const quiet = document.body.classList.contains('quiet'); if (X.news && !quiet) X.news(msg, ms); else X.toast(msg, Math.min(ms, 4200)); }
+  const BIG_CALL_WAIT = 4.5, BIG_CALL_AGAIN = 90;   // seconds before the island-wide call, and before its one reminder
+  let bigMark = null; const bigWait = {}, bigSaid = {}, bigTell = k => bigSaid[k] ? false : (bigSaid[k] = 1);   // each call is made once per sighting on this device
   function bigUpdate() {
     const c = G.clock, NET = X.NET; if (!c || !NET) return; const key = bigKey(c), busy = reelers();
     const want = G.area === 'island' && NET.count() > 0 && bigOn(c) && save.bigKey !== key && save.bigWeek !== X.weekIdx() && !busy.length;   // and each player can land only one a real week
     if (bigS && !G.shadows.includes(bigS)) bigS = null;   // it was caught, lost or tidied away
     if (bigS && !want && !(G.fish && G.fish.target === bigS)) { X.removeShadow(bigS); bigS = null; }
-    if (!bigS && want && Math.hypot(G.px - X.Wd.SPOTS.boat.x, G.pz - X.Wd.SPOTS.boat.z) < 70) { const sp = bigSpot(); if (sp) { bigS = X.makeShadow(sp.x, sp.z, sp.w, X.BYID[X.BIG_ID]); bigS.gold = false; bigS.life = 1e9; bigS.m.scale.multiplyScalar(1.9); G.shadows.push(bigS); } }
-    if (want && bigTold !== 'on' + key) { bigTold = 'on' + key; X.AU.sfx('rare'); X.toast('🐋 Something enormous is circling off the end of the pier… it will take two of you!', 5200); }
+    const E = bigPier(), far = Math.hypot(G.px - E.x, G.pz - E.z), hooked = G.area === 'island' && NET.count() > 0 ? bigHooked() : null;
+    bigMark = want || hooked ? { x: E.x + E.ux * BIG_OUT[0], z: E.z + E.uz * BIG_OUT[0] } : null;   // on everyone's map, wherever they are
+    if (!bigS && want && far < BIG_NEAR) { const sp = bigSpot(); if (sp) { bigS = X.makeShadow(sp.x, sp.z, sp.w, X.BYID[X.BIG_ID]); bigS.gold = false; bigS.life = 1e9; bigS.m.scale.multiplyScalar(1.9); G.shadows.push(bigS); } }
+    if (want && !bigSaid['on' + key]) {
+      if (far < BIG_NEAR) { bigSaid['on' + key] = 1; X.AU.sfx('rare'); X.toast('🐋 Something enormous is circling off the end of the pier… it will take two of you!', 5200); }
+      else if (!bigWait[key]) bigWait[key] = G.t + BIG_CALL_WAIT;   // it often shows up the moment family arrive: let "… arrived on the island" be read first
+      else if (G.t >= bigWait[key]) { bigSaid['on' + key] = 1; bigWait[key] = G.t + BIG_CALL_AGAIN; X.AU.sfx('chime'); bigCall('🐋 A call drifts up from the harbour: something enormous is circling off the end of the pier. It will take two of you! (🐋 on the map)', 9000); } }
+    else if (want && far >= BIG_NEAR && bigWait[key] && G.t >= bigWait[key] && bigTell('again' + key)) bigCall('🐋 The giant is still circling off the end of the pier. Bring someone along!', 7000);   // one quiet reminder, then the map mark is enough
+    if (hooked && !busy.length && !(G.fish && G.fish.target === bigS) && bigTell('far' + key)) { bigSaid['on' + key] = 1; X.AU.sfx('chime'); bigCall(`🐋 ${hooked.name || 'Someone'} has hooked the Big One off the pier! Come to the pier end and hold Help reel!`, 9000); }
     // helping someone else
     G.helpBig = !!(busy.length && G.holding && !G.fish && !X.uiOpen()); if (G.helpBig) helpedT = G.t;
-    if (busy.length && bigTold !== 'help' + key) { bigTold = 'help' + key; X.toast(`🐋 ${X.esc(busy[0].name || 'Someone')} hooked the Big One! Hold Help reel!`, 4200); }
+    if (busy.length && bigTell('help' + key)) { bigSaid['far' + key] = 1; X.toast(`🐋 ${X.esc(busy[0].name || 'Someone')} hooked the Big One! Hold Help reel!`, 4200); }
   }
   function bigLanded(cm) {
     save.bigKey = bigKey(G.clock); save.bigWeek = X.weekIdx(); X.writeSave(); const n = bigHelp(); X.NET.event('big', { cm: Math.round(cm) });
@@ -215,7 +237,7 @@
     if (kind === 'status') { if (d === 'elsewhere') X.say('Nibble Nook', 'You\u2019re also playing on another device, so family can\u2019t see you from this one.', [{ t: 'Play here', p: true, go: () => X.NET.takeOver() }, { t: 'OK' }]); return; }
     if (kind !== 'big' || !d || !isFinite(d.cm) || Date.now() - landedAt < 20000) return; landedAt = Date.now();
     save.bigKey = bigKey(G.clock);
-    if (G.t - helpedT < 12) { save.bigHelps = (save.bigHelps || 0) + 1; save.shells += 600; X.AU.sfx('rare'); X.buzz && X.buzz([30, 60, 30]); X.toast(`🐋 You helped ${X.esc(name)} land the Big One! ${Math.round(d.cm)} cm. 🐚 600 for your strong arms.`, 6000); }
+    if (G.t - helpedT < 12) { save.bigHelps = (save.bigHelps || 0) + 1; X.wallet.earn(BIG_HELP, 'gift'); X.AU.sfx('rare'); X.buzz && X.buzz([30, 60, 30]); X.toast(`🐋 You helped ${X.esc(name)} land the Big One! ${Math.round(d.cm)} cm. 🐚 ${BIG_HELP} for your strong arms.`, 6000); }
     else (X.news || X.toast)(`🐋 ${X.esc(name)} landed the Big One! ${Math.round(d.cm)} cm.`, 5000);
     X.writeSave();
   }
@@ -238,7 +260,7 @@
       X.bigHelp = bigHelp; X.on('bigLanded', bigLanded); X.on('net', bigNews);
       X.hooks.update.push(() => { save = X.save; bigUpdate(); });
       X.hooks.interact.unshift(() => !G.fish && G.area === 'island' && reelers().length ? { label: 'Help reel!', go() {} } : null);
-      X.hooks.marks.push(m => { if (bigS) m.push({ x: bigS.x, z: bigS.z, i: '🐋', n: 'The Big One' }); });
+      X.hooks.marks.push(m => { if (bigS) m.push({ x: bigS.x, z: bigS.z, i: '🐋', n: 'The Big One' }); else if (bigMark && G.area === 'island') m.push({ x: bigMark.x, z: bigMark.z, i: '🐋', n: 'The Big One' }); });
       // photo mode
       bar = document.createElement('div'); bar.id = 'photobar';
       bar.innerHTML = `<button class="btn" data-pose="0">🧍 Stand</button><button class="btn" data-pose="1">🐟 Hold a fish</button><button class="round shutter" id="phSnap" aria-label="Take the photo">📷</button><button class="btn" id="phX">Done</button>`;
@@ -248,7 +270,7 @@
       document.body.appendChild(shot);
       bar.addEventListener('click', e => { const b = e.target.closest('[data-pose]'); if (b) { X.AU.sfx('ui'); setPose(+b.dataset.pose); } });
       $('phSnap').onclick = snap; $('phX').onclick = () => { X.AU.sfx('ui'); closePhoto(); }; $('phSave').onclick = saveShot; $('phAgain').onclick = () => shot.classList.remove('on');
-      X.menuTabs.push({ k: 'photo', n: 'Photos', render: albumHTML, click(e) { if (e.target.closest('[data-photo]')) openPhoto(); } });
+      X.menuTabs.push({ k: 'photo', n: 'Photos', tab: 'me', chip: 'Photos', order: 30, render: albumHTML, click(e) { if (e.target.closest('[data-photo]')) openPhoto(); } });
       addEventListener('keydown', e => { if (e.code === 'KeyC' && G.started && !X.uiOpen() && !G.photo) openPhoto(); });
     }
   };

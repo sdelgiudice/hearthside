@@ -5,7 +5,10 @@
    and the game saves to localStorage only. The game only calls window.ONLINE if it exists.
 
    Boards:  biggest (per species: heroId = fish id, cls = water), museum, caught, tw-<week> (weekly tourney)
-   Hidden:  nook (value = save time so the newest wins; meta = displayed tanks) so family can visit your nook. */
+   Hidden:  nook (value = save time so the newest wins; meta = displayed tanks) so family can visit your nook.
+   Economy: proj (hidden; value = shells given + 100 per thing given, meta = { g } my gifts per project), fund
+            ("Given to the island": old Island Fund gifts + project shells), seals (collection pips filled).
+            Every one of these values only ever rises, because the hub keeps each player's best. */
 /* ============ Nibble Nook · safety net (window.NNSafe) ============
    Lives here because this is the first game script to load, and it runs with or without the hub.
    - quiet error log: each distinct problem is logged once, the player is never nagged (NNSafe.oops, NNSafe.errors)
@@ -14,10 +17,21 @@
    - WebGL context loss: pause drawing, say "one moment", carry on when the browser gives the picture back
    - NNSafe.draw(now): should this frame be drawn? No while the page is hidden or the picture is lost, only now
      and then while a panel covers the view, every other frame behind a dimmed panel
+     (NNSafe.open is true after a draw() that found nothing in the way: game.js times only those frames)
    - NNSafe.storageFail(cloudOk): tell the player once, gently, that this device is not saving */
 (function(){
   if (window.NNSafe) return;
   const S = window.NNSafe = { errors: [], lost: false, ready: false, failed: null };
+  /* A live estimate of 2D canvas memory (an iPhone caps it for the whole page; past the cap new canvases come out blank).
+     Every canvas made through document.createElement is remembered by a weak reference, which costs a few bytes and never
+     keeps a canvas alive. NNSafe.canvasMB() adds up width x height x 4 of the ones still alive; the game asks only when
+     you change rooms (game.js roomDiet). If weak references are missing the estimate is 0 and nothing else changes. */
+  S.canvasMB = () => 0; S.canvasN = () => 0;
+  try { if (typeof WeakRef === 'function' && !document.__nnCanvas) { document.__nnCanvas = 1;
+    let refs = []; const make = document.createElement;
+    document.createElement = function (tag) { const el = make.apply(document, arguments); try { if (el && el.nodeName === 'CANVAS') refs.push(new WeakRef(el)); } catch (_) {} return el; };
+    const sum = () => { let b = 0; const live = []; for (const r of refs) { const c = r.deref(); if (c) { live.push(r); b += c.width * c.height * 4; } } refs = live; return b; };
+    S.canvasMB = () => sum() / 1048576; S.canvasN = () => { sum(); return refs.length; }; } } catch (_) {}
   const seen = {}; let runtimeErr = false, screen = null, banner = null, lostT = null;
   const el = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; };
 
@@ -83,12 +97,24 @@
   /* ---------- losing and getting back the 3D picture ---------- */
   const cv = document.getElementById('cv');
   if (cv) {
+    /* While the picture is away a soft veil covers the canvas (a lost canvas shows black or a stale frame, depending on the
+       device), and it stays a few frames after the picture returns, so the half-rebuilt first frames are never seen.
+       NNSafe.onRestore(fn): anything that keeps its own GPU-made pictures or extra renderers registers here and is called
+       once each time the main picture comes back (nothing runs per frame). */
+    const restoreFns = []; S.onRestore = fn => { if (typeof fn === 'function') restoreFns.push(fn); }; S.restores = 0; S.notes = [];
+    const veilOff = () => { const b = banner; if (!b) return; banner = null; b.style.opacity = 0; setTimeout(() => b.remove(), 320); };
     cv.addEventListener('webglcontextlost', ev => {
       ev.preventDefault(); S.lost = true; try { if (typeof window.writeSave === 'function') window.writeSave(); } catch (_) {}
-      if (!banner) { banner = el('div', 'position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:9998;background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:20px;padding:14px 22px;font:600 18px Fredoka,"Trebuchet MS",system-ui,sans-serif;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.3)', 'One moment\u2026 getting the picture back'); banner.setAttribute('role', 'status'); document.body.appendChild(banner); }
+      if (!banner) { banner = el('div', 'position:fixed;inset:0;z-index:9998;background:#cfe3e6;display:flex;align-items:center;justify-content:center;transition:opacity .3s', '');
+        banner.appendChild(el('div', 'background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:20px;padding:14px 22px;font:600 18px Fredoka,"Trebuchet MS",system-ui,sans-serif;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.3)', 'One moment\u2026 getting the picture back'));
+        banner.setAttribute('role', 'status'); document.body.appendChild(banner); }
       clearInterval(lostT); let shown = 0; lostT = setInterval(() => { if (!document.hidden && ++shown >= 8) { clearInterval(lostT); if (S.lost) { if (banner) { banner.remove(); banner = null; } S.fail('lost'); } } }, 1000);   // 8 seconds in view
     });
-    cv.addEventListener('webglcontextrestored', () => { S.lost = false; clearInterval(lostT); if (banner) { banner.remove(); banner = null; } if (S.failed === 'lost') S.hide(); });
+    cv.addEventListener('webglcontextrestored', () => {
+      S.lost = false; S.restores++; clearInterval(lostT); if (S.failed === 'lost') S.hide();
+      for (const fn of restoreFns) { try { fn(); } catch (e) { S.errors.push('restore: ' + String(e && e.message || e)); } }
+      setTimeout(veilOff, 450);   // three.js rebuilds everything on the first frames after this; the veil lifts once they are drawn
+    });
   }
 
   /* ---------- should this frame be drawn? ---------- */
@@ -102,8 +128,8 @@
     return most;
   }
   S.draw = function (now) {
-    if (S.lost || document.hidden) return false;
-    if (!document.querySelector('.ov.on:not(#catch):not(#boot)')) { cover = 0; coverT = -1e9; lastDraw = now; return true; }   // nothing in the way: every frame, at once
+    S.open = false; if (S.lost || document.hidden) return false;
+    if (!document.querySelector('.ov.on:not(#catch):not(#boot)')) { cover = 0; coverT = -1e9; lastDraw = now; S.open = true; return true; }   // nothing in the way: every frame, at once
     if (now - coverT > 250) { coverT = now; cover = measure(); }
     if (!cover) { lastDraw = now; return true; }
     if (cover >= .8) { if (now - lastDraw < 500) return false; lastDraw = now; return true; }      // almost nothing of the island shows: two frames a second
@@ -202,7 +228,7 @@
       if (kind === 'nook') { score('nook', id, this.myName(), Date.now(), { meta: { nook: d.nook, look: d.look, cabin: d.cabin, charm: d.charm } }); score('charm', id, this.myName(), d.charm); }
       if (kind === 'find') { if (d.first) score('finds', id, this.myName(), d.count); if (d.first && d.find.rarity >= 4) post('loot', `found a ${RARE[d.find.rarity]} ${d.find.name}!`); }
       if (kind === 'donateF' && d.count === d.total) post('boss', 'filled the museum\u2019s whole cabinet of curiosities!');
-      if (kind === 'fam') score('famtank', id, this.myName(), d.ids.length, { meta: { ids: d.ids } });
+      if (kind === 'fam') score('famtank', id, this.myName(), d.ids.length, { meta: { ids: d.ids, gold: d.gold || [] } });
       if (kind === 'questN') score(d.board, id, this.myName(), d.n);
       if (kind === 'quest') post('act', `helped finish the family quest: ${d.text}!`);
       if (kind === 'bestie') post('level', `became best friends with ${d.who}. 💛`);
@@ -213,6 +239,13 @@
       if (kind === 'tags') score('tags', id, this.myName(), Date.now(), { meta: { tags: d.tags, got: d.got } });
       if (kind === 'haul') post('act', `hauled the shared net with ${String(d.who).slice(0, 24)} during the ${d.fish} run! 🥅`);
       if (kind === 'derbyWin') post('boss', `won the fishing derby with ${d.pts} points!`);
+      /* the economy stage: family projects, collector's seals, home steps */
+      if (kind === 'proj') { score('proj', id, this.myName(), Math.max(0, Math.round(d.value) || 0), { meta: { g: d.g || {} } }); if (d.given != null) score('fund', id, this.myName(), Math.max(0, Math.round(d.given) || 0)); }
+      if (kind === 'fund') score('fund', id, this.myName(), Math.max(0, Math.round(d.n) || 0));
+      if (kind === 'projDone') post('act', `finished the ${String(d.name).slice(0, 40)} with the family!`);
+      if (kind === 'seals') score('seals', id, this.myName(), Math.max(0, Math.round(d.n) || 0));
+      if (kind === 'sealLine') post('level', `completed the ${String(d.name).slice(0, 40)} collection!`);
+      if (kind === 'home') post('level', `added ${String(d.name).slice(0, 40)} to their home.`);
     },
     async board(board, limit = 20) { return (await Hub.board(GAME, board, false, limit)) || []; },
     /* the family's biggest of one species: { user_id, name, value } or null */
@@ -224,7 +257,22 @@
     /* everyone's gifts to the family aquarium: [{ user_id, name, ids }] */
     async family() {
       const rows = (await Hub.board(GAME, 'famtank', false, 50)) || [];
-      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, ids: (r.meta && r.meta.ids) || [] }));
+      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, ids: (r.meta && r.meta.ids) || [], gold: (r.meta && r.meta.gold) || [] }));
+    },
+    /* everyone's gifts to the family projects (projects.js): [{ user_id, name, value, g: { projectId: { s: shells, i: { thingId: n } } } }], unchecked */
+    async projRows() {
+      const rows = (await Hub.board(GAME, 'proj', false, 50)) || [];
+      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, value: Number(r.value) || 0, g: (r.meta && r.meta.g) || {} }));
+    },
+    /* "Given to the island": what each player gave to the old Island Fund plus project shells: [{ user_id, name, n }] */
+    async fundRows() {
+      const rows = (await Hub.board(GAME, 'fund', false, 50)) || [];
+      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, n: Number(r.value) || 0 }));
+    },
+    /* collector's seals per player: [{ user_id, name, n }] */
+    async sealRows() {
+      const rows = (await Hub.board(GAME, 'seals', false, 50)) || [];
+      return rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero, n: Number(r.value) || 0 }));
     },
     /* everyone's tagged fish (kin.js): [{ user_id, name, tags, got }], unchecked: kin.js checks every field */
     async tagRows() {

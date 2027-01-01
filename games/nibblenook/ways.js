@@ -13,7 +13,8 @@
    Exposes window.NNWays = { init(X), frozen(), lantern(), holes(), dbg }. */
 (function () {
   /* ---------------- numbers to tune (first guesses) ---------------- */
-  const FLY_PRICE = 1200, LAN_PRICE = 900;
+  const FLY_PRICE = 3000, LAN_PRICE = 2500;   // only used if the economy table is missing: the real prices come from X.cost('kit:fly' | 'kit:lantern')
+  const kitCost = id => { const n = X.cost ? X.cost('kit:' + id) : null; return n == null ? (id === 'fly' ? FLY_PRICE : LAN_PRICE) : n; };
   const BOOST = { fly: 3, ice: 2, lantern: 2.5 };      // how much likelier a way's own fish (rarity 1 to 3) are in that way's rolls
   // fly
   const FLY_SWEEP = [1.25, 1.1, .95];                  // seconds for the feather to cross the bar, for flick 1, 2, 3
@@ -22,6 +23,7 @@
   const FLY_RISE = .55;                                // chance that a surface feeder rises by a soft landing
   const FLY_DRAW = 8;                                  // the nearest fish within this of the fly swims straight to it
   // ice
+  const ICE_TILE = 5.5, ICE_FAR = 110;                 // one tile of the ice picture covers this many units; the ice is only drawn within this distance of its shore
   const CUT_T = 1.4;                                   // seconds of holding to cut a hole
   const HOLE_MAX = 2, HOLE_LIFE = 240;                 // holes at a time; seconds before one freezes over
   const HOLE_NEAR = 2.1;                               // "Drop line" within this of a hole
@@ -44,7 +46,8 @@
   const kit = () => { const s = X.save; if (!s.kit || typeof s.kit !== 'object') s.kit = {}; return s.kit; };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const turn = (from, to) => { let d = to - from; while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832; return d; };
-  const isIce = t => t === 'pond' || t === 'lake';
+  let ICE = { pond: 1, lake: 1 }, PONDS = [];          // the still fresh waters that freeze: whatever the world lists in PONDS (the hot spring is not one, and never freezes)
+  const isIce = t => !!ICE[t];
   const quiet = () => !G.started || G.area !== 'island' || G.interior || X.uiOpen() || G.view || G.photo || G.deco;
 
   /* one roll that may include this way's own fish (and only for this one call) */
@@ -121,15 +124,15 @@
         if (w && w.type === tg.w.type && w.depth > .4) { const s = X.makeShadow(x, z, w, f); s.fly = 1; G.shadows.push(s); X.surfaceRing(x, w.y, z, 1.3); break; }
       }
     }
-    X.startCast(tg); if (G.fish) G.fish.fly = 1;
+    X.startCast(tg); if (G.fish) G.fish.laid = 1;
     X.toast('🪶 A soft landing…', 1500);
   }
   function flyUpdate(dt) {
     const F = G.fish;
-    if (F && F.fly === 1 && F.state === 'wait' && F.wait > .7 && !F.target) {      // the nearest fish swims straight to a well-laid fly
+    if (F && F.laid === 1 && F.state === 'wait' && F.wait > .7 && !F.target) {      // the nearest fish swims straight to a well-laid fly
       let best = null, bd = FLY_DRAW;
       for (const s of G.shadows) { if (s.state !== 'swim' || s.water !== F.water) continue; const d = Math.hypot(s.x - F.tg.x, s.z - F.tg.z) - (s.fly ? 3 : 0); if (d < bd) { bd = d; best = s; } }
-      if (best) { best.state = 'approach'; F.target = best; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 2); F.fly = 2; }
+      if (best) { best.state = 'approach'; F.target = best; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 2); F.laid = 2; }
     }
     if (!fly) return;
     if (quiet() || G.fish || Math.hypot(G.px - fly.px, G.pz - fly.pz) > .35) { flyStop(); return; }
@@ -147,7 +150,8 @@
   /* ================= 2. ice fishing ================= */
   let frozen = false, iceMeshes = null, iceMat = null, blocked0 = null, walkH0 = null, cut = null, auger = null, jig = null, holeGeo = null, rimGeo = null, edgeGeo = null, edgeMat = null, holeMat = null, rimMat = null;
   const holes = [], spot = { x: 0, z: 0, y: 0, type: '' };
-  function iceW(x, z) { const w = Wd.waterAt(x, z); return w && isIce(w.type) ? w : null; }
+  function byIce(x, z) { for (const P of PONDS) { const dx = x - P.x, dz = z - P.z, r = P.r + 1.5; if (dx * dx + dz * dz < r * r) return P; } return null; }   // a cheap test first: most of the island is nowhere near ice
+  function iceW(x, z) { if (!byIce(x, z)) return null; const w = Wd.waterAt(x, z); return w && isIce(w.type) ? w : null; }
   function iceTex() {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
     const gr = g.createRadialGradient(128, 128, 20, 128, 128, 180); gr.addColorStop(0, '#cfe8f6'); gr.addColorStop(1, '#e6f4fb'); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
@@ -157,12 +161,12 @@
     for (let i = 0; i < 9; i++) { let x = r() * 256, y = r() * 256, a = r() * 6.28; g.strokeStyle = i % 3 ? 'rgba(120,170,205,.55)' : 'rgba(255,255,255,.8)'; g.lineWidth = i % 3 ? 1.2 : 1.8; g.beginPath(); g.moveTo(x, y);
       for (let k = 0; k < 6; k++) { a += (r() - .5) * 1.3; x += Math.cos(a) * (10 + r() * 18); y += Math.sin(a) * (10 + r() * 18); g.lineTo(x, y); if (r() < .3) { g.lineTo(x + Math.cos(a + 1.2) * 12, y + Math.sin(a + 1.2) * 12); g.moveTo(x, y); } } g.stroke(); }   // cracks
     for (let i = 0; i < 14; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(r() * 256, r() * 256, 8 + r() * 22, 1.2, -.6, 0, 6.3); g.fill(); }   // a few shiny streaks
-    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(2, 2); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t;
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(1, 1); if ('colorSpace' in t) t.colorSpace = T.SRGBColorSpace; return t;
   }
   function buildIce() {
     iceMat = new T.MeshPhongMaterial({ map: iceTex(), color: '#f2faff', specular: '#9fc4dc', shininess: 70, transparent: true, opacity: 0, depthWrite: false });
     iceMeshes = [];
-    for (const P of [Wd.POND, Wd.LAKE]) { if (!P) continue; const g = new T.CircleGeometry(P.r + 1.3, 40); g.rotateX(-Math.PI / 2); const m = new T.Mesh(g, iceMat); m.position.set(P.x, P.y + .06, P.z); m.renderOrder = 3; m.receiveShadow = true; m.visible = false; X.island.add(m); iceMeshes.push(m); }
+    for (const P of PONDS) { const R = P.r + 1.3, g = new T.CircleGeometry(R, 40), uv = g.attributes.uv, k = 2 * R / ICE_TILE; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k); g.rotateX(-Math.PI / 2); const m = new T.Mesh(g, iceMat); m.position.set(P.x, P.y + .06, P.z); m.renderOrder = 3; m.receiveShadow = true; m.visible = false; m.userData.P = P; X.island.add(m); iceMeshes.push(m); }
     holeGeo = new T.CircleGeometry(.5, 20); holeGeo.rotateX(-Math.PI / 2); rimGeo = new T.RingGeometry(.47, .7, 20); rimGeo.rotateX(-Math.PI / 2); edgeGeo = new T.RingGeometry(.69, .77, 20); edgeGeo.rotateX(-Math.PI / 2); edgeMat = new T.MeshBasicMaterial({ color: '#8fb6cf', transparent: true, opacity: .8, depthWrite: false });
     holeMat = new T.MeshBasicMaterial({ color: '#0b2233', transparent: true, depthWrite: false }); rimMat = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .95, depthWrite: false });
     auger = new T.Group();
@@ -183,9 +187,15 @@
       cutStop(); jig = null; while (holes.length) dropHole(holes[0]);
       const w = G.area === 'island' && iceW(G.px, G.pz);
       if (w && w.depth > .3) {                                    // standing out on the ice as it melts: hop back to the bank
-        const P = Math.hypot(G.px - Wd.POND.x, G.pz - Wd.POND.z) < Math.hypot(G.px - Wd.LAKE.x, G.pz - Wd.LAKE.z) ? Wd.POND : Wd.LAKE;
-        let dx = G.px - P.x, dz = G.pz - P.z; const d = Math.hypot(dx, dz); if (d < .1) { dx = -1; dz = 0; } else { dx /= d; dz /= d; }
-        for (let r = d; r < P.r + 5; r += .25) { const x = P.x + dx * r, z = P.z + dz * r; if (!blocked0(x, z)) { G.px = x; G.pz = z; G.py = walkH0(x, z); break; } }
+        const P = byIce(G.px, G.pz) || PONDS[0]; let done = false, wade = null;
+        const a0 = P ? Math.atan2(G.pz - P.z, G.px - P.x) : 0, d = P ? Math.hypot(G.px - P.x, G.pz - P.z) : 0;
+        /* straight out from the middle is the nearest bank of a round pond; if a tree or rock stands there, fan out to either side */
+        if (P) for (let k = 0; k < 13 && !done; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * .26, dx = Math.cos(a), dz = Math.sin(a);
+          for (let r = k ? P.r - 1 : d; r < P.r + 6; r += .25) { const x = P.x + dx * r, z = P.z + dz * r; if (blocked0(x, z)) { if (r > P.r) break; continue; }
+            if (Wd.waterAt(x, z)) { if (!wade) wade = [x, z]; continue; }
+            G.px = x; G.pz = z; G.py = walkH0(x, z); done = true; break; }
+        }
+        if (!done && wade) { G.px = wade[0]; G.pz = wade[1]; G.py = walkH0(G.px, G.pz); }   /* no dry step anywhere: the shallows will do */
         if (G.started) X.toast('The ice is melting! You hop back to the bank.', 3000);
       }
     }
@@ -196,7 +206,7 @@
     Wd.blocked = function (x, z, fromY) {
       if (frozen && G.area === 'island' && Math.abs(x - G.px) < 1 && Math.abs(z - G.pz) < 1) {
         const w = iceW(x, z);
-        if (w && !Wd.deckAt(x, z)) { for (const c of Wd.COLLIDERS) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; } for (const h of holes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; return false; }
+        if (w && !Wd.deckAt(x, z)) { for (const c of (Wd.collidersNear ? Wd.collidersNear(x, z, 0) : Wd.COLLIDERS)) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; } for (const h of holes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; return false; }
       }
       return blocked0(x, z, fromY);
     };
@@ -281,7 +291,7 @@
   function iceUpdate(dt, c) {
     /* a brand-new angler learns at the pond, so it stays open water until their first three fish are caught */
     setFrozen(c.season === 3 && X.save.stats.caught >= 3);
-    if (iceMat) { const want = frozen ? .9 : 0; iceMat.opacity += (want - iceMat.opacity) * Math.min(1, dt * 1.5); const vis = iceMat.opacity > .02; for (const m of iceMeshes) m.visible = vis; if (vis) rimMat.opacity = .95; }
+    if (iceMat) { const want = frozen ? .9 : 0; iceMat.opacity += (want - iceMat.opacity) * Math.min(1, dt * 1.5); const vis = iceMat.opacity > .02; for (const m of iceMeshes) { const P = m.userData.P; m.visible = vis && G.area === 'island' && Math.hypot(G.px - P.x, G.pz - P.z) < P.r + ICE_FAR; } if (vis) rimMat.opacity = .95; }
     if (!frozen) return;
     if (G.area === 'island' && !G.fish && iceW(G.px, G.pz)) G.fishCred = Math.max(G.fishCred || 0, 1);   // (keeps the "walk along the water" hint quiet out on the ice)
     for (let i = holes.length - 1; i >= 0; i--) { const h = holes[i]; if (!(G.fish && G.fish.ice === h)) h.life -= dt; const k = Math.min(1, Math.max(0, h.life / 5)); h.g.scale.setScalar(.25 + k * .75); if (h.life <= 0) dropHole(h); }
@@ -354,7 +364,7 @@
       if (d > LAN_R * .55) s.dir += turn(s.dir, Math.atan2(dz, dx)) * Math.min(1, dt * 2.5);
     }
     lan.next -= dt;
-    if (lan.next <= 0) {
+    if (lan.next <= 0 && !G.running) {
       lan.next = rnd(LAN_EVERY[0], LAN_EVERY[1]);
       if (inside < LAN_MAX) for (let k = 0; k < 5; k++) {
         const a = Math.random() * 6.2832, r = LAN_R + 1.5 + Math.random() * 2, x = lan.x + Math.cos(a) * r, z = lan.z + Math.sin(a) * r, w = X.okWater(x, z);
@@ -366,17 +376,20 @@
 
   /* ================= Barnaby's shelf ================= */
   function shopHTML() {
-    const k = kit(), s = X.save.shells;
-    const row = (id, icon, name, text, price) => `<div class="row"><div class="wayic">${icon}</div><div class="grow"><b>${name}${k[id] ? ' <span class="tag2">Yours</span>' : ''}</b><small>${text}</small></div>${k[id] ? '' : `<button class="btn p" data-way="${id}" ${s < price ? 'disabled' : ''}>🐚 ${price.toLocaleString()}</button>`}</div>`;
+    const k = kit(), E = X.ECON || {}, opens = id => ((E.NEEDS || {})['kit:' + id] || {}).opens || '';
+    const need = id => { const key = 'kit:' + id, t = X.needText ? X.needText(key) : ''; return t ? `<span class="need${X.meets(key) ? ' ok' : ''}">Needs ${t}.</span>` : ''; };
+    const row = (id, icon, name, text) => { const price = kitCost(id); return `<div class="row"><div class="wayic">${icon}</div><div class="grow"><b>${name}${k[id] ? ' <span class="tag2">Yours</span>' : ''}</b><small>${text}${opens(id) ? ' <i>Opens: ' + opens(id).charAt(0).toLowerCase() + opens(id).slice(1) + '</i>' : ''}${k[id] ? '' : need(id)}</small></div>${k[id] ? '' : `<button class="btn p" data-way="${id}" ${X.wallet.canPay(price) ? '' : 'disabled'}>${X.wallet.label(price)}</button>`}</div>`; };
+    const iceNeeds = X.needs ? X.needs('way:ice').filter(n => !n.ok && n.text) : [], iceSay = iceNeeds.length ? `<span class="need">Needs ${iceNeeds.map(n => n.text).join(' and ')}.</span>` : (X.needs ? '<span class="need ok">The ice is in now.</span>' : '');
     return '<p>Three more ways to fish. Each has a few fish that can be caught no other way.</p>' +
-      row('fly', '🪶', 'Fly Rod kit', 'For the river and the clifftop river. Tap 🪶 Fly by running water, flick in time three times, and the fly lands so softly that the nearest fish swims straight to it.', FLY_PRICE) +
-      row('lantern', '🏮', 'Fishing Lantern', 'For night time. Tap 🏮 at the edge of the sea, the pier, the pond or the lake, and fish gather in its warm light while you wait.', LAN_PRICE) +
-      '<div class="row"><div class="wayic">⛄</div><div class="grow"><b>Ice auger <span class="tag2">Yours</span></b><small>Everybody has one. In winter the pond and the mountain lake freeze: walk out, cut a hole, drop a line and jig gently.</small></div></div>';
+      row('fly', '🪶', 'Fly Rod kit', 'For the river and the clifftop river. Tap 🪶 Fly by running water, flick in time three times, and the fly lands so softly that the nearest fish swims straight to it.') +
+      row('lantern', '🏮', 'Fishing Lantern', 'For night time. Tap 🏮 at the edge of the sea, the pier, the pond or the lake, and fish gather in its warm light while you wait.') +
+      `<div class="row"><div class="wayic">⛄</div><div class="grow"><b>Ice auger <span class="tag2">Yours</span></b><small>Everybody has one. In winter the pond and the mountain lake freeze: walk out, cut a hole, drop a line and jig gently.${iceSay}</small></div></div>`;
   }
   function shopClick(e, rerender) {
-    const b = e.target.closest('[data-way]'); if (!b) return; const id = b.dataset.way, price = id === 'fly' ? FLY_PRICE : LAN_PRICE, k = kit(), save = X.save;
-    if ((id !== 'fly' && id !== 'lantern') || k[id] || save.shells < price) return;
-    save.shells -= price; k[id] = 1; X.writeSave(); X.AU.sfx('coin'); rerender();
+    const b = e.target.closest('[data-way]'); if (!b) return; const id = b.dataset.way, k = kit();
+    if ((id !== 'fly' && id !== 'lantern') || k[id] || b.disabled) return;
+    if (!X.wallet.pay(kitCost(id), 'kit', b)) return;
+    k[id] = 1; X.writeSave(); X.AU.sfx('coin'); rerender();
     X.toast(id === 'fly' ? '🪶 A Fly Rod kit! Stand by the river and tap 🪶 Fly.' : '🏮 A Fishing Lantern! Take it to the water’s edge after dark.', 4000);
   }
 
@@ -391,7 +404,7 @@
   }
   function firstTime(k, idle) {
     if (!idle || G.guide || (X.save.stats.caught || 0) < 3 || G.speed > .1) return;
-    if (frozen && !k.si) { for (const P of [Wd.POND, Wd.LAKE]) if (P && Math.hypot(G.px - P.x, G.pz - P.z) < P.r + 2.5) { k.si = 1; X.writeSave();
+    if (frozen && !k.si) { for (const P of PONDS) if (Math.hypot(G.px - P.x, G.pz - P.z) < P.r + 2.5) { k.si = 1; X.writeSave();
       X.say('Tuck', 'The water has frozen right over, and the ice is good and thick. Walk out on it, hold the button to cut a hole, then drop a line and give it a gentle jig whenever the ring grows wide.'); return; } }
     if (k.fly && !k.sf && flyWater()) { k.sf = 1; X.writeSave();
       X.say('Barnaby', 'Running water! Just the place for your fly rod. Tap 🪶 Fly, then flick each time the feather crosses the gold: three good flicks in a row and the fly lands soft as a leaf.'); return; }
@@ -403,9 +416,11 @@
     frozen: () => frozen, lantern: () => lan, holes: () => holes,
     init(x) {
       X = x; G = X.G; Wd = X.Wd; T = window.THREE; if (!T || !Wd || !X.island || !X.addMod) return;
+      PONDS = (Wd.PONDS || [Object.assign({ type: 'pond' }, Wd.POND), Object.assign({ type: 'lake' }, Wd.LAKE)]).filter(P => P && isFinite(P.x) && isFinite(P.r) && P.type); ICE = {}; for (const P of PONDS) ICE[P.type] = 1;
       buildUI(); buildLantern(); patchWorld();
       X.addMod('weight', (v, c) => { if (rolling) return c.f.need === rolling && c.f.rarity < 4 ? v * BOOST[rolling] : v; if (frozen && isIce(c.water)) return 0; });
-      X.addMod('free', v => v || lanLit()); X.addMod('cap', v => lanLit() ? v + 2 : v);
+      X.addMod('free', v => v || (lanLit() && !G.running)); X.addMod('cap', v => lanLit() ? v + 2 : v);
+      X.on('scared', s => { if (lan && s && s.lan) lan.next = Math.max(lan.next, LAN_EVERY[1]); });
       X.on('cast', tg => { if (frozen && !ownCast && tg && tg.w && isIce(tg.w.type)) { X.stopFishing(true); X.toast('It’s frozen solid! Walk out on the ice and cut a hole to fish here.', 3200); } });
       X.shopTabs.push({ k: 'ways', n: 'Ways', render: shopHTML, click: shopClick });
       X.hooks.interact.push(() => {

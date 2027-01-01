@@ -71,6 +71,14 @@
     if (c.part === 'night') return { ok: false, why: 'It\u2019s too dark to see anything down there now. Come back when it\u2019s light.' };
     return { ok: true };
   }
+  /* when the cove next opens, in plain words (for the rack and for X.needText('area:snorkel')) */
+  const realSpan = m => m < 2 ? 'a minute or so' : m < 60 ? `about ${Math.round(m / 5) * 5 || m} minutes` : `about ${Math.round(m / 60)} hour${Math.round(m / 60) > 1 ? 's' : ''}`;
+  function nextOpen(c) {
+    c = c || X.clock(); if (canGo(c).ok) return 'open now'; const dayMin = (X.DAY_MS || 20400000) / 60000;
+    if (c.season === 3) { const d = Math.max(1, 8 - (c.dayOfSeason || 1)); return `spring is ${d === 1 ? 'one island day' : d + ' island days'} away, ${realSpan(Math.max(1, (d - (c.hour || 0) / 24)) * dayMin)}`; }
+    if (c.part === 'night') { const h = ((5 - (c.hour || 0)) % 24 + 24) % 24; return `morning comes in ${realSpan(Math.max(1, h * dayMin / 24))}`; }
+    return 'the weather may turn with the next part of the day';
+  }
   const unlocked = () => { const s = X.save; return !!s && s.stats && s.stats.caught >= UNLOCK; };
   const snaps = () => { const s = X.save; if (!s.snaps || typeof s.snaps !== 'object') s.snaps = {}; return s.snaps; };
   const kinds = () => Object.keys(snaps()).filter(id => X.BYID[id] || X.FINDS[id]).length;
@@ -85,11 +93,13 @@
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
   }
   function findSpot() {
-    const Wd = X.Wd, s = Wd.SPOTS.reef; if (!s) return null;
-    for (const [dx, dz] of [[-3, 3.2], [-3, -3.2], [-3.6, 2.4], [-3.6, -2.4], [-4.2, 3], [-4.2, -3], [-3.2, 0], [-4.5, 0]]) {
-      const x = s.x + dx, z = s.z + dz, h = Wd.H(x, z);
-      if (!Wd.waterAt(x, z) && h > .2 && h < 2.5 && !Wd.blocked(x, z, Wd.walkH(x, z))) return { x, z, y: h };
-    }
+    /* The rack stands at SPOTS.snorkel (or, on a world without one, on the beach beside SPOTS.reef), on the nearest dry, open sand.
+       Which way the beach faces is worked out from where the reef lies, so it suits a cove on any shore. */
+    const Wd = X.Wd, S = Wd.SPOTS, reef = Wd.REEF || S.reef, s = S.snorkel || S.reef; if (!s || !reef) return null;
+    let sx = reef.x - s.x, sz = reef.z - s.z; const sl = Math.hypot(sx, sz) || 1; sx /= sl; sz /= sl;          // seaward
+    const ok = (x, z) => { const h = Wd.H(x, z); return !Wd.waterAt(x, z) && h > .2 && h < 2.5 && !Wd.blocked(x, z, Wd.walkH(x, z)) && !(Wd.deckAt && Wd.deckAt(x, z)); };
+    const cands = [[0, 0]]; for (let back = S.snorkel ? .8 : 3; back <= 7; back += .8) for (const side of [0, 1.6, -1.6, 3.2, -3.2]) cands.push([back, side]);   // step inland, then along the beach
+    for (const [back, side] of cands) { const x = s.x - sx * back - sz * side, z = s.z - sz * back + sx * side; if (ok(x, z)) return { x, z, y: Wd.H(x, z), sx, sz, ok }; }
     return null;
   }
   function buildRack() {
@@ -417,7 +427,7 @@
   function milestones() {
     const s = X.save, k = kinds(), t3 = threes(); let m = s.snapM | 0;
     for (const [bit, nk, n3, shells, charm, text] of MILES) {
-      if (m & bit) continue; if ((nk && k < nk) || (n3 && t3 < n3)) continue; m |= bit; s.snapM = m; s.shells += shells;
+      if (m & bit) continue; if ((nk && k < nk) || (n3 && t3 < n3)) continue; m |= bit; s.snapM = m; X.wallet.earn(shells, 'gift');
       let extra = ''; if (charm && window.NNTackle && NNTackle.giveCharm) { try { const nm = NNTackle.giveCharm(); if (nm) extra = ' and a rod charm'; } catch (e) {} }
       X.AU.sfx('rare'); X.toast(`📷 Snapshot Book: ${text}! A gift of 🐚 ${shells.toLocaleString()}${extra}.`, 4200); X.writeSave(true);
     }
@@ -473,7 +483,7 @@
   /* ================= in and out ================= */
   function ask() {
     const c = X.clock(), ok = canGo(c);
-    if (!ok.ok) { X.say('Coral Cove', ok.why, [{ t: 'OK', p: true }]); return; }
+    if (!ok.ok) { const n = nextOpen(c); X.say('Coral Cove', ok.why + '\n' + n.charAt(0).toUpperCase() + n.slice(1) + '.', [{ t: 'OK', p: true }]); return; }
     X.say('Coral Cove', kinds() ? 'The water is clear and calm. Slip on the mask and take your camera down to the reef?' : 'A mask, flippers and a little waterproof camera. The reef is just off the beach. Fancy a swim to photograph the fish? You can come back up whenever you like.',
       [{ t: 'Go snorkelling', p: true, go: enter }, { t: 'Not now' }]);
   }
@@ -556,10 +566,12 @@
     init(x) {
       X = x; G = X.G; T = window.THREE; if (!T || !X.Wd || !X.Wd.SPOTS || !X.island) return;
       spot = findSpot();
-      if (spot) { rack = new T.Group(); const rk = buildRack(); rk.position.set(spot.x, spot.y, spot.z); rk.rotation.y = -Math.PI / 2; rack.add(rk); rack.visible = false; X.island.add(rack);
+      if (spot) { rack = new T.Group(); const rk = buildRack(); rk.position.set(spot.x, spot.y, spot.z); rk.rotation.y = Math.atan2(spot.sx, spot.sz) - Math.PI; rack.add(rk); rack.visible = false; X.island.add(rack);
         /* a towel laid on the sand, following the slope of the beach */
-        const H = X.Wd.H, tx = spot.x - 1.5, tz = spot.z + (spot.z > X.Wd.SPOTS.reef.z ? 1.5 : -1.5), tw = new T.Mesh(new T.PlaneGeometry(1.1, 1.8), new T.MeshLambertMaterial({ map: stripes('#5ab6c8', '#fff6e4', 7, true) }));
+        let tx = spot.x - spot.sx * 1.5 - spot.sz * 1.5, tz = spot.z - spot.sz * 1.5 + spot.sx * 1.5; if (!spot.ok(tx, tz)) { tx = spot.x - spot.sx * 1.5 + spot.sz * 1.5; tz = spot.z - spot.sz * 1.5 - spot.sx * 1.5; }   /* a step inland and to one side, whichever side is dry */
+        const H = X.Wd.H, tw = new T.Mesh(new T.PlaneGeometry(1.1, 1.8), new T.MeshLambertMaterial({ map: stripes('#5ab6c8', '#fff6e4', 7, true) }));
         const nrm = new T.Vector3(H(tx - .4, tz) - H(tx + .4, tz), .8, H(tx, tz - .4) - H(tx, tz + .4)).normalize(); tw.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), nrm); tw.rotateZ(.5); tw.position.set(tx, H(tx, tz) + .05, tz); tw.receiveShadow = true; rack.add(tw); }
+      if (X.needKind) X.needKind('snorkel', { ok: () => canGo().ok, text: () => { const c = X.clock(); return 'daylight between spring and autumn, in calm weather' + (canGo(c).ok ? '' : ' (' + nextOpen(c) + ')'); } });
       X.hooks.interact.push(() => {
         if (!spot || active || busyT || G.area !== 'island' || G.fish || G.aim || !unlocked()) return null;
         return Math.hypot(G.px - spot.x, G.pz - spot.z) < NEAR ? { label: 'Snorkel', go: ask } : null;
@@ -574,7 +586,7 @@
         if ((scanT -= dt) < 0) { scanT = .14; el.frame.classList.toggle('lock', !uiBusy() && !!subject(false)); }
       });
       X.hooks.marks.push(m => { if (spot && unlocked()) m.push({ x: spot.x, z: spot.z, i: '🤿', n: 'Snorkel', s: .9 }); });
-      X.menuTabs.push({ k: 'snaps', n: 'Snaps', render: bookHTML, click() {} });
+      X.menuTabs.push({ k: 'snaps', n: 'Snaps', tab: 'coll', chip: 'Snaps', order: 60, when: () => !X.meets || X.meets('menu:snaps'), render: bookHTML, click() {} });
     }
   };
 })();

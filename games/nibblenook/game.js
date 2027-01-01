@@ -22,17 +22,29 @@
     { name: 'Reef Rod', price: 3500, power: 1.6, zone: .1, blurb: 'Strong line for deep water and heavy fighters.' },
     { name: 'Moonwood Rod', price: 9000, power: 2, zone: .15, blurb: 'Said to be carved from driftwood that glows at night. For legends.' }
   ];
+  const ECON = window.NN_ECON;   // every price, gift and requirement (econdata.js)
+  RODS.forEach((r, i) => { r.price = ECON.cost('rod:' + i); });
   const HIGH = .76;   // the camera sits high above and looks down on the island, like a little diorama
-  const BAIT_PRICE = 30, SPELL_PRICE = 250, BAG_MAX = 20;
+  const BAIT_PRICE = ECON.cost('bait'), BAIT5_PRICE = ECON.cost('bait5'), SPELL_PRICE = ECON.cost('spell'), BAG_MAX = 20;
   const DAY_MS = 340 * 60 * 1000;                     // one in-game day = 5 h 40 min real time: not a neat slice of 24 h, so day parts and seasons drift through everyone's habits (was 6 h)
   const PARTS = ['morning', 'day', 'evening', 'night'], PART_NAME = { morning: 'Morning', day: 'Midday', evening: 'Evening', night: 'Night' };
   const WX_ICON = { sunny: '☀️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', fog: '🌫️', snow: '❄️' };
   const RAR = ['Common', 'Uncommon', 'Rare', 'Very rare', 'Legendary'];
   const VILLAGERS = [
-    { id: 'pip', name: 'Pip', kind: 'frog', home: [-4, -4], hello: 'Ribbit! Oh, hi! Have you been fishing today?' },
-    { id: 'marigold', name: 'Marigold', kind: 'duck', home: [16, 14], hello: 'Why hello, dear! Lovely day for the water, isn\u2019t it?' },
-    { id: 'tuck', name: 'Tuck', kind: 'turtle', home: [-20, 16], hello: 'Mm... hello there. No rush. Never any rush.' }
+    { id: 'pip', name: 'Pip', kind: 'frog', home: null, hello: 'Ribbit! Oh, hi! Have you been fishing today?' },
+    { id: 'marigold', name: 'Marigold', kind: 'duck', home: null, hello: 'Why hello, dear! Lovely day for the water, isn\u2019t it?' },
+    { id: 'tuck', name: 'Tuck', kind: 'turtle', home: null, hello: 'Mm... hello there. No rush. Never any rush.' }
   ];
+  { const hs = Wd.SPOTS.homes || {}, pz = Wd.SPOTS.plaza; for (const v of VILLAGERS) { const h = hs[v.id] || pz; v.home = [h.x, h.z]; } }   // every position comes from the world's SPOTS
+  const SPEED = Wd.SPEED || 5.2;   // walking speed, units a second
+  /* Running: quick travel that scatters fish (bugs are finds.js's business). `scare` = chance a second that a fish bolts,
+     at the edge of `scareR` and right beside you; `quiet` = seconds a scared stretch stays empty; `back` = seconds before a
+     special fish (a sign, the one that got away, a tagged fish) returns to its spot. */
+  const RUN = { mul: 1.9, scareR: 9, scare: [.7, 9], quiet: 14, back: 16, cam: 1.5, lean: .2, step: 1.4, legs: 1.75 };
+  /* Calm water: how many fish swim near you at once (`bait` with bait on the water), how many a pond keeps, steps of
+     walking that earn one new fish and how many can be saved up, seconds between arrivals, how far apart they keep, and how far
+     from you they turn up (`ring`: with so few fish, each should be within a cast or a short stroll). */
+  const CALM = { near: 2, bait: 4, pond: 1, walk: 9, saved: 2, gap: [3, 7], apart: 6, ring: [5, 16], roam: 5 };
   const chat = (id, base) => window.NNChatter ? NNChatter.line(id, base) : base;   // islander small talk (chatter.js)
   const SAYS = ['👋', '😊', '❤️', '🎣', 'Nice catch!', 'Over here!', 'Come see!', 'What a day!', 'Good night!', 'Hehe'];
 
@@ -40,10 +52,35 @@
   const cv = $('cv');
   const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   R.outputColorSpace = THREE.SRGBColorSpace; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-  let quality = localStorage.getItem('nibblenook-quality') || (TOUCH ? 'low' : 'high');
+  /* ---- the picture: Auto / Best / Lighter (see "picture quality" below the renderer for the automatic part) ----
+     Five rungs, best first. Each rung keeps everything the one above it dropped.
+       0 best       soft shadows, the far view, all the grass and flowers, up to 2 device pixels a point
+       1            no shadows (one whole extra drawing of the scene saved every frame)
+       2 balanced   the world's 'low': shorter view, half the grass, fewer squares of ground alive; up to 1.5 pixels a point
+       3 lighter    up to 1.15 pixels a point, fewer squares still, islanders and family drawn only when nearer
+       4 lightest   1 pixel a point, a slightly shorter view again, thin grass, islanders nearer still
+     `pr` is only ever a ceiling on devicePixelRatio, exactly as before: a screen is never drawn above its own ratio. */
+  const RUNGS = [
+    { shadow: true, world: 'high', pr: 2, lite: 0, far: 80 },
+    { shadow: false, world: 'high', pr: 2, lite: 0, far: 80 },
+    { shadow: false, world: 'low', pr: 1.5, lite: 0, far: 80 },
+    { shadow: false, world: 'low', pr: 1.15, lite: 1, far: 62 },
+    { shadow: false, world: 'low', pr: 1, lite: 2, far: 48 }];
+  const PIC_KEY = 'nibblenook-pic', AUTO_KEY = 'nibblenook-auto', OLD_Q = 'nibblenook-quality', LIGHTER = 3, AUTO0 = TOUCH ? 2 : 0;
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  /* the old Pretty / Fast switch: a choice that went against the device's default was made by hand, so it is kept as Best or
+     Lighter; anything else (never touched, or put back to the default) becomes Auto */
+  let pic = lsGet(PIC_KEY); if (pic !== 'auto' && pic !== 'best' && pic !== 'lighter') { const old = lsGet(OLD_Q); pic = old === 'high' && TOUCH ? 'best' : old === 'low' && !TOUCH ? 'lighter' : 'auto'; }
+  /* what Auto has learned on this device: r = rung, told / memTold = the one-time lines were said, mem = when the picture was
+     last lost (memory), fail = { rung: [times, when] } rungs that were tried and proved too much, cap = when a frame cap was seen */
+  let au = null; try { au = JSON.parse(lsGet(AUTO_KEY)); } catch (e) {} if (!au || typeof au !== 'object' || !(au.r >= 0 && au.r <= 4)) au = { r: AUTO0 }; au.r |= 0; if (!au.fail || typeof au.fail !== 'object') au.fail = {};
+  let memSess = false, rung = -1;
+  const MEM_DAYS = 14, memOn = () => !!au.mem && Date.now() - au.mem < MEM_DAYS * 864e5;
+  const rungNow = () => { let r = pic === 'best' ? 0 : pic === 'lighter' ? LIGHTER : memOn() ? Math.max(au.r, LIGHTER) : au.r; if (memSess) r = Math.max(r, pic === 'lighter' ? 4 : LIGHTER); return r; };
+  const picSave = () => { lsSet(PIC_KEY, pic); lsSet(AUTO_KEY, JSON.stringify(au)); lsSet(OLD_Q, RUNGS[rungNow()].world); };   // the old key is kept in step: world.js reads it for its very first frame
   const cam = new THREE.PerspectiveCamera(50, 1, .1, 900);
   function resize() {
-    const pr = Math.min(devicePixelRatio || 1, quality === 'high' ? 2 : 1.5);
+    const pr = Math.min(devicePixelRatio || 1, RUNGS[rung < 0 ? rungNow() : rung].pr);
     R.setPixelRatio(pr); R.setSize(innerWidth, innerHeight, false);
     cam.aspect = innerWidth / innerHeight; cam.fov = innerHeight > innerWidth ? 50 : 36; cam.updateProjectionMatrix();
     document.body.classList.toggle('port', innerHeight > innerWidth);
@@ -55,31 +92,145 @@
   { const bx = new THREE.Box3(), sz = new THREE.Vector3(), plain = THREE.Material.prototype.onBeforeCompile; island.updateMatrixWorld(true);
     island.traverse(o => { const m = o.material; if (!o.isMesh || !m || !m.isMeshLambertMaterial || m.transparent || m.onBeforeCompile !== plain) return;
       if (o.isInstancedMesh ? m.map === Wd.TX.tuft : (bx.setFromObject(o).getSize(sz), sz.y > .5 && sz.y < 7 && sz.x < 4 && sz.z < 4)) Wd.fadeable(m); }); }
-  function applyQuality() { R.shadowMap.enabled = quality === 'high' || !TOUCH; const s = quality === 'high' ? 2048 : 1024; const sh = island.children.find(o => o.isDirectionalLight && o.castShadow);
-    if (sh && sh.shadow.mapSize.x !== s) { sh.shadow.mapSize.set(s, s); if (sh.shadow.map) { sh.shadow.map.dispose(); sh.shadow.map = null; } } resize(); }
+  /* ================= picture quality ================= */
+  const sunL = island.children.find(o => o.isDirectionalLight && o.castShadow) || null;
+  let FAR_IN = 74, FAR_OUT = 80;   // islanders and family further off than this are not drawn or animated (the haze has them anyway); nearer on the lightest rungs
+  /* Put a rung on. Shadows go by the sun's own castShadow, so three.js rebuilds the island's shaders without the shadow
+     lookups (switching only renderer.shadowMap.enabled would leave the last shadows frozen on the ground); they are all rebuilt
+     in one go here, at the quiet moment the caller chose, not one by one as things come into view. Rooms have no shadow light,
+     so they only feel the pixel ratio. */
+  function applyQuality() {
+    const to = rungNow(), q = RUNGS[to], was = rung; rung = to;
+    if (Wd.setQuality) Wd.setQuality(q.world); if (Wd.setLite) Wd.setLite(q.lite);
+    FAR_OUT = q.far; FAR_IN = q.far - 6;
+    if (sunL && (sunL.castShadow !== q.shadow || was < 0)) { sunL.castShadow = q.shadow; R.shadowMap.enabled = q.shadow;
+      if (!q.shadow && sunL.shadow.map) { sunL.shadow.map.dispose(); sunL.shadow.map = null; }
+      if (was >= 0 && Wd.warm) Wd.warm(R, cam); }
+    resize(); picSave(); document.body.dataset.pic = pic + to;
+  }
   applyQuality();
+  /* ---- Auto: measure honestly, step down a rung at a time when the island clearly struggles, step up rarely ----
+     Only frames of the open island with nothing in the way are timed (not panels, dialogs, cards, viewers, hidden tabs, the
+     welcome, rooms, nor the seconds after starting, arriving, a room, a burst of ground being built or the picture coming
+     back). Every WIN ms of such frames makes one window; its median is what counts, so single long frames mean nothing. */
+  const PERF = { WIN: 5000, DOWN: [25, 25, 29.5, 35.7], NEED: 2, EASY: 18.6, EASY90: 26, UP: 36, UP_AFTER: 60, CAP: [30, 37], TIGHT: 5, GAIN: .95, MAXCH: 6, BAR_DAYS: 3 };
+  const PF = { buf: new Float32Array(440), n: 0, span: 0, hold: 0, lastS: 0, bad: 0, good: 0, wins: [], log: [], pend: null, quietT: 0, changes: 0, ups: 0, downs: 0, lock: null, probe: null, trial: -1, tell: false, area: '', lx: 0, lz: 0, was: false, fps: 0, med: 0, clean: 0, skipped: 0 };
+  const picLog = (from, to, why) => { PF.log.push({ at: Math.round(performance.now() / 1000), from, to, why }); if (PF.log.length > 40) PF.log.shift(); };
+  const picHold = (now, ms) => { PF.hold = Math.max(PF.hold, now + ms); };
+  const picReset = () => { PF.n = 0; PF.span = 0; PF.bad = 0; PF.good = 0; };
+  const barred = r => { const f = au.fail[r]; return !!f && (f[0] >= 2 || Date.now() - f[1] < PERF.BAR_DAYS * 864e5); };
+  const capSeen = () => !!au.cap && Date.now() - au.cap < 864e5;
+  function picSet(mode) {   // Settings: the player's own choice. Picking Auto again forgets what it had learned and starts from this device's usual rung
+    pic = mode; memSess = false; PF.pend = null; PF.probe = null; PF.lock = null; PF.trial = -1; PF.tell = false; PF.changes = PF.ups = PF.downs = 0; picReset();
+    if (mode === 'auto') au = { r: AUTO0, told: au.told, memTold: au.memTold, fail: {} };
+    const from = rung; applyQuality(); picLog(from, rung, 'chosen in Settings: ' + mode); picHold(performance.now(), 3000);
+  }
+  function picWindow(now) {
+    const a = Array.prototype.slice.call(PF.buf, 0, PF.n).sort((x, y) => x - y), med = a[a.length >> 1], p10 = a[Math.floor(a.length * .1)], p90 = a[Math.floor(a.length * .9)];
+    PF.n = 0; PF.span = 0; PF.med = med; PF.fps = Math.round(1000 / med); PF.wins.push([Math.round(now / 1000), +med.toFixed(1), +p10.toFixed(1), +p90.toFixed(1), rung]); if (PF.wins.length > 24) PF.wins.shift();
+    if (pic !== 'auto' || memSess || PF.pend) return;
+    const tight = p90 - p10 <= PERF.TIGHT, band = med >= PERF.CAP[0] && med <= PERF.CAP[1] && tight;
+    if (PF.probe) {   // the first window after a step down taken at a steady 30 a second: did it help at all?
+      const pb = PF.probe; PF.probe = null;
+      if (band && med > pb.med * PERF.GAIN) { au.cap = Date.now(); PF.lock = 'frame cap'; PF.tell = false; PF.pend = { to: pb.from, why: `still a steady ${PF.fps} a second on the lighter picture (${med.toFixed(1)} ms, was ${pb.med.toFixed(1)}): a frame cap such as Low Power Mode, not the picture; put back`, undo: true }; return; }
+    }
+    if (PF.tell) { PF.tell = false; if (!au.told) { au.told = 1; picSave(); toast('Made the picture a little lighter so the island runs smoothly. You can change this in Settings.', 7000); } }
+    if (PF.lock || PF.changes >= PERF.MAXCH) return;
+    const lim = PERF.DOWN[rung];
+    if (lim && med > lim && !(band && capSeen())) { PF.good = 0; if (++PF.bad >= PERF.NEED) { PF.bad = 0; PF.pend = { to: rung + 1, why: `median ${med.toFixed(1)} ms (${PF.fps} a second) for ${PERF.NEED * PERF.WIN / 1000} s, this rung wants ${Math.round(1000 / lim)}`, med, band }; } return; }
+    PF.bad = 0;
+    if (med < PERF.EASY && p90 < PERF.EASY90) {
+      const need = PF.downs ? PERF.UP_AFTER : PERF.UP;   // one careful step up a session, after a longer calm if this session had to step down
+      if (++PF.good >= need && rung > 0 && !PF.ups && !memOn() && !barred(rung - 1)) { PF.good = 0; PF.pend = { to: rung - 1, why: `comfortable for ${need * PERF.WIN / 1000} s (median ${med.toFixed(1)} ms): trying one rung up`, up: true }; } }
+    else PF.good = 0;
+  }
+  function picApply(now) {
+    const p = PF.pend, from = rung; PF.pend = null; PF.quietT = 0; if (pic !== 'auto' && !p.mem) return;
+    if (p.mem) { if (pic === 'auto') { au.mem = Date.now(); au.r = Math.max(au.r, LIGHTER + (from >= LIGHTER ? 1 : 0)); if (au.r > 4) au.r = 4; } else memSess = true; PF.lock = 'memory'; PF.probe = null; PF.tell = false; }
+    else { au.r = p.to; PF.changes++;
+      if (p.undo) { PF.downs = Math.max(0, PF.downs - 1); }
+      else if (p.up) { PF.ups++; PF.trial = p.to; }
+      else { PF.downs++; if (PF.trial === from) { const f = au.fail[from] || [0, 0]; au.fail[from] = [f[0] + 1, Date.now()]; PF.trial = -1; }   // the rung tried this session proved too much: remembered, not tried again for days (twice: never, until Auto is picked afresh)
+        if (p.band) PF.probe = { from, med: p.med }; PF.tell = true; } }
+    applyQuality(); picLog(from, rung, p.why); picReset(); picHold(now, p.mem ? 6000 : 3000);
+    if (p.mem && !(pic === 'auto' ? au.memTold : PF.memSaid)) { PF.memSaid = true; if (pic === 'auto') { au.memTold = 1; picSave(); }
+      toast(pic === 'auto' ? 'Your device ran short of memory for a moment, so the picture is a little lighter now. You can change this in Settings.' : 'Your device ran short of memory for a moment, so the picture is lighter until you next open the game.', 8000); }
+  }
+  /* a change waits for a quiet moment: not in the welcome, a cast or a fight, a dialog, a card, a viewer or a room change; and
+     the player has been in that calm for a moment (inside a room is best of all: the island is not in view) */
+  function picQuiet() { return G.started && welcomed() && !G.fish && !G.aim && !G.guide && !fading && !uiOpen(); }
+  function perfStep(now, raw, drew) {
+    if (!G.started) return; if (!PF.was) { PF.was = true; picHold(now, 8000); PF.area = G.area; PF.lx = G.px; PF.lz = G.pz; }
+    if (PF.area !== G.area || fading) { PF.area = G.area; picHold(now, 3000); }
+    if (Math.hypot(G.px - PF.lx, G.pz - PF.lz) > 6) picHold(now, 3000); PF.lx = G.px; PF.lz = G.pz;
+    const sm = Wd.streamMs || 0; if (sm > 6) picHold(now, 800);
+    if (raw > 250 || !drew) picHold(now, 1200);
+    if (PF.pend) { if (PF.pend.mem) picApply(now); else if (picQuiet() && now > PF.hold - 1800) { if ((PF.quietT += Math.min(raw, 100)) > (G.interior ? 300 : 1200)) picApply(now); } else PF.quietT = 0; return; }
+    const open = !window.NNSafe || NNSafe.open;
+    if (now < PF.hold || !drew || !open || G.area !== 'island' || sm > .5 || document.hidden || !welcomed() || uiOpen()) { PF.skipped++; return; }
+    if (now - PF.lastS > 20000) picReset(); PF.lastS = now;   // a long gap: what was half measured is stale
+    PF.clean++; PF.buf[PF.n++] = raw; PF.span += raw; if (PF.span >= PERF.WIN && PF.n >= 30 || PF.n >= PF.buf.length) picWindow(now);
+  }
+  /* a picture taken away while the game was in the background says little about this game (phones clear out resting pages);
+     one lost while it was being played is the memory warning */
+  cv.addEventListener('webglcontextlost', () => { PF.lostHid = document.hidden; });
+  cv.addEventListener('webglcontextrestored', () => { picHold(performance.now(), 6000); if (PF.lostHid) { picLog(rung, rung, 'the 3D picture was lost while the game was in the background and came back: nothing changed'); return; } PF.pend = { mem: true, why: 'the 3D picture was lost and came back (the usual sign of memory running short): lighter picture, fewer squares of ground kept' }; });
+  /* When the picture comes back three.js paints every texture again from its own canvas. All of ours keep their canvas, so
+     that is normally exact (tested in every room). The one thing that could come back black is a canvas whose own 2D pixels
+     the device threw away at the same moment: such a texture is dropped, so the thing shows in its flat colour instead.
+     Runs once per return of the picture, over the island and the rooms built so far; nothing per frame. */
+  function texturesBack() {
+    const seen = new Set(), scenes = new Set([island, G.scene]); let dropped = 0;
+    for (const k in X.rooms) { const r = X.rooms[k].room; if (r && r.scene) scenes.add(r.scene); }
+    const gone = t => { if (!t || !t.isCanvasTexture || !t.image || !t.image.getContext) return false; if (seen.has(t)) return t.userData.nnGone === true; seen.add(t);
+      let c2 = null; try { c2 = t.image.getContext('2d'); } catch (e) {} const g = !!(c2 && c2.isContextLost && c2.isContextLost()) || t.image.width === 0 || t.image.height === 0; if (g) t.userData.nnGone = true; return g; };
+    for (const sc of scenes) { if (!sc) continue; if (sc.background && sc.background.isTexture && gone(sc.background)) { sc.background = new THREE.Color(0x10151c); dropped++; }
+      sc.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of ms) for (const slot of ['map', 'alphaMap', 'emissiveMap']) if (m[slot] && gone(m[slot])) { m[slot] = null; m.needsUpdate = true; dropped++; } }); }
+    if (dropped && window.NNSafe && NNSafe.notes) NNSafe.notes.push('picture back: ' + dropped + ' painted surfaces had lost their paint and show a flat colour');
+    return dropped;
+  }
+  if (window.NNSafe && NNSafe.onRestore) NNSafe.onRestore(texturesBack);
+  function picForce(r) { pic = 'auto'; memSess = false; au.r = Math.max(0, Math.min(4, r | 0)); delete au.mem; PF.pend = null; PF.probe = null; PF.lock = 'forced (debug)'; const from = rung; applyQuality(); picLog(from, rung, 'forced (debug)'); }   // NN_DEBUG.rung(n): for measuring a rung; Auto makes no changes of its own afterwards this session
+  const picSub = () => pic === 'best' ? 'Everything on, whatever it costs' : pic === 'lighter' ? 'A softer picture and a shorter view, for a smoother island' : 'Auto: ' + (rung <= 0 ? 'best picture' : rung <= 2 ? 'balanced picture' : 'lighter picture, for a smoother island');
+  function perfInfo() { const q = RUNGS[rung], ci = Wd.chunkInfo ? Wd.chunkInfo() : {}, i = R.info;
+    return { mode: pic, rung, names: ['best', 'no shadows', 'balanced', 'lighter', 'lightest'][rung], settings: Object.assign({}, q), pixelRatio: R.getPixelRatio(), devicePixelRatio: window.devicePixelRatio || 1, canvas: [cv.width, cv.height],
+      fps: PF.fps, medianMs: PF.med, windows: PF.wins.slice(), window: { samples: PF.n, ms: Math.round(PF.span) }, bad: PF.bad, good: PF.good, pending: PF.pend, lock: PF.lock, changes: PF.changes, ups: PF.ups, downs: PF.downs, clean: PF.clean, skipped: PF.skipped,
+      holdMs: Math.max(0, Math.round(PF.hold - performance.now())), learned: JSON.parse(JSON.stringify(au)), memory: memOn() || memSess, chunks: ci, draw: { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures }, thresholds: PERF, log: PF.log.slice() }; }
 
   /* ================= save ================= */
   const LOCAL_KEY = 'nibblenook-save';
-  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], setGot: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0 }; }
+  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], setGot: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0, home: { v: 1, got: [] }, proj: { v: 1, g: {}, done: [], got: [] } }; }
   let save = fresh();
   function normalize(s) {
-    const d = fresh(); if (!s || typeof s !== 'object') return d;
+    const d = fresh(); if (!s || typeof s !== 'object') { d.isle = 2; d.bank = { v: 1, sav: 0, loan: 0, low: 0, day: Math.floor(Date.now() / 86400000), paid: 0, share: 0 }; d.econ = 1; return d; }   // a brand-new islander has nothing to move into savings: the book starts open and empty
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     s.bag = (s.bag || []).filter(b => b && BYID[b.f]); s.museum = (s.museum || []).filter(id => BYID[id]);
-    if (window.NNNook) NNNook.migrate(s); for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven', 'setGot']) if (!Array.isArray(s[k])) s[k] = [];
+    if (window.NNNook) NNNook.migrate(s); for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven', 'famGold', 'setGot']) if (!Array.isArray(s[k])) s[k] = [];
     s.museumF = s.museumF.filter(id => FINDS[id]); for (const k of Object.keys(s.pack)) if (!FINDS[k] || s.pack[k] <= 0) delete s.pack[k];
     s.stats = Object.assign({ caught: 0, playSec: 0 }, s.stats); if (!s.rods.includes(0)) s.rods.unshift(0);
+    /* The bigger island (isle 2): a save from the old island still holds old positions in pots, maps and "got away" fish.
+       Flag each once; finds.js and angling.js re-seat theirs when the world is ready and clear their own flag. */
+    if (s.isle !== 2) { s.isle = 2; s.isleMig = { pots: 1, maps: 1, away: 1 }; }
+    /* The economy stage: shapes only. bank.js does the one-time move of old shells into savings (a save without `bank`),
+       home.js marks the room steps a save already has, notebook.js credits collection pips (a save without `coll`). */
+    { const obj = x => x && typeof x === 'object' && !Array.isArray(x), num = x => Math.max(0, Math.floor(+x) || 0);
+      if (!obj(s.home)) s.home = { v: 1, got: [] }; if (!Array.isArray(s.home.got)) s.home.got = [];
+      if (!obj(s.proj)) s.proj = { v: 1, g: {}, done: [], got: [] }; if (!obj(s.proj.g)) s.proj.g = {}; for (const k of ['done', 'got']) if (!Array.isArray(s.proj[k])) s.proj[k] = [];
+      s.home.v = s.home.v || 1; s.proj.v = s.proj.v || 1; if (s.coll !== undefined && !obj(s.coll)) delete s.coll;
+      if (s.bank !== undefined) { if (!obj(s.bank)) { delete s.bank; delete s.econ; } else { const b = s.bank; b.sav = num(b.sav); b.loan = num(b.loan); b.low = Math.min(num(b.low), b.sav); b.paid = num(b.paid); b.day = num(b.day); b.share = +b.share || 0; b.v = b.v || 1; } }
+      s.shells = num(s.shells); }
     return s;
   }
   window.NN_MERGE = function (a, b) {   // used by online.js: combine this device's save with the cloud's
     if (!a) return b; if (!b) return a; a = normalize(a); b = normalize(b);
     const main = (b.stats.playSec || 0) > (a.stats.playSec || 0) ? b : a, other = main === a ? b : a;
-    const out = JSON.parse(JSON.stringify(main));
+    const out = JSON.parse(JSON.stringify(main));   // pots, maps and "got away" fish come whole from this side, together with its isleMig flags: an old cloud copy arrives flagged and is re-seated, never trusted
+    out.isle = 2; if (main.isleMig && Object.keys(main.isleMig).length) out.isleMig = Object.assign({}, main.isleMig); else delete out.isleMig;
     out.museum = [...new Set([...a.museum, ...b.museum])];
     for (const [id, j] of Object.entries(other.journal)) { const m = out.journal[id]; out.journal[id] = m ? { n: Math.max(m.n, j.n), best: Math.max(m.best, j.best), small: Math.min(m.small || m.best, j.small || j.best), last: Math.max(m.last || 0, j.last || 0), first: Math.min(m.first || Infinity, j.first || Infinity) } : j; }
     out.stats.caught = Math.max(a.stats.caught, b.stats.caught); out.rods = [...new Set([...a.rods, ...b.rods])].sort();
-    for (const k of ['museumF', 'famGiven', 'wear', 'setGot', 'lures', 'charms']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
+    if (a.findsIsle || b.findsIsle) out.findsIsle = 1; if (a.awayIsle || b.awayIsle) out.awayIsle = 1;
+    for (const k of ['museumF', 'famGiven', 'famGold', 'wear', 'setGot', 'lures', 'charms']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
     for (const [id, j] of Object.entries(other.finds)) { const m = out.finds[id]; out.finds[id] = m ? { n: Math.max(m.n, j.n), first: Math.min(m.first, j.first) } : j; }
     for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(out.decor[id] || 0, n);
     for (const [id, j] of Object.entries(out.journal)) { const o = other.journal[id]; if (o && o.gold) j.gold = Math.max(j.gold || 0, o.gold); }
@@ -92,9 +243,20 @@
     if ((a.seenIntro && a.intro == null) || (b.seenIntro && b.intro == null)) { delete out.intro; delete out.introV; out.seenIntro = true; }   // the welcome: furthest step wins; a save from before it existed never gets it
     else if (a.intro != null || b.intro != null) { out.intro = Math.max(a.intro || 0, b.intro || 0); out.introV = (a.introV || 0) | (b.introV || 0); out.seenIntro = true; }
     for (const k of ['awayWon', 'perfects', 'signs', 'sunk']) { const v = Math.max(a[k] || 0, b[k] || 0); if (v) out[k] = v; }   /* angling.js counters */
+    /* The economy stage. Pocket and savings travel together, whole, from the side with more play time (`main`), so a merge
+       can never double them; if that side has no bank yet, bank.js simply does its one-time move on the result. */
+    { const cp = x => JSON.parse(JSON.stringify(x));
+      if (main.bank) { out.bank = cp(main.bank); if (main.econ) out.econ = main.econ; else delete out.econ; } else { delete out.bank; delete out.econ; }
+      if (main.pin !== undefined) out.pin = main.pin; else delete out.pin;
+      const ha = a.home || {}, hb = b.home || {}; out.home = { v: Math.max(ha.v || 1, hb.v || 1), got: [...new Set([...(ha.got || []), ...(hb.got || [])])] };
+      const pa = a.proj || {}, pb = b.proj || {}, g = {};   // my gifts to the family projects: they only ever grow
+      for (const p of [pa, pb]) for (const [id, v] of Object.entries(p.g || {})) { const o = g[id] = g[id] || { s: 0, i: {} }; o.s = Math.max(o.s, +(v && v.s) || 0); for (const [t, n] of Object.entries((v && v.i) || {})) o.i[t] = Math.max(o.i[t] || 0, +n || 0); }
+      out.proj = { v: Math.max(pa.v || 1, pb.v || 1), g, done: [...new Set([...(pa.done || []), ...(pb.done || [])])], got: [...new Set([...(pa.got || []), ...(pb.got || [])])] };
+      if (a.coll || b.coll) { out.coll = Object.assign({}, a.coll || {}); for (const [k, v] of Object.entries(b.coll || {})) out.coll[k] = Math.max(out.coll[k] || 0, +v || 0); } else delete out.coll; }
     if (window.NNProgress && NNProgress.merge) NNProgress.merge(out, a, b);
     if (window.NNSnorkel && NNSnorkel.merge) NNSnorkel.merge(out, a, b);
     if (window.NNKin && NNKin.merge) NNKin.merge(out, a, b);
+    for (const m of [window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNTour]) if (m && m.merge) try { m.merge(out, a, b, main); } catch (e) { console.error(e); }   // their own extra fields, if any
     return out;
   };
   let saveTimer = null, saveLoaded = false;   // nothing is written until the player's save has been read, so a half-started game can never replace it with an empty one
@@ -140,12 +302,14 @@
     me: { id: 'local-' + Math.random().toString(36).slice(2, 8), name: 'You' },
     area: 'island', interior: null, scene: island,
     px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: HIGH, camD: +localStorage.getItem('nibblenook-zoom2') || 24, aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
-    fish: null, shadows: [], baitT: 0, holding: false, deco: false, looking: false, netOut: false, ev: {}, ui: null, t: 0, clock: null, started: false, visiting: null
+    fish: null, shadows: [], baitT: 0, holding: false, runOn: false, running: false, runTog: false, runK: 0, mercy: 0, deco: false, looking: false, netOut: false, ev: {}, ui: null, t: 0, clock: null, started: false, visiting: null
   };
   const keys = {};
   /* the door the add-on modules (finds, nook, style, town) come in through */
-  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, tapHooks: [], boardTabs: [], shopTabs: [], menuTabs: [], cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; },
+  const X = window.NNX = { G, hooks: { update: [], interact: [], marks: [] }, tapHooks: [], boardTabs: [], shopTabs: [], menuTabs: [], menuLayout: null, cur: {}, subs: {}, on(k, f) { (this.subs[k] = this.subs[k] || []).push(f); }, emit(k, ...a) { for (const f of this.subs[k] || []) try { f(...a); } catch (e) { console.error(e); } }, panelTab() { return this.cur.tab; },
     /* Add-on modifiers: X.addMod('tension', (v, ctx) => v * .9). Kinds are listed in BUILD_API.md ("Fishing hooks"). */
+    /* Rooms: X.addRoom(id, def) registers a walk-in room, X.goRoom(id, at) walks into it (BUILD_API.md, "Rooms"). */
+    rooms: {}, addRoom(id, def) { def.id = id; this.rooms[id] = def; },
     mods: {}, need: {}, addMod(k, f) { (this.mods[k] = this.mods[k] || []).push(f); }, mod(k, v, a) { for (const f of this.mods[k] || []) try { const r = f(v, a); if (r !== undefined) v = r; } catch (e) { console.error(e); } return v; } };
   let me = null; // my avatar
   const netInfo = {};
@@ -156,15 +320,40 @@
   /* Your own messages queue up (each gets at least a moment on screen) instead of overwriting each other. What other
      players are up to goes to news(): a smaller, quieter line under the HUD that panels cover, and that the
      "Quiet island" setting turns off. */
-  let toastT = null, toastAt = 0, toastCur = null; const toastQ = [];
-  function toastShow() { const q = toastQ.shift(), t = $('toast'); if (!q) { t.classList.remove('on'); toastCur = null; return; } toastCur = q[0]; toastAt = performance.now(); t.textContent = q[0]; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(toastShow, toastQ.length ? Math.min(q[1], 1600) : q[1]); }
+  /* Messages never sit on top of a panel or full-screen sheet (anything `.ov.on`): while one is open they wait their turn and
+     show once it closes. The one exception is a message that answers a tap inside the sheet itself ("Not enough shells"),
+     which shows at once so the sheet never feels deaf. */
+  let toastT = null, toastW = null, toastAt = 0, toastCur = null, tapAt = -1e9; const toastQ = [];
+  const covered = () => !!document.querySelector('.ov.on');
+  { const own = e => { if (e.target && e.target.closest && e.target.closest('.ov.on')) tapAt = performance.now(); }; addEventListener('pointerdown', own, true); addEventListener('click', own, true); addEventListener('keydown', () => { if (covered()) tapAt = performance.now(); }, true); }
+  function toastShow() {
+    clearTimeout(toastT); const t = $('toast'), q = toastQ[0]; if (!q) { t.classList.remove('on'); toastCur = null; return; }
+    if (!q[2] && covered()) { t.classList.remove('on'); toastCur = null; toastT = setTimeout(toastShow, 350); return; }
+    toastQ.shift(); toastCur = q[0]; toastAt = performance.now(); t.textContent = q[0]; t.classList.add('on'); toastT = setTimeout(toastShow, toastQ.length ? Math.min(q[1], 1600) : q[1]);
+    /* a sheet opened while this one was up: it steps back and takes its turn again once the sheet closes */
+    clearInterval(toastW); if (!q[2]) toastW = setInterval(() => { if (toastCur !== q[0]) { clearInterval(toastW); return; } if (!covered()) return; clearInterval(toastW); if (performance.now() - toastAt < q[1] * .7) toastQ.unshift(q); toastShow(); }, 300);
+  }
   function toast(msg, ms = 2200) {
+    const cov = covered(), own = cov && performance.now() - tapAt < 900;
     if (msg === toastCur && !toastQ.length) { clearTimeout(toastT); toastT = setTimeout(toastShow, ms); return; } if (toastQ.some(q => q[0] === msg)) return;
-    if (toastQ.length >= 3) toastQ.shift(); toastQ.push([msg, ms]); if (toastCur === null) return toastShow();
+    if (toastQ.length >= (cov ? 6 : 3)) toastQ.shift();
+    if (own) { let k = toastQ.findIndex(q => !q[2]); if (k < 0) k = toastQ.length; toastQ.splice(k, 0, [msg, ms, true]); } else toastQ.push([msg, ms, false]);
+    if (toastCur === null) return toastShow();
     clearTimeout(toastT); toastT = setTimeout(toastShow, Math.max(0, 1300 - (performance.now() - toastAt)));
   }
-  let newsT = null; if (localStorage.getItem('nibblenook-quiet') === 'on') document.body.classList.add('quiet');
-  function news(msg, ms = 3800) { const t = $('news'); if (!t || document.body.classList.contains('quiet')) return; t.textContent = msg; t.classList.add('on'); clearTimeout(newsT); newsT = setTimeout(() => t.classList.remove('on'), ms); }
+  let newsT = null, newsP = null; const newsQ = []; if (localStorage.getItem('nibblenook-quiet') === 'on') document.body.classList.add('quiet');
+  function newsPump() {
+    clearTimeout(newsP); newsP = null; if (!newsQ.length) return; if (covered()) { newsP = setTimeout(newsPump, 400); return; }
+    const t = $('news'), q = newsQ.shift(), ms = newsQ.length && !q[2] ? Math.min(q[1], 2200) : q[1]; newsPut(t, q[0], q[2]); t.classList.add('on'); clearTimeout(newsT); newsT = setTimeout(() => newsOff(t), ms); if (newsQ.length) newsP = setTimeout(newsPump, ms + 250);
+  }
+  /* a news line may carry one small button (act = { label, go }), e.g. "Look" on a family member's show-off; the line takes taps only then */
+  function newsPut(t, msg, act) { t.textContent = msg; t.classList.toggle('tap', !!act); if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'newsb'; b.textContent = act.label; b.onclick = e => { e.stopPropagation(); newsOff(t); try { act.go(); } catch (err) { console.error(err); } }; t.appendChild(b); } }
+  function newsOff(t) { t.classList.remove('on', 'tap'); }
+  function news(msg, ms = 3800, act) {
+    const t = $('news'); if (!t || document.body.classList.contains('quiet')) return;
+    if (!covered() && !newsQ.length) { newsPut(t, msg, act); t.classList.add('on'); clearTimeout(newsT); newsT = setTimeout(() => newsOff(t), ms); return; }
+    if (newsQ.some(q => q[0] === msg)) return; if (newsQ.length >= 4) newsQ.shift(); newsQ.push([msg, ms, act]); if (!newsP) newsPump();
+  }
   const buzz = p => { try { const ua = navigator.userActivation; if (navigator.vibrate && (!ua || ua.hasBeenActive)) navigator.vibrate(p); } catch (e) {} };   // no vibrate on iPhones; browsers refuse (and grumble) before the first tap
 
   /* ================= people: avatars, residents ================= */
@@ -183,28 +372,62 @@
   }
   let barnaby, odalie, odalieIn;
   function spawnNPCs() {
-    const s = Wd.SPOTS.shop; barnaby = addNPC('otter', 'Barnaby', s.x + 2.5, s.z + 3.3, 0, island); barnaby.fixed = true; barnaby.post = { x: s.x + 2.5, z: s.z + 3.3 };
-    const m = Wd.SPOTS.museum; odalie = addNPC('heron', 'Odalie', m.x + 3.2, m.z + 6.4, -.4, island); odalie.fixed = true;
+    const S = Wd.SPOTS, hs = S.homes || {}, s = hs.barnaby || { x: S.shop.door.x + 2.5, z: S.shop.door.z }, m = hs.odalie || { x: S.museum.door.x + 3.2, z: S.museum.door.z + 1 };
+    barnaby = addNPC('otter', 'Barnaby', s.x, s.z, 0, island); barnaby.fixed = true; barnaby.post = { x: s.x, z: s.z };
+    odalie = addNPC('heron', 'Odalie', m.x, m.z, Math.atan2(S.museum.door.x - m.x, Math.abs(S.museum.door.z - m.z) + 6), island); odalie.fixed = true; odalie.post = { x: m.x, z: m.z };
     for (const v of VILLAGERS) { const n = addNPC(v.kind, v.name, v.home[0], v.home[1], 0, island); n.v = v; n.home = v.home; }
+  }
+  /* ---- a big island: who can be seen, and moving islanders about without anyone noticing ---- */
+  const _sv = new THREE.Vector3();
+  /* could the player see this spot of the island right now? (on screen, with a margin, and nearer than the hiding distance) */
+  function seen(x, z, pad) {
+    if (G.area !== 'island' || !G.started) return false; const d = Math.hypot(x - G.px, z - G.pz); if (d < 9) return true; if (d > FAR_IN) return false;
+    _sv.set(x, Wd.H(x, z) + 1, z).project(cam); pad = pad == null ? .16 : pad; return _sv.z < 1 && Math.abs(_sv.x) < 1 + pad && Math.abs(_sv.y) < 1 + pad;
+  }
+  const dryAt = (x, z) => !Wd.waterAt(x, z) && !Wd.blocked(x, z, Wd.walkH(x, z));
+  /* the nearest clear, dry ground to a point (the point itself if it is fine) */
+  function clearSpot(x, z, a0) { if (dryAt(x, z)) return { x, z }; for (let r = .8; r <= 6.4; r += .8) for (let i = 0; i < 10; i++) { const a = (a0 || 0) + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * .628, qx = x + Math.sin(a) * r, qz = z + Math.cos(a) * r; if (dryAt(qx, qz) && Math.abs(Wd.walkH(qx, qz) - Wd.walkH(x, z)) < 1.2) return { x: qx, z: qz }; } return { x, z }; }
+  function npcPut(n, x, z) { n.g.position.set(x, n.scene === island ? Wd.walkH(x, z) : 0, z); n.tx = x; n.tz = z; n.side = 0; }
+  /* one step towards a point, slipping round whatever stands in the way; false when there is no way on */
+  function npcStep(n, tx, tz, st) {
+    const p = n.g.position, a0 = Math.atan2(tx - p.x, tz - p.z), sd = n.side || 1;
+    for (const k of [0, .7, -.7, 1.3, -1.3, 1.9, -1.9]) { const a = a0 + k * sd, nx = p.x + Math.sin(a) * st, nz = p.z + Math.cos(a) * st; if (Wd.blocked(nx, nz, p.y)) continue;
+      p.x = nx; p.z = nz; p.y = Wd.walkH(nx, nz); n.g.rotation.y += angTo(n.g.rotation.y, a) * .25; if (k) n.side = k * sd > 0 ? 1 : -1; return true; }
+    return false;
+  }
+  /* send an islander somewhere far: at once if nobody can see either end; else they step in from just out of sight. Never a pop in plain view. Returns true if they were moved. */
+  function npcSlip(n, x, z) {
+    const p = n.g.position; if (n.scene !== island || seen(p.x, p.z)) return false;
+    if (!seen(x, z)) { npcPut(n, x, z); return true; }
+    const ux = x - G.px, uz = z - G.pz, ul = Math.hypot(ux, uz) || 1;
+    for (let k = 4; k <= 64; k += 4) { const qx = x + ux / ul * k, qz = z + uz / ul * k; if (!seen(qx, qz) && dryAt(qx, qz)) { if (Math.hypot(qx - x, qz - z) < Math.hypot(p.x - x, p.z - z) - 4) { npcPut(n, qx, qz); n.tx = x; n.tz = z; return true; } break; } }
+    return false;
   }
   function updateNPCs(dt) {
     for (const n of npcs) {
       if (n.scene !== G.scene) continue;
-      let moving = false;
-      if (n.away && !(G.ui && G.ui.npc === n)) { const p = n.g.position, dx = n.post.x - p.x, dz = n.post.z - p.z, d = Math.hypot(dx, dz);
-        if (d < .15) n.away = false; else { const st = Math.min(d, 2.2 * dt); p.x += dx / d * st; p.z += dz / d * st; p.y = Wd.walkH(p.x, p.z); n.g.rotation.y = Math.atan2(dx, dz); moving = true; } A.animateNPC(n.g, G.t, moving); continue; }
+      let moving = false; const p = n.g.position, talking = G.ui && G.ui.npc === n, isle = n.scene === island;
+      if (n.away && !talking) { const dx = n.post.x - p.x, dz = n.post.z - p.z, d = Math.hypot(dx, dz);   // on the way back to their post: a trot when it is far, and straight there once nobody is looking
+        if (d < .2) { n.away = false; n.side = 0; } else if (d > 12 && (n.slipT = (n.slipT || 0) - dt) < 0 && (n.slipT = .4, npcSlip(n, n.post.x, n.post.z))) { if (Math.hypot(n.post.x - p.x, n.post.z - p.z) < .2) n.away = false; }
+        else moving = npcStep(n, n.post.x, n.post.z, Math.min(d, (d > 14 ? 5.7 : 2.2) * dt)); }
+      const far = isle && Math.hypot(G.px - p.x, G.pz - p.z) > (n.far ? FAR_IN : FAR_OUT);
+      if (far !== !!n.far) { n.far = far; if (!n.hidCam) n.g.visible = !far; }
+      if (n.away && !talking) { if (!far) A.animateNPC(n.g, G.t, moving); continue; }
       if (!n.fixed && n.home) {
-        if (G.ui && G.ui.npc === n) { n.g.rotation.y = Math.atan2(G.px - n.g.position.x, G.pz - n.g.position.z); }
+        if (talking) { n.g.rotation.y = Math.atan2(G.px - p.x, G.pz - p.z); }
         else {
-          const dx = n.tx - n.g.position.x, dz = n.tz - n.g.position.z, d = Math.hypot(dx, dz);
-          if (d > .3) { const sp = (n.kind === 'turtle' ? .6 : 1.3) * dt; const nx = n.g.position.x + dx / d * sp, nz = n.g.position.z + dz / d * sp;
-            if (!Wd.blocked(nx, nz, n.g.position.y)) { n.g.position.x = nx; n.g.position.z = nz; n.g.position.y = Wd.walkH(nx, nz); moving = true; n.g.rotation.y = Math.atan2(dx, dz); } else { n.tx = n.g.position.x; n.tz = n.g.position.z; } }
+          const trip = isle ? Math.hypot(n.home[0] - p.x, n.home[1] - p.z) : 0;   // a routine spot far away (chatter.js moves `home`): hurry while watched, slip over when not
+          if (trip > 14 && (n.slipT = (n.slipT || 0) - dt) < 0) { n.slipT = .5; npcSlip(n, n.home[0], n.home[1]); }
+          if (far) continue;
+          const dx = n.tx - p.x, dz = n.tz - p.z, d = Math.hypot(dx, dz);
+          if (d > .3) { const sp = (n.kind === 'turtle' ? .6 : 1.3) * (trip > 14 ? 2 : 1) * dt; const nx = p.x + dx / d * sp, nz = p.z + dz / d * sp;
+            if (!Wd.blocked(nx, nz, p.y)) { p.x = nx; p.z = nz; p.y = Wd.walkH(nx, nz); moving = true; n.g.rotation.y = Math.atan2(dx, dz); } else { n.tx = p.x; n.tz = p.z; } }
           else if ((n.wait -= dt) < 0) { n.wait = 3 + Math.random() * 6; const a = Math.random() * 6.28, r = Math.random() * 7; n.tx = n.home[0] + Math.cos(a) * r; n.tz = n.home[1] + Math.sin(a) * r; }
         }
-      } else if (n.fixed && Math.hypot(G.px - n.g.position.x, G.pz - n.g.position.z) < 6) {
-        const want = Math.atan2(G.px - n.g.position.x, G.pz - n.g.position.z); n.g.rotation.y += angTo(n.g.rotation.y, want) * Math.min(1, dt * 3);
+      } else if (n.fixed && !far && Math.hypot(G.px - p.x, G.pz - p.z) < 6) {
+        const want = Math.atan2(G.px - p.x, G.pz - p.z); n.g.rotation.y += angTo(n.g.rotation.y, want) * Math.min(1, dt * 3);
       }
-      A.animateNPC(n.g, G.t, moving);
+      if (!far) A.animateNPC(n.g, G.t, moving);
     }
   }
 
@@ -233,11 +456,13 @@
       const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .45, 1.2); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
   });
   function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) { camDrag.id = null; pinch.id = null; } if (e.pointerId === pinch.id) pinch.id = null;
-    const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) { if (G.view) X.emit('viewtap', e.clientX, e.clientY); else if (G.interior && !uiOpen()) X.emit('roomtap', e.clientX, e.clientY); else if (uiOpen() || !X.tapHooks.some(h => h(e.clientX, e.clientY))) tapCast(e.clientX, e.clientY); } }
+    const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) { if (G.view) X.emit('viewtap', e.clientX, e.clientY); else if (soTap(e.clientX, e.clientY)) {} else if (G.interior && !uiOpen()) X.emit('roomtap', e.clientX, e.clientY); else if (uiOpen() || !X.tapHooks.some(h => h(e.clientX, e.clientY))) tapCast(e.clientX, e.clientY); } }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
   const setZoom = d => { G.camD = clamp(d, 11, 38); localStorage.setItem('nibblenook-zoom2', G.camD.toFixed(1)); };
   cv.addEventListener('wheel', e => setZoom(G.camD + e.deltaY * .01), { passive: true });
+  const typing = e => { const t = e.target; return !!(t && t.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)); };   /* keys typed into a text box never walk, cast or close things */
   addEventListener('keydown', e => {
+    if (typing(e)) return;
     if (e.repeat && (e.code === 'Space' || e.code === 'KeyE')) return;
     keys[e.code] = true; AU.unlock();
     if (!G.started) { if (e.code === 'Space' || e.code === 'Enter') $('bStart').click(); return; }
@@ -245,14 +470,40 @@
     if (e.code === 'Enter' && !uiOpen() && !G.fish && !e.repeat && NET && NET.count() && NET.openChat()) { e.preventDefault(); return; }   // type to family who are here
     if (e.code === 'KeyM' && !uiOpen()) { toggleMap(); return; }
     if (e.code === 'Escape') { if (document.body.classList.contains('mapbig')) toggleMap(false); else if (uiOpen()) closeAll(); else openMenu(); }
-    if (uiOpen()) { if (e.code === 'Space' && $('dialog').classList.contains('on')) { const b = $('dBtns').querySelector('.p') || $('dBtns').querySelector('button'); if (b) b.click(); } if (e.code === 'Space' && $('catch').classList.contains('on')) { const b = $('cBtns').querySelector('.p'); if (b) b.click(); } return; }
+    if (e.code === 'Escape' && $('soCard') && $('soCard').classList.contains('on')) { soClose(); return; }
+    if (uiOpen()) { if (e.code === 'Space' && $('soCard') && $('soCard').classList.contains('on')) { const b = $('soNice'); if (b.disabled) soClose(); else b.click(); return; } if (e.code === 'Space' && $('dialog').classList.contains('on')) { const b = $('dBtns').querySelector('.p') || $('dBtns').querySelector('button'); if (b) b.click(); } if (e.code === 'Space' && $('catch').classList.contains('on')) { const b = $('cBtns').querySelector('.p'); if (b) b.click(); } return; }
     if (e.code === 'Space') { G.holding = true; action(true); e.preventDefault(); }
     if (e.code === 'KeyE') interact();
     if (e.code === 'KeyB') useBait();
+    if (e.code === 'KeyT' && !e.repeat) soLatest();
+    if (e.code === 'KeyG' && !e.repeat && SO.lookP && SO.lookP.shown) soOpen(SO.lookP.shown);
   });
-  addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') { G.holding = false; releaseAim(); } });
+  addEventListener('keyup', e => { if (typing(e)) return; keys[e.code] = false; if (e.code === 'Space') { G.holding = false; releaseAim(); } });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; G.holding = false; G.aim = null; });
   const bAct = $('bAct');
+  /* Run: a button you tap on and off (phones), or hold V (laptops). G.runOn = the switch, G.running = on and really moving.
+     It switches itself off when you cast, tiptoe, talk, sit, board a boat, go indoors or open a panel; tiptoe always wins. */
+  const bRun = $('bRun') || (() => { const b = document.createElement('button'); b.className = 'act small'; b.id = 'bRun'; b.setAttribute('aria-label', 'Run'); b.innerHTML = '<span>Run</span><b>V</b>'; $('acts').insertBefore(b, bAct); return b; })();
+  { const sm = $('reel').querySelector('.rtitle small'); if (sm) sm.textContent = 'Let go when it runs or the bar turns red.'; }
+  const told = (() => { try { return JSON.parse(localStorage.getItem('nibblenook-told') || '{}'); } catch (e) { return {}; } })();
+  function once(k, msg, ms) { if (told[k]) return false; told[k] = 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} if (msg) toast(msg, ms || 4600); return true; }   // a quiet line the first time something new matters, then never again on this device
+  function runAllowed() { return G.started && G.area === 'island' && !G.interior && !G.fish && !G.aim && !uiOpen() && !(Wd.OPEN && Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < Wd.OPEN.r + 6); }
+  function runTick(tip) {
+    const can = runAllowed(), ok = can && !tip; if (!ok) G.runTog = false;
+    const want = ok && (G.runTog || !!keys.KeyV);
+    if (want !== G.runOn) { G.runOn = want; bRun.classList.toggle('lit', want); X.emit('run', want); if (want && save.stats.caught >= 3) once('run', 'Running is quick, but fish and bugs scatter when you run close. Walk near the water.'); }
+    const show = G.started && G.area === 'island' && !G.interior && !G.fish && !(Wd.OPEN && Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < Wd.OPEN.r + 6);
+    if (show !== G.runShow) { G.runShow = show; bRun.classList.toggle('show', show); document.body.classList.toggle('runbtn', show); }
+  }
+  bRun.addEventListener('pointerdown', e => { e.preventDefault(); AU.unlock(); if (!G.started) return; const on = !G.runOn; G.runTog = on; AU.sfx('ui');
+    if (on && !runAllowed()) { G.runTog = false; return; } if (on && (G.tiptoe || keys.ShiftLeft || keys.ShiftRight)) toast('Tiptoeing: you can\u2019t run this close to a bug.', 2200); });
+  /* little dust puffs under running feet on paths and sand: six sprites, made once */
+  const dust = []; let dustN = 0;
+  function dustPuff(x, y, z) {
+    if (!Wd.TX || !Wd.TX.glow) return; if (dust.length < 6) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: '#eadfc4', transparent: true, opacity: 0, depthWrite: false })); m.visible = false; island.add(m); dust.push({ m, t: 9 }); }
+    const o = dust[dustN++ % dust.length]; o.t = 0; o.m.position.set(x + (Math.random() - .5) * .3, y + .12, z + (Math.random() - .5) * .3); o.m.visible = true;
+  }
+  function updateDust(dt) { for (const o of dust) { if (!o.m.visible) continue; o.t += dt; const u = o.t / .55; if (u >= 1) { o.m.visible = false; continue; } o.m.position.y += dt * .5; o.m.scale.setScalar(.35 + u * .9); o.m.material.opacity = .42 * (1 - u); } }
   bAct.addEventListener('pointerdown', e => { e.preventDefault(); AU.unlock(); G.holding = true; bAct.classList.add('held'); try { bAct.setPointerCapture(e.pointerId); } catch (_) {} action(true); if (G.aim) { G.aim.sx = e.clientX; G.aim.sy = e.clientY; G.aim.touch = e.pointerType !== 'mouse'; } });
   bAct.addEventListener('pointermove', e => { const a = G.aim; if (!a || !a.touch) return; a.mx = e.clientX - a.sx; a.my = e.clientY - a.sy; if (Math.hypot(a.mx, a.my) > 10) a.drag = true; });
   const relAct = () => { G.holding = false; bAct.classList.remove('held'); releaseAim(); };
@@ -265,35 +516,97 @@
   function areaBlocked(x, z, fromY) {
     if (G.area === 'island') return Wd.blocked(x, z, fromY);
     const r = G.interior; if (x < r.bounds.x0 || x > r.bounds.x1 || z < r.bounds.z0 || z > r.bounds.z1) return true;
-    for (const c of r.colliders) if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true;
+    for (const c of r.colliders || []) if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return true;
     return false;
   }
   function groundY(x, z) { return G.area === 'island' ? Wd.walkH(x, z) : 0; }
+  /* Room diet. A built room keeps big painted sheets (several megabytes of 2D canvas each), and an iPhone caps the total
+     canvas memory of a page, so only the room you are in and the ROOM_KEEP rooms you used last stay built. A room whose def
+     says canFree is let go whole: its islander leaves the lists, its geometries and textures are disposed properly (three.js
+     uploads a shared one again by itself when it is next drawn), sheets marked _nnRoom (made by that room, used nowhere
+     else) are shrunk so the phone gets the memory back at once, and def.room is cleared, so the next visit builds it again
+     exactly as a first visit does. Runs only on a room change, behind the fade; nothing per frame. */
+  const ROOM_KEEP = 2, CANVAS_SOFT = 150; let roomTick = 0;
+  function freeRoom(def) {
+    const room = def.room; if (!room || room === G.interior || !def.canFree || !room.scene) return false;
+    if (def.onFree) try { def.onFree(room); } catch (e) { console.error(e); }
+    const top = o => { while (o.parent) o = o.parent; return o; };
+    for (let i = npcs.length - 1; i >= 0; i--) if (npcs[i].scene === room.scene) npcs.splice(i, 1);
+    for (let i = tags.length - 1; i >= 0; i--) if (top(tags[i]) === room.scene) tags.splice(i, 1);
+    const seen = new Set(), tex = t => { if (!t || !t.isTexture || seen.has(t)) return; seen.add(t); t.dispose(); const c = t.image; if (c && c._nnRoom && c.getContext) { t.image = null; c.width = c.height = 1; } };
+    room.scene.traverse(o => { if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.isInstancedMesh && o.dispose) o.dispose();
+      const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of ms) { for (const slot of ['map', 'alphaMap', 'emissiveMap']) tex(m[slot]); if (m.uniforms) for (const u in m.uniforms) tex(m.uniforms[u] && m.uniforms[u].value); } });
+    def.room = null; return true;
+  }
+  function trimRooms(keep) {
+    const list = []; for (const k in X.rooms) { const d = X.rooms[k]; if (d.room && d.canFree && d.room !== G.interior) list.push(d); }
+    list.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)); let n = 0; for (let i = Math.max(0, keep); i < list.length; i++) if (freeRoom(list[i])) n++;
+    if (n && window.NNFishArt && NNFishArt.trim) NNFishArt.trim(keep === 0);
+    return n;
+  }
+  function roomDiet() {
+    try { trimRooms(ROOM_KEEP);
+      const mb = window.NNSafe && NNSafe.canvasMB ? NNSafe.canvasMB() : 0;
+      if (mb > CANVAS_SOFT) { trimRooms(0); if (window.NNFindArt && NNFindArt.trim) NNFindArt.trim(); if (NNSafe.notes) NNSafe.notes.push('canvas memory at ' + Math.round(mb) + ' MB: rooms and picture caches let go'); }
+    } catch (e) { console.error(e); if (window.NNSafe) NNSafe.errors.push('roomDiet: ' + e); }
+  }
   function enter(kind, opts = {}) {
     stopFishing(true);
-    let room;
-    if (kind === 'museum') { museumRoom = museumRoom || NNInteriors.buildMuseum(); room = museumRoom; room.setFish(save.museum, BYID); room.setFinds(save.museumF, FINDS);
-      if (!odalieIn) { odalieIn = addNPC('heron', 'Odalie', room.curator.x, room.curator.z, -.6, room.scene); odalieIn.fixed = true; } }
+    let room; const def = X.rooms[kind];
+    if (def) { room = def.room = def.room || Object.assign(def.build(), { id: kind, def }); room.kind = room.kind || def.place || kind; def.usedAt = ++roomTick;
+      if (room.curator && !room.npc) { room.npc = addNPC('heron', 'Odalie', room.curator.x, room.curator.z, room.curator.ry == null ? -.6 : room.curator.ry, room.scene); room.npc.fixed = true; } }
+    else if (kind === 'museum') { museumRoom = museumRoom || NNInteriors.buildMuseum(); room = museumRoom; room.setFish(save.museum, BYID); room.setFinds(save.museumF, FINDS);
+      if (!(G.interior && G.interior.npc) || odalieIn) { odalieIn = addNPC('heron', 'Odalie', room.curator.x, room.curator.z, -.6, room.scene); odalieIn.fixed = true; } }
     else { nookRoom = nookRoom || NNNook.room(); room = nookRoom; const v = opts.visit;
       G.visiting = v || null; room.load(v ? v.nook : save.nook, !!v); room.setOwner(v ? `${v.name}'s Nook` : 'Your Nook'); }
     if (!room.faded) { room.faded = true; const bx = new THREE.Box3(), sz = new THREE.Vector3(); room.scene.updateMatrixWorld(true);   // walls and doors dissolve when they'd hide you
       room.scene.traverse(o => { if (o.isMesh && o.material.isMeshLambertMaterial && !o.material.transparent && bx.setFromObject(o).getSize(sz).y > .8 && !npcs.some(n => { let p = o; while (p && p !== n.g) p = p.parent; return p; })) { o.material = Wd.fadeable(o.material.clone()); } }); }
     island.remove(me); room.scene.add(me);
-    if (!room.outTag) { room.outTag = A.label('Way out ▼', { h: .5 }); room.scene.add(room.outTag); } room.outTag.position.set(room.exit.x, .3, room.exit.z + 1.1);   // the door is easy to miss from above
+    if (G.interior && G.interior !== room) { G.interior.scene.remove(me); if (G.interior.onLeave) try { G.interior.onLeave(); } catch (e) { console.error(e); } }
+    if (room.exit) { if (!room.outTag) { room.outTag = A.label('Way out ▼', { h: .5 }); room.scene.add(room.outTag); } room.outTag.position.set(room.exit.x, .3, room.exit.z + 1.1); }   // the door is easy to miss from above
     G.snapCam = true;
-    G.interior = room; G.scene = room.scene; G.area = kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
-    G.px = room.spawn.x; G.pz = room.spawn.z; G.py = 0; G.ry = room.spawn.ry; G.yaw = 0; G.pitch = kind === 'museum' ? .33 : HIGH;   // the museum is looked at more level, so the cabinets on the back wall are in view
+    const sp = def && opts.at && room.spawns && room.spawns[opts.at] || room.spawn;
+    softBack(room.scene); G.interior = room; G.scene = room.scene; G.area = def ? def.area || kind : kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
+    G.px = sp.x; G.pz = sp.z; G.py = 0; G.ry = sp.ry; G.yaw = room.yaw || 0; G.pitch = room.pitch != null ? room.pitch : kind === 'museum' ? .33 : HIGH;
+    if (def && room.onEnter) try { room.onEnter(opts.from || null, opts); } catch (e) { console.error(e); if (window.NNSafe) NNSafe.errors.push(String(e)); }   // the museum is looked at more level, so the cabinets on the back wall are in view
     document.body.classList.add('inside'); toggleMap(false);
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p);
-    if (window.ONLINE) ONLINE.setStatus(kind === 'museum' ? 'Nibble Nook · in the Museum' : opts.visit ? `Nibble Nook · visiting ${opts.visit.name}'s nook` : 'Nibble Nook · at home');
+    if (def) { statusNow(); X.emit('room', kind, opts.from || null); }
+    else if (window.ONLINE) ONLINE.setStatus(kind === 'museum' ? 'Nibble Nook · in the Museum' : opts.visit ? `Nibble Nook · visiting ${opts.visit.name}'s nook` : 'Nibble Nook · at home');
+    roomDiet();
+  }
+  /* A room seen from a fixed camera leaves part of the screen outside its walls: the strip under the room on an upright phone,
+     the space round a "dollhouse" view on a wide screen. Flat near-black there reads as a rendering gap, so a dark, fog-free
+     room colour becomes a soft glow in the room's own key: lighter and warmer toward the floor, a hint of lamplight low in the
+     middle. One 32 x 128 texture per colour, kept for good (a handful in all); rooms with a bright or fogged backdrop keep theirs. */
+  const softBacks = {};
+  function softBack(scene) {
+    const b = scene && scene.background; if (!b || !b.isColor || scene.fog) return; const h = {}; b.getHSL(h); if (h.l > .22) return;
+    const key = b.getHexString(); let t = softBacks[key];
+    if (!t) { const c = document.createElement('canvas'); c.width = 32; c.height = 128; const g = c.getContext('2d'), col = (dl, ds, a) => { const q = new THREE.Color().setHSL(h.h, clamp(h.s * (ds || 1), 0, 1), clamp(h.l + dl, 0, 1)); return `rgba(${Math.round(q.r * 255)},${Math.round(q.g * 255)},${Math.round(q.b * 255)},${a == null ? 1 : a})`; };
+      const lin = g.createLinearGradient(0, 0, 0, 128); lin.addColorStop(0, col(.075)); lin.addColorStop(.42, col(.11)); lin.addColorStop(.8, col(.18, .95)); lin.addColorStop(1, col(.14, .95)); g.fillStyle = lin; g.fillRect(0, 0, 32, 128);
+      const rad = g.createRadialGradient(16, 100, 2, 16, 100, 44); rad.addColorStop(0, col(.26, .9, .5)); rad.addColorStop(1, col(.2, .9, 0)); g.fillStyle = rad; g.fillRect(0, 0, 32, 128);
+      t = softBacks[key] = new THREE.CanvasTexture(c); if (THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
+    scene.background = t;
   }
   function leave() {
-    const was = G.interior; if (!was) return; was.scene.remove(me); island.add(me);
-    const spot = was.kind === 'museum' ? Wd.SPOTS.museum.door : G.visitDoor || Wd.SPOTS.nook.door; G.visitDoor = null;
+    const was = G.interior; if (!was) return; was.scene.remove(me); island.add(me); if (was.def && was.onLeave) try { was.onLeave(); } catch (e) { console.error(e); }
+    const spot = was.def && was.def.out ? was.def.out() : was.kind === 'museum' ? Wd.SPOTS.museum.door : G.visitDoor || Wd.SPOTS.nook.door; G.visitDoor = null;
     G.interior = null; G.scene = island; G.area = 'island'; G.visiting = null;
-    G.px = spot.x; G.pz = spot.z + 1.2; G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = HIGH; document.body.classList.remove('inside');
-    AU.sfx('door'); for (const p of peerViews.values()) placePeer(p); statusNow();
+    { const q = clearSpot(spot.x, spot.z + 1.2); G.px = q.x; G.pz = q.z; } G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = HIGH; document.body.classList.remove('inside');
+    AU.sfx('door'); for (const p of peerViews.values()) placePeer(p); statusNow(); if (was.def) X.emit('room', null, was.id);
+    roomDiet();
   }
+  /* walking between rooms: a short fade, then the next room (a door of the room you are in, or X.goRoom from an add-on) */
+  let fading = false;
+  function goRoom(id, at) {
+    if (fading) return; if (id && !X.rooms[id]) return; fading = true; let el = $('roomFade');
+    if (!el) { el = document.createElement('div'); el.id = 'roomFade'; el.style.cssText = 'position:fixed;inset:0;background:#10151c;opacity:0;pointer-events:none;transition:opacity .16s;z-index:40'; document.body.appendChild(el); }
+    el.style.opacity = 1; const from = G.interior ? G.interior.id || G.interior.kind : null;
+    setTimeout(() => { try { if (id) enter(id, { at, from }); else leave(); } catch (e) { console.error(e); if (window.NNSafe) NNSafe.errors.push(String(e)); } fading = false; el.style.opacity = 0; }, 170);
+  }
+  X.goRoom = goRoom;
 
   /* ================= movement & camera ================= */
   function move(dt) {
@@ -301,18 +614,20 @@
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
     if (joy.id !== null) { ix = joy.dx; iz = joy.dy; }
     if (keys.KeyQ) G.yaw += dt * 2; if (keys.KeyR) G.yaw -= dt * 2;
-    const mag = Math.min(G.tiptoe ? .42 : 1, Math.hypot(ix, iz)) * (keys.ShiftLeft || keys.ShiftRight ? .38 : 1);   // near a bug you tiptoe by yourself (finds.js)
+    const tipKey = keys.ShiftLeft || keys.ShiftRight; runTick(G.tiptoe || tipKey);
+    const mag = Math.min(G.tiptoe ? .42 : 1, Math.hypot(ix, iz)) * (tipKey ? .38 : 1);   // near a bug you tiptoe by yourself (finds.js)
     const busy = uiOpen() || (G.aim && (G.aim.t > .22 || G.aim.drag)) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
+    G.running = G.runOn && mag > .12 && !busy; G.runK += ((G.running ? 1 : 0) - G.runK) * Math.min(1, dt * 6); updateDust(dt);
     if (mag > .12 && !busy) {
       if (G.fish) stopFishing();
       const s = Math.sin(G.yaw), c = Math.cos(G.yaw);
       const wx = ix * c + iz * s, wz = -ix * s + iz * c; const ang = Math.atan2(wx, wz);
       let dr = ang - G.ry; while (dr > Math.PI) dr -= 6.283; while (dr < -Math.PI) dr += 6.283; G.ry += dr * Math.min(1, dt * 12);
-      const sp = 5.2 * mag * dt, nx = G.px + wx / Math.max(1, Math.hypot(wx, wz)) * sp * (Math.hypot(ix, iz) > 0 ? 1 / mag * mag : 0), nz = G.pz + wz / Math.max(1, Math.hypot(wx, wz)) * sp;
+      const sp = SPEED * mag * (1 + (RUN.mul - 1) * G.runK) * dt, nx = G.px + wx / Math.max(1, Math.hypot(wx, wz)) * sp * (Math.hypot(ix, iz) > 0 ? 1 / mag * mag : 0), nz = G.pz + wz / Math.max(1, Math.hypot(wx, wz)) * sp;
       if (!areaBlocked(nx, nz, G.py)) { G.px = nx; G.pz = nz; }
       else if (!areaBlocked(nx, G.pz, G.py)) G.px = nx; else if (!areaBlocked(G.px, nz, G.py)) G.pz = nz;
       G.speed = mag;
-      if ((G.stepT = (G.stepT || 0) + dt * mag) > .32) { G.stepT = 0; AU.sfx('step'); }
+      if ((G.stepT = (G.stepT || 0) + dt * mag * (G.running ? RUN.step : 1)) > .32) { G.stepT = 0; AU.sfx('step'); if (G.running && !G.interior && ((Wd.paved && Wd.paved(G.px, G.pz)) || (Wd.areaAt && Wd.areaAt(G.px, G.pz) === 'beach'))) dustPuff(G.px - Math.sin(G.ry) * .3, G.py, G.pz - Math.cos(G.ry) * .3); }
     } else G.speed = Math.max(0, G.speed - dt * 6);
     const gy = groundY(G.px, G.pz); G.py += (gy - G.py) * Math.min(1, dt * 14);
     me.position.set(G.px, G.py, G.pz); me.rotation.y = G.ry;
@@ -328,7 +643,7 @@
     const port = innerHeight > innerWidth, mode = G.started ? cineMode() : null;
     if (me) me.visible = mode !== 'view' && mode !== 'deco';   // step out of the picture while looking closely at an exhibit
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; document.body.classList.toggle('closeup', mode === 'talk' || mode === 'catch' || mode === 'look'); }
-    { const close = mode === 'talk' || mode === 'catch' || mode === 'look'; for (const p of peerViews.values()) p.g.visible = !close || Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) > 9; }   // nobody else's back fills a close-up
+    { const close = mode === 'talk' || mode === 'catch' || mode === 'look'; for (const p of peerViews.values()) p.g.visible = !p.far && (!close || Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) > 9); }   // nobody else's back fills a close-up
     let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
     else if (mode === 'view') { const v = G.view; yaw = v.yaw; pitch = v.pitch; d = port ? v.dp || v.d * 1.3 : v.d; tx = v.tx; ty = v.ty; tz = v.tz; if (port) oy = .2; else oy = .15;   // looking closely at an exhibit (tour.js)
@@ -342,7 +657,10 @@
       yaw = a + 1.57 * G.ui.side; pitch = .2; d = (port ? 9 : 6.4) + Math.hypot(dx, dz) * (port ? .8 : .25); tx += dx / 2; tz += dz / 2; ty = G.py + 1.5; oy = port ? .13 : .16; if (G.ui.npc.g.userData.kind === 'heron') { d += 1.6; ty += .45; } }
     else if (mode === 'fish') { const t = G.fish ? G.fish.tg : { x: G.px + Math.sin(G.ry) * 7, z: G.pz + Math.cos(G.ry) * 7 }, reach = Math.hypot(t.x - G.px, t.z - G.pz);   // stay overhead, framing you and the bobber together
       tx = lerp(G.px, t.x, .45); tz = lerp(G.pz, t.z, .45); ty = G.py + .6; d = Math.max(d * .9, (port ? 15 : 12) + reach * .5); }
-    if (!mode && G.interior) {   // indoors the picture stays on the room: standing at the door no longer leaves the lower part of an upright screen black
+    if (!mode && !G.interior) d += G.runK * RUN.cam;   // running: the camera eases back a touch
+    let roomCam = null; if (!mode && G.interior && G.interior.cam) { try { roomCam = G.interior.cam(port); } catch (e) { roomCam = null; } }
+    if (roomCam) { const q = roomCam; if (q.yaw != null) { yaw = q.yaw; G.yaw = q.yaw; } if (q.pitch != null) pitch = q.pitch; if (q.d != null) d = q.d; if (q.tx != null) tx = q.tx; if (q.ty != null) ty = q.ty; if (q.tz != null) tz = q.tz; if (q.ox != null) ox = q.ox; if (q.oy != null) oy = q.oy; }
+    if (!mode && G.interior && !roomCam) {   // indoors the picture stays on the room: standing at the door no longer leaves the lower part of an upright screen black
       const b = G.interior.bounds, L = Math.cos(pitch) * d - (ty + Math.sin(pitch) * d) / Math.tan(Math.min(1.5, pitch + cam.fov * Math.PI / 360)), lim = Math.max(b.z1 + (port ? 4.5 : 2.5) - L, b.z0 + (b.z1 - b.z0) * .35);
       if (tz > lim) tz = lerp(tz, lim, Math.max(0, Math.cos(yaw))); }
     if (!mode && G.bugK > .01 && G.bugAt && !G.interior) { const k = G.bugK; tx = lerp(tx, lerp(G.px, G.bugAt.x, .45), k); tz = lerp(tz, lerp(G.pz, G.bugAt.z, .45), k); d = lerp(d, Math.min(d, port ? 17 : 13), k); pitch = lerp(pitch, Math.min(pitch, .62), k); }   // lean in when a bug is close
@@ -355,7 +673,7 @@
     cam.position.set(cx, cy, cz); cam.lookAt(C.tx, C.ty, C.tz);
     { const close = mode === 'talk' || mode === 'catch' || mode === 'look', ax = G.px - cx, az = G.pz - cz, al = ax * ax + az * az || 1;   // an islander standing between the lens and you steps out of a close-up
       for (const n of npcs) { if (n.scene !== G.scene) continue; let hide = false; if (close && !(G.ui && G.ui.npc === n)) { const p = n.g.position, t = clamp(((p.x - cx) * ax + (p.z - cz) * az) / al, 0, .9); hide = Math.hypot(cx + ax * t - p.x, cz + az * t - p.z) < 1.8; }
-        if (hide) { if (n.g.visible) { n.g.visible = false; n.hidCam = true; } } else if (n.hidCam) { n.hidCam = false; n.g.visible = true; } } }
+        if (hide) { if (n.g.visible) { n.g.visible = false; n.hidCam = true; } } else if (n.hidCam) { n.hidCam = false; n.g.visible = !n.far; } } }
     if (Math.abs(C.ox) > .002 || Math.abs(C.oy) > .002) cam.setViewOffset(innerWidth, innerHeight, C.ox * innerWidth, C.oy * innerHeight, innerWidth, innerHeight); else if (cam.view && cam.view.enabled) cam.clearViewOffset();
     cam.updateMatrixWorld(); if (mode === 'talk') Wd.FADE.uP.value.set(C.tx, G.py + 1.3, C.tz); else Wd.FADE.uP.value.set(G.px, G.py + 1.3, G.pz); Wd.FADE.uP.value.applyMatrix4(cam.matrixWorldInverse); Wd.FADE.uR.value = mode === 'talk' ? 3.2 : mode === 'catch' || mode === 'look' ? 2.4 : 1.8;
   }
@@ -366,11 +684,42 @@
   }
   const isOut = f => f.id !== BIG_ID && f.seasons.includes(G.clock.season) && (f.parts === 'any' || f.parts.includes(G.clock.part)) && (!f.weather || f.weather.includes(G.clock.weather)) && f.rod <= save.rod && (!f.need || X.need[f.need]);
   function buddyNear() { for (const p of peerViews.values()) if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 14) return true; return false; }
-  function rollFish(water) {
-    const list = available(water, G.clock, save.rod); if (!list.length) return null;
+  /* Home stretches: a long water (the river, the sea, the clifftop river) runs through different parts of the island, and some
+     of its fish belong to one stretch. The table is NN_FISHINFO.homes / .stretches (fishdata.js); positions come from the world's
+     named places only. At home a local fish is more likely (HOME_UP: x1.5 common, x2.5 uncommon, x5 rarer), elsewhere rare (x.15), and an "only" fish is never met elsewhere.
+     A fish an islander is asking you for is never made rare. Seeded shared picks and `available` / `isOut` do not look at any of this. */
+  const HOMES = INFO.homes || {}, STRETCH = INFO.stretches || {}; let stretchPts = null;
+  function stretchAt(x, z, water) {
+    const def = STRETCH[water]; if (!def) return null;
+    if (!stretchPts) { stretchPts = {}; for (const w in STRETCH) { const l = stretchPts[w] = []; for (const k in STRETCH[w]) for (const nm of STRETCH[w][k].at || []) { const q = nm.startsWith('water:') ? (Wd.WATERS && Wd.WATERS[nm.slice(6)] || {}).label : Wd.place ? Wd.place(nm) : Wd.SPOTS[nm]; if (q && isFinite(q.x)) l.push([k, q.x, q.z]); } } }
+    let tiered = null; for (const k in def) if (def[k].tier) { tiered = tiered || {}; tiered[def[k].tier] = k; }
+    if (tiered) { const w = Wd.waterAt(x, z), y = w && w.type === water ? w.y : Wd.walkH(x, z); return (y > ((Wd.UP || 4) + (Wd.TOP || 7)) / 2 ? tiered.top : tiered.up) || null; }   // told apart by height: above the upper falls, or below them
+    let best = null, bd = 1e9; for (const q of stretchPts[water]) { const d = (q[1] - x) * (q[1] - x) + (q[2] - z) * (q[2] - z); if (d < bd) { bd = d; best = q[0]; } } return best;
+  }
+  const homeOf = f => { const h = HOMES[f.id]; return h && STRETCH[f.water] && STRETCH[f.water][h.replace('!', '')] ? h : null; };
+  const HOME_UP = [1.5, 2.5, 5, 5, 5];   /* the boost at home by rarity: gentle for everyday fish so a stretch stays varied, strong for the rarer locals */
+  function homeMul(f, st) { const h = homeOf(f); if (!h || !st) return 1; if (h.replace('!', '') === st) return HOME_UP[f.rarity - 1] || 5;
+    for (const k in save.requests) { const r = save.requests[k]; if (r && r.f === f.id && !r.done) return 1; }
+    return h.endsWith('!') ? 0 : .15; }
+  /* a fish's home in plain words ("River · the marsh reach"), for fish the player has caught; null if it swims everywhere (or is still unknown, unless `any`) */
+  function fishHome(id, any) { const f = BYID[id], h = f && homeOf(f); if (!h || (!any && !save.journal[id])) return null; return `${INFO.waters[f.water]} · ${STRETCH[f.water][h.replace('!', '')].name}`; }
+  /* A quiet "Wiki" button for anything that has a page (X.wikiBtn(kind, key), the same arguments as NNWiki.idFor). It is '' until
+     the welcome has ended, when the wiki is missing, or when there is no such page. One listener opens whichever is tapped. */
+  function wikiBtn(kind, key, cls) { let id = null; try { if (welcomed() && window.NNWiki && NNWiki.idFor) id = NNWiki.idFor(kind, key); } catch (e) {} return id ? `<button type="button" class="wikib${cls ? ' ' + cls : ''}" data-wikigo="${esc(id)}" aria-label="Look this up in the wiki">📖 Wiki</button>` : ''; }
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-wikigo]') : null;
+    if (b) { e.stopPropagation(); e.preventDefault(); try { AU.sfx('ui'); if (window.NNWiki) NNWiki.open(b.dataset.wikigo); } catch (_) {} return; }
+    /* a find's journal page is drawn by finds.js: once it is up, give it the same button */
+    if (e.target && e.target.closest && e.target.closest('#pBody')) setTimeout(() => { try { const d = document.querySelector('#pBody .detail .info'), c = d && d.parentNode.querySelector('canvas[data-find]'); if (!d || !c || d.querySelector('[data-wikigo]') || !save.finds[c.dataset.find]) return; const h = wikiBtn('find', c.dataset.find); if (h) d.insertAdjacentHTML('beforeend', h); } catch (_) {} }, 0);
+  }, true);
+  /* one soft sentence for places where a local fish is pointed at (tourney, wanted list): "It keeps to the marsh reach (River)." or '' */
+  function homeLine(id, named) { const f = BYID[id], h = f && homeOf(f), t = h && fishHome(id, true); if (!t) return ''; const [wn, sn] = t.split(' · '), who = named ? `The ${f.name}` : 'It'; return h.endsWith('!') ? `${who} is only ever met at ${sn} (${wn}).` : `${who} keeps to ${sn} (${wn}).`; }
+  function rollFish(water, x, z) { return rollFishAt(water, stretchAt(x == null ? G.px : x, z == null ? G.pz : z, water), G.clock, save.rod); }
+  function rollFishAt(water, st, c, rod) {
+    const list = available(water, c, rod); if (!list.length) return null;
     const bait = G.baitT > 0, buddy = buddyNear();
     const base = [60, 25, 10, 4, 1.2], boost = [1, 1.3, 1.8, 2.2, 2.6];
-    let tot = 0; const w = list.map(f => { let x = base[f.rarity - 1] || 1; if (bait) x *= boost[f.rarity - 1]; if (buddy && f.rarity >= 3) x *= 1.25; if (G.ev.legend === f.id) x *= 8; x = Math.max(0, X.mod('weight', x, { f, water })); tot += x; return x; }); if (tot <= 0) return null;
+    let tot = 0; const w = list.map(f => { let x = base[f.rarity - 1] || 1; if (bait) x *= boost[f.rarity - 1]; if (buddy && f.rarity >= 3) x *= 1.25; if (G.ev.legend === f.id) x *= 8; x *= homeMul(f, st); x = Math.max(0, X.mod('weight', x, { f, water, stretch: st })); tot += x; return x; }); if (tot <= 0) return null;
     let r = Math.random() * tot; for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; } return list[0];
   }
   function rollSize(f) { return Math.round((f.size[0] + (f.size[1] - f.size[0]) * Math.pow(Math.random(), 1.8)) * 10) / 10; }
@@ -480,47 +829,65 @@
     if (gold && !glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: '#ffd860', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
     if (gold) { glint.material.color.set('#ffe070'); mat.color.set('#6a4a08'); }
     const s = { m, t, mat, q, sc, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: 70 + Math.random() * 70 };
-    s.face = s.dir; return s;
+    s.face = s.dir; s.ox = x; s.oz = z; return s;   // (ox, oz): where it turned up; it keeps to that patch of water, so with few fish about each stays within reach
   }
   function removeShadow(s) { island.remove(s.m); s.mat.dispose(); if (s.fin) island.remove(s.fin); if (s.glint) { island.remove(s.glint); s.glint.material.dispose(); } G.shadows = G.shadows.filter(o => o !== s); }
   /* little rings where a fish touches the surface, so you can spot good water from the bank */
   const rings = [], ringGeo = new THREE.RingGeometry(.8, 1, 28); ringGeo.rotateX(-Math.PI / 2);
   function surfaceRing(x, y, z, size) { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .8, depthWrite: false })); m.position.set(x, y + .04, z); m.renderOrder = 3; island.add(m); rings.push({ m, t: 0, size }); }
-  let spawnT = 0; const WALK_FISH = 5;
+  let spawnT = 0, scareSnd = 0;
+  /* a fish bolts from a runner: a quick dart away, a ring on the water and a soft plop. Ordinary fish are gone; special ones
+     (a sign's fish, the one that got away, a tagged fish, anything with `comeBack`) hide and return to their spot after a pause. */
+  function scareFish(s) {
+    const back = !!(s.sign || s.grudge || s.tag || s.cm || s.hard || s.onLand || s.comeBack);
+    s.hx = s.x; s.hz = s.z; s.state = back ? 'hide' : 'flee'; s.dart = 1; s.tm = 0; s.dir = Math.atan2(s.z - G.pz, s.x - G.px);
+    surfaceRing(s.x, s.wy, s.z, 1.5); if (G.t - scareSnd > .5) { scareSnd = G.t; AU.sfx('plop'); }
+    G.fishCred = 0; G.fishQuiet = G.t + RUN.quiet; X.emit('scared', s);
+    once('scared', 'You ran and the fish scattered. Walk near the water.');
+  }
   function updateShadows(dt) {
     for (let i = rings.length - 1; i >= 0; i--) { const o = rings[i]; o.t += dt; const u = o.t / 1.4; o.m.scale.setScalar(.15 + u * o.size); o.m.material.opacity = .8 * (1 - u); if (u >= 1) { island.remove(o.m); o.m.material.dispose(); rings.splice(i, 1); } }
     if (G.area !== 'island') return;
     // fish arrive a little way off, never right on top of your bobber
     // New fish only turn up as you walk (owner: "make movement necessary for spawn as well like most other games").
-    // Every WALK_FISH steps earns one new fish, up to 4 saved up; arriving somewhere (start, boat, leaving a building) fills it.
-    // Standing still, the water does not refill: move along the bank, or scatter bait, which draws fish without walking.
+    // Every CALM.walk steps of walking earns one new fish, up to CALM.saved saved up; arriving somewhere (start, boat, leaving a
+    // building) fills it. Running earns nothing. Standing still, the water does not refill: walk along the bank, or scatter bait.
     { const mv = G.area === 'island' && G.fishFrom ? Math.hypot(G.px - G.fishFrom.x, G.pz - G.fishFrom.z) : 99; G.fishFrom = G.area === 'island' ? { x: G.px, z: G.pz } : null;
-      if (G.area === 'island') G.fishCred = mv > 6 ? 4 : Math.min(4, (G.fishCred || 0) + mv / WALK_FISH); }
+      if (G.area === 'island') G.fishCred = mv > 6 ? CALM.saved : G.running ? G.fishCred || 0 : Math.min(CALM.saved, (G.fishCred || 0) + mv / CALM.walk); }
     spawnT -= dt;
     if (spawnT <= 0) {
-      spawnT = .45; const calm = G.shadows.filter(s => s.state === 'swim');
-      // the little pond keeps its own small stock, so a busy river next door can't leave it empty
-      const PD = Wd.POND, atPond = Math.hypot(G.px - PD.x, G.pz - PD.z) < 14 && calm.filter(s => s.water === 'pond').length < 2;
-      const CP = Wd.CAVE && Wd.CAVE.pool, atCave = !atPond && CP && Math.hypot(G.px - CP.x, G.pz - CP.z) < 12 && calm.filter(s => Math.hypot(s.x - CP.x, s.z - CP.z) < CP.r).length < 2;   // the grotto pool keeps a couple of its own, like the pond
-      const own = atPond ? { x: PD.x, z: PD.z, r: 5.5 } : atCave ? { x: CP.x, z: CP.z, r: CP.r * .8 } : null;
-      // Fewer fish, and the water refills slowly (owner: the spawn rate felt too high). Up to 4 shadows near you (6 with bait),
-      // a new one only every 4 to 10 seconds (1 to 3 with bait, or while the water is nearly empty).
-      const cap = X.mod('cap', G.baitT > 0 ? 6 : 4), free = G.baitT > 0 || X.mod('free', false);   // 'free' = fish come without walking (bait, a lantern, a fish run)
-      if ((calm.length < cap || own) && G.t >= (G.fishAt || 0) && (free || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : 6 + Math.random() * 18, x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
-        const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > 3.2) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
-        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= X.mod('few', 2, w.type);
-        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || calm.length < 2 ? 1 + Math.random() * 1.5 : 2 + Math.random() * 3); } } }
+      spawnT = .45; const calm = G.shadows.filter(s => s.state === 'swim'), bait = G.baitT > 0, newbie = save.stats.caught < 3;
+      // a pond keeps its own small stock (one fish; two with bait, or for a brand-new angler), so a busy river next door can't leave it empty
+      const stock = bait || newbie ? 2 : CALM.pond;
+      const PD = Wd.POND, atPond = Math.hypot(G.px - PD.x, G.pz - PD.z) < PD.r + 7.5 && calm.filter(s => s.water === 'pond').length < stock;
+      const CP = Wd.CAVE && Wd.CAVE.pool, atCave = !atPond && CP && Math.hypot(G.px - CP.x, G.pz - CP.z) < 12 && calm.filter(s => Math.hypot(s.x - CP.x, s.z - CP.z) < CP.r).length < stock;   // the grotto pool keeps its own, like the pond
+      const own = atPond ? { x: PD.x, z: PD.z, r: PD.r - 1 } : atCave ? { x: CP.x, z: CP.z, r: CP.r * .8 } : null;
+      // Calm water (owner: "plentiful, not cluttered"): about CALM.near fish near you (CALM.bait with bait), a new one every few
+      // seconds of walking at most, never two close together, and none where you have just run (G.fishQuiet).
+      const cap = X.mod('cap', bait ? CALM.bait : newbie ? 3 : CALM.near), free = bait || X.mod('free', false) || (newbie && !!own);   // 'free' = fish come without walking (bait, a lantern, a fish run)
+      const hush = G.running || (G.t < (G.fishQuiet || 0) && !bait);
+      if (!hush && (calm.length < cap || own) && G.t >= (G.fishAt || 0) && (free || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : CALM.ring[0] + Math.random() * (CALM.ring[1] - CALM.ring[0]), x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
+        const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > (own ? 3.2 : CALM.apart)) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
+        const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= X.mod('few', w.type === 'pond' ? stock : 2, w.type);
+        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type, x, z); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || !calm.length ? 1 + Math.random() * 1.5 : CALM.gap[0] + Math.random() * (CALM.gap[1] - CALM.gap[0])); } } }
     }
     for (const s of [...G.shadows]) {
       s.life -= dt; if (Math.hypot(s.x - G.px, s.z - G.pz) > 34 && s.state === 'swim') { removeShadow(s); continue; }
       let quick = 1;
+      if (s.state === 'swim' && G.running && s.f.id !== BIG_ID && !s.noScare) { const d = Math.hypot(s.x - G.px, s.z - G.pz); if (d < RUN.scareR) { const k = 1 - d / RUN.scareR; if (Math.random() < dt * (RUN.scare[0] + RUN.scare[1] * k * k)) scareFish(s); } }   // the nearer you run, the surer it bolts
+      if (s.state === 'hide') {   // a special fish that bolted: it darts off, stays out of sight, then comes back to its spot
+        s.life += dt; s.tm += dt;
+        if (s.tm < 1.1) { quick = 3; const nx = s.x + Math.cos(s.dir) * 6 * dt, nz = s.z + Math.sin(s.dir) * 6 * dt, w = Wd.waterAt(nx, nz); if (w && w.type === s.water) { s.x = nx; s.z = nz; } }
+        else if (s.tm > RUN.back && !(G.running && Math.hypot(s.hx - G.px, s.hz - G.pz) < RUN.scareR + 3)) { s.x = s.hx; s.z = s.hz; s.state = 'swim'; s.dart = 0; s.dir = Math.random() * 6.28; surfaceRing(s.x, s.wy, s.z, 1.2); }
+      } else
       if (s.state === 'swim') {
-        s.dir += (Math.random() - .5) * dt * 2.4; const nx = s.x + Math.cos(s.dir) * s.sp * dt, nz = s.z + Math.sin(s.dir) * s.sp * dt, look = Wd.waterAt(s.x + Math.cos(s.dir) * 1.1, s.z + Math.sin(s.dir) * 1.1), w = Wd.waterAt(nx, nz);
+        s.dir += (Math.random() - .5) * dt * 2.4; if (s.f.id !== BIG_ID && !s.noHome && Math.hypot(s.x - s.ox, s.z - s.oz) > CALM.roam) s.dir += angTo(s.dir, Math.atan2(s.oz - s.z, s.ox - s.x)) * Math.min(1, dt * 1.6);
+        const nx = s.x + Math.cos(s.dir) * s.sp * dt, nz = s.z + Math.sin(s.dir) * s.sp * dt, look = Wd.waterAt(s.x + Math.cos(s.dir) * 1.1, s.z + Math.sin(s.dir) * 1.1), w = Wd.waterAt(nx, nz);
         if (look && look.type === s.water && look.depth > .4 && w) { s.x = nx; s.z = nz; s.wy = w.y; } else s.dir += dt * 3.2;
         if ((s.rise -= dt) < 0) { s.rise = 7 + Math.random() * 14; surfaceRing(s.x, s.wy, s.z, .8 + SIZE[s.f.shadow - 1] * .5); }
-      } else if (s.state === 'flee') { quick = 3; const nx = s.x + Math.cos(s.dir) * 3.4 * dt, nz = s.z + Math.sin(s.dir) * 3.4 * dt; if (Wd.waterAt(nx, nz)) { s.x = nx; s.z = nz; } s.tm += dt; if (s.tm > 1.1) { removeShadow(s); continue; } }
+      } else if (s.state === 'flee') { quick = 3; const v = s.dart ? 6 : 3.4, nx = s.x + Math.cos(s.dir) * v * dt, nz = s.z + Math.sin(s.dir) * v * dt; if (Wd.waterAt(nx, nz)) { s.x = nx; s.z = nz; } s.tm += dt; if (s.tm > 1.1) { removeShadow(s); continue; } }
       else quick = 1.6;
-      const gone = s.state === 'flee' || (s.state === 'swim' && s.life < 1.5); s.a += ((gone ? 0 : 1) - s.a) * Math.min(1, dt * 1.8); if (s.state === 'swim' && s.life < 0) { removeShadow(s); continue; }
+      const gone = s.state === 'flee' || s.state === 'hide' || (s.state === 'swim' && s.life < 1.5); s.a += ((gone ? 0 : 1) - s.a) * Math.min(1, dt * (s.dart ? 3.2 : 1.8)); if (s.state === 'swim' && s.life < 0) { removeShadow(s); continue; }
       s.face += angTo(s.face, s.dir) * Math.min(1, dt * 5); s.mat.opacity = s.a * .62;
       s.m.position.set(s.x, s.wy + .05, s.z); { const q = s.q, slow = q.mv === 'glide' ? .45 : q.mv === 'eel' ? .7 : 1, ph = G.t * 5 * quick * slow + s.t0;
         s.m.rotation.y = -s.face + Math.sin(ph) * q.wob; s.t.rotation.y = Math.sin(ph + 1) * q.tw;
@@ -531,6 +898,113 @@
   }
 
   /* ================= fishing ================= */
+  /* FIGHT-MODEL-START */
+  /* ================= the fight: every number that decides how often a hooked fish is lost =================
+     One column per rarity: common, uncommon, rare, very rare, legendary. Tuned with the bot at the end of this block
+     (NN_DEBUG.reelBot) so that an ordinary player loses about 1 common fish in 10 and about half the legendaries, and a
+     quick-handed one a quarter to a third as many. To make every fight harder or easier, scale `surgeP`. The first three fish ever and the Big One do not use this table. */
+  const FIGHT = {
+    tough:  [1.00, 1.06, 1.12, 1.18, 1.24],   // how fast the line tightens while you reel (the 'tension' modifier multiplies it)
+    tell:   [.40, .39, .38, .37, .36],        // seconds of warning before a run: the fish turns, the line sings, the meter's edge pulses
+    tellVar: 1.6,                             // a warning lasts between 20% and 180% of that: most runs can be read, a few come almost unannounced
+    surgeP: [.42, .46, .42, .33, .26],        // chance that a pull is a run and not an ordinary tug
+    surge:  [3.6, 3.6, 3.7, 3.8, 4.0],        // how fast a run tightens a line you are still holding (tension a second; the bar is 1 long)
+    again:  [0, .08, .16, .20, .24],          // chance a run is followed at once by another, with a shorter warning
+    take:   [.30, .30, .36, .34, .31],        // line a fish wins back each second of a run you let it have
+    len:    [1, 1.25, 1.5, 1.7, 1.85],        // how much line there is to win: rarer fish are longer fights
+    lo:     [.16, .18, .20, .22, .24],        // bottom of the green zone: below it the line is slack
+    hi:     [.78, .76, .74, .72, .70],        // top of the green zone with the starter rod
+    slack:  [2.4, 2.0, 1.7, 1.4, 1.2],        // seconds of slack line before the hook works loose
+    tire:   [.11, .09, .075, .06, .05],       // stamina a fish loses each second you reel it inside the green zone
+    sizeHi: .012,                             // the green zone's top drops by this for each shadow size above the smallest
+    rodLo: .5, rodHi: .2,                     // a rod's `zone` widens the green: this share of it at the bottom, this share at the top
+    rodEase: .2, rodReel: .5,                 // how much a rod's `power` slows the tightening and speeds the reeling (as powers of it)
+    away: 1.4,                                // the fight starts with the fish at 1; it is gone if it gets this far out
+    up: .34, down: .5, red: 1,                // tension gained a second while reeling, lost a second while letting go; extra gain above the green
+    pull: .075,                               // an ordinary tug adds fight x this to the tension gain
+    reel: .34, effLo: .15,                    // line won a second in the sweet spot (top of the green); the share of that at the bottom of the green
+    reelPull: .45, reelSurge: 0,              // share of the line you still win during a tug, and during a run
+    takePull: .04,                            // line a fish wins back each second of a tug you do not hold
+    surgeT: [.5, .4], rest: [.9, 1.5],        // a run lasts .5 to .9 s; a rest .9 to 2.4 s (shorter for rare fish, longer for tired ones)
+    surgeCost: .1, tired: .6,                 // stamina a run costs the fish; a spent fish comes in up to 60% faster and runs less
+    mercy: .22, mercyMax: 3                   // after each fish lost in a row the next one runs this much more gently (up to three); landing one ends it
+  };
+  let fightRnd = Math.random;
+  function fightStart(F, f, rod, tough, hiMod, mercy) {
+    const K = FIGHT, r = clamp(f.rarity, 1, 5) - 1;
+    F.r = r; F.fight = f.fight; F.power = rod.power; F.tough = tough == null ? K.tough[r] : tough;
+    F.lo = Math.max(.06, K.lo[r] - rod.zone * K.rodLo); F.hi = Math.min(.84, K.hi[r] + rod.zone * K.rodHi - K.sizeHi * ((f.shadow || 1) - 1)); if (hiMod) F.hi = clamp(hiMod(F.hi), F.lo + .2, .9);
+    F.tension = F.lo + .14; F.dist = 1; F.stam = 1; F.slackT = 0; F.ph = 'rest'; F.phT = 1 + fightRnd(); F.pw = 0; F.ev = null; F.surges = 0;
+    F.ease = 1 - K.mercy * Math.min(K.mercyMax, mercy || 0);
+  }
+  /* one step of a fight. `hold` = the player is reeling. Returns 'land', 'snap' (line too tight), 'slack' (hook worked loose),
+     'away' (it took all the line) or null. F.ev is set for one step when the fish changes what it is doing. */
+  function fightStep(F, dt, hold) {
+    const K = FIGHT, r = F.r, S = F.stam; F.ev = null;
+    F.phT -= dt;
+    if (F.phT <= 0) {
+      const rest = () => { F.ph = 'rest'; F.phT = (K.rest[0] + fightRnd() * K.rest[1]) / (1 + r * .08) * (1 + (1 - F.stam) * .5); F.pw = 0; F.ev = 'rest'; };
+      if (F.ph === 'tell') { F.ph = 'surge'; F.phT = K.surgeT[0] + fightRnd() * K.surgeT[1]; F.pw = K.surge[r] * F.ease * (.85 + fightRnd() * .3) * (.55 + .45 * S); F.ev = 'surge'; }
+      else if (F.ph === 'surge') { F.stam = Math.max(0, S - K.surgeCost); F.surges++; if (fightRnd() < K.again[r] * S) { F.ph = 'tell'; F.phT = K.tell[r] * .65; F.ev = 'tell'; } else rest(); }
+      else if (F.ph === 'pull') rest();
+      else if (!F.easy && fightRnd() < K.surgeP[r] * (.35 + .65 * S)) { F.ph = 'tell'; F.phT = K.tell[r] / F.ease * (1 - K.tellVar / 2 + fightRnd() * K.tellVar); F.ev = 'tell'; }
+      else { F.ph = 'pull'; F.phT = .5 + fightRnd() * (.6 + F.fight * .08); F.pw = .6 + fightRnd() * .8; F.ev = 'pull'; }
+    }
+    const pull = F.ph === 'pull' ? F.pw : 0, surge = F.ph === 'surge' ? F.pw : 0;
+    if (hold) {
+      F.tension += (K.up + pull * F.fight * K.pull + surge) * F.tough / Math.pow(F.power, K.rodEase) * (F.tension > F.hi ? K.red : 1) * dt;
+      const e = clamp((F.tension - F.lo) / (F.hi - F.lo), 0, 1);
+      F.dist -= K.reel / K.len[r] * Math.pow(F.power, K.rodReel) / (1 + F.fight * .07) * (K.effLo + (1 - K.effLo) * e) * (surge ? K.reelSurge : pull ? K.reelPull : 1) * (1 + (1 - S) * K.tired) * dt;
+      if (F.tension >= F.lo && !surge) F.stam = Math.max(0, F.stam - K.tire[r] * (.5 + .5 * e) * dt);
+    } else {
+      F.tension += (pull * F.fight * .03 + surge * .08 - K.down) * dt;
+      if (pull) F.dist += K.takePull * (1 + F.fight * .05) * F.tough * dt; if (surge) F.dist += K.take[r] * F.ease * F.tough * dt;
+    }
+    F.tension = clamp(F.tension, 0, 1.05);
+    F.slackT = F.tension < F.lo ? F.slackT + dt : Math.max(0, F.slackT - dt * 1.5);
+    if (F.easy) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, K.away - .15); F.slackT = 0; }
+    if (F.dist <= 0) return 'land';
+    if (F.tension >= 1) return 'snap';
+    if (F.slackT > K.slack[r]) return 'slack';
+    if (F.dist >= K.away) return 'away';
+    return null;
+  }
+  /* A pretend player for tuning: plays whole fights through fightStep at three skill levels and counts the losses.
+     NN_DEBUG.reelBot({ n: 400 }) prints loss rates by rarity and rod. careless: reels until the bar is red and ignores
+     the warnings; ordinary: reacts in about 350 ms and now and then is slow; expert: 200 ms. */
+  const BOTS = { careless: { rt: .6, sd: .4, see: .3, aim: .97, ride: 0 }, ordinary: { rt: .35, sd: .4, see: .15, aim: .72, ride: .2 }, expert: { rt: .2, sd: .35, see: .08, aim: .85, ride: .4 } };
+  const botGauss = () => Math.sqrt(-2 * Math.log(1 - fightRnd())) * Math.cos(6.2832 * fightRnd());
+  function botFight(f, rodIx, skill, rods, mercy) {
+    const B = BOTS[skill], F = {}, dt = 1 / 60, hist = []; fightStart(F, f, rods[rodIx], null, null, mercy);
+    let t = 0, hold = true, danger = false, q = [], aim = B.aim;
+    while (t < 240) {
+      const res = fightStep(F, dt, hold); t += dt; if (res) return { res, t, surges: F.surges };
+      if (F.ev) { const rt = B.rt * Math.exp(botGauss() * B.sd);   // reaction times have a long tail: now and then anyone is slow
+
+        if (F.ev === 'tell' || F.ev === 'surge') q.push([t + rt, true]); else if (F.ev === 'rest') q.push([t + rt, false]); }
+      while (q.length && q[0][0] <= t) danger = q.shift()[1];
+      hist.push(F.tension); const Tp = hist[Math.max(0, hist.length - 1 - Math.round(B.see * 60))];
+      if (F.ev === 'rest' || F.ev === 'pull') aim = B.aim + (fightRnd() - .5) * .16;
+      const tg = F.lo + (F.hi - F.lo) * aim;
+      if (danger) hold = Tp < F.lo + .03 + (F.hi - F.lo) * (B.ride || 0); else if (hold) { if (Tp > tg + .03) hold = false; } else if (Tp < tg - .05) hold = true;
+    }
+    return { res: 'time', t, surges: F.surges };
+  }
+  function reelBot(o) {
+    o = o || {}; const n = o.n || 300, rods = o.rods || RODS, out = {}, W = [60, 25, 10, 4, 1.2];
+    const pool = (r, rod) => (o.fish || FISH).filter(f => f.rarity === r && f.rod <= rod && f.id !== BIG_ID && !f.need);
+    for (const skill of o.skills || ['careless', 'ordinary', 'expert']) for (let rod = 0; rod < rods.length; rod++) {
+      // a first pass over an everyday mix of fish gives how often this player loses one, and so how often the next fish is a "mercy" fish
+      let p = 0; { let lostN = 0, streak = 0, m = Math.max(200, n); for (let i = 0; i < m; i++) { let x = fightRnd() * 100.2, r = 1; for (; r < 5; r++) { x -= W[r - 1]; if (x <= 0) break; } let fs = pool(r, rod); while (!fs.length && r > 1) fs = pool(--r, rod); const res = botFight(fs[i % fs.length], rod, skill, rods, streak).res; if (res === 'land') streak = 0; else { streak++; lostN++; } } p = lostN / m; }
+      for (let r = 1; r <= 5; r++) { const fs = pool(r, rod); if (!fs.length) continue;
+        const c = { n: 0, snap: 0, slack: 0, away: 0, time: 0, land: 0, t: 0 };
+        for (let i = 0; i < n; i++) { let streak = 0; while (streak < 3 && fightRnd() < p) streak++; const x = botFight(fs[i % fs.length], rod, skill, rods, streak); c.n++; c[x.res]++; if (x.res === 'land') c.t += x.t; }
+        out[`${skill} r${r} rod${rod}`] = { lost: Math.round((1 - c.land / c.n) * 100), snap: Math.round(c.snap / c.n * 100), slack: Math.round(c.slack / c.n * 100), away: Math.round((c.away + c.time) / c.n * 100), secs: +(c.t / Math.max(1, c.land)).toFixed(1) }; }
+      out[`${skill} everyday rod${rod}`] = { lost: Math.round(p * 100) };
+    }
+    return out;
+  }
+  /* FIGHT-MODEL-END */
   const bobber = new THREE.Group();
   { const w = new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#ffffff' }));
     const r = new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#e8402e' }));
@@ -583,7 +1057,7 @@
   function tapCast(cx, cy) {
     if (!G.started || uiOpen() || G.area !== 'island' || G.fish || G.aim) return;
     tapN.set(cx / innerWidth * 2 - 1, -(cy / innerHeight) * 2 + 1); tapRay.setFromCamera(tapN, cam); const o = tapRay.ray.origin, d = tapRay.ray.direction; if (d.y > -.02) return;
-    let w = null; for (const y of [0, Wd.POND.y, Wd.LAKE.y, G.py - .3]) { const t = (y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t); const q = Wd.waterAt(tapV.x, tapV.z); if (q && Math.abs(q.y - y) < .6) { const t2 = (q.y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t2); w = q; break; } }
+    let w = null; for (const y of [...(Wd.waterLevels || [0, Wd.POND.y, Wd.LAKE.y]), G.py - .3]) { const t = (y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t); const q = Wd.waterAt(tapV.x, tapV.z); if (q && Math.abs(q.y - y) < .6) { const t2 = (q.y - o.y) / d.y; tapV.copy(o).addScaledVector(d, t2); w = q; break; } }
     if (!w || w.type === 'fall' || Wd.H(tapV.x, tapV.z) > w.y) return;
     if (Math.hypot(tapV.x - G.px, tapV.z - G.pz) > REACH + 4) { toast('Too far to cast. Walk a little closer.'); return; }
     let x = tapV.x, z = tapV.z, bd = 2.6; for (const s of G.shadows) { if (s.state !== 'swim' || s.a < .3) continue; const dd = Math.hypot(s.x - x, s.z - z); if (dd < bd) { bd = dd; x = s.x + Math.cos(s.dir) * 1.1; z = s.z + Math.sin(s.dir) * 1.1; } }
@@ -598,7 +1072,7 @@
   function stopFishing(silent) {
     if (!G.fish) return; const F = G.fish;
     if (F.target && (F.state === 'approach' || F.state === 'nibble' || F.state === 'bite')) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; }
-    island.remove(bobber, fishLine, ripple); G.fish = null; AU.reel(false); $('reel').classList.remove('on');
+    island.remove(bobber, fishLine, ripple); G.fish = null; AU.reel(false); $('reel').classList.remove('on', 'tell', 'surge', 'slack', 'tired', 'hot');
     if (!silent) AU.sfx('ui');
   }
   function action(press) {
@@ -611,19 +1085,20 @@
       if (F.state === 'wait') { stopFishing(); return; }
       return;
     }
-    const it = nearInteract(); if (it) { it.go(); return; }
+    const it = nearInteract(); if (it) { G.runTog = false; it.go(); return; }
     if (G.interior) return;
     if (!castTarget()) { toast('Walk up to the water and face it to cast.'); return; }
     pickSide(); G.aim = { t: 0 };   // released in releaseAim(): tap = helpful cast, hold = choose the distance
   }
-  function interact() { const it = nearInteract(); if (it) it.go(); }
+  function interact() { const it = nearInteract(); if (it) { G.runTog = false; it.go(); } }
   function tooSoon() { const F = G.fish; if (F.target) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; } AU.sfx('escape'); toast('Too soon! It swam off.'); X.emit('lost', null, 'soon'); F.state = 'wait'; F.target = null; F.wait = 0; F.idle = 0; }
   function hook() {
-    const F = G.fish; F.q = F.biteT0 ? clamp(F.biteT / F.biteT0, 0, 1) : 0; F.state = 'reel'; F.tension = .35; F.dist = 1; F.pull = 0; F.pullT = 1 + Math.random(); F.fight = F.target.f.fight; F.hot = 0;
-    AU.sfx('hook'); buzz(30); $('reel').classList.add('on');
-    const rod = RODS[save.rod]; const lo = .18, hi = Math.min(.95, X.mod('zone', Math.min(.92, .72 + rod.zone), F.target));
-    X.emit('hooked', F.target, F.q);   // F.q: 1 = hooked the instant it bit, 0 = at the last moment
-    F.lo = lo; F.hi = hi; $('rZone').style.left = lo * 100 + '%'; $('rZone').style.width = (hi - lo) * 100 + '%';
+    const F = G.fish, s = F.target, f = s.f, rod = RODS[save.rod], newbie = save.stats.caught < 3; F.q = F.biteT0 ? clamp(F.biteT / F.biteT0, 0, 1) : 0; F.state = 'reel'; F.hot = 0;
+    AU.sfx('hook'); buzz(30); const el = $('reel'); el.classList.add('on'); el.classList.remove('tell', 'surge', 'slack', 'tired', 'hot');
+    if (f.id === BIG_ID) { F.tension = .35; F.dist = 1; F.pull = 0; F.pullT = 1 + Math.random(); F.fight = f.fight; F.lo = .18; F.hi = Math.min(.95, X.mod('zone', Math.min(.92, .72 + rod.zone), s)); }   // the Big One keeps its own rules (reelBig)
+    else { fightStart(F, f, rod, null, v => X.mod('zone', v, s), newbie ? 0 : G.mercy); F.easy = newbie; F.sway = F.turn = 0; F.sgn = 1; }
+    X.emit('hooked', s, F.q);   // F.q: 1 = hooked the instant it bit, 0 = at the last moment
+    $('rZone').style.left = F.lo * 100 + '%'; $('rZone').style.width = (F.hi - F.lo) * 100 + '%';
   }
   function updateFishing(dt) {
     const F = G.fish; if (!F) return;
@@ -667,33 +1142,53 @@
     p.needsUpdate = true;
   }
   function reelUpdate(dt) {
+    const F = G.fish, s = F.target; if (s && s.f.id === BIG_ID) { reelBig(dt); return; }
+    const K = FIGHT, hold = G.holding;
+    F.tough = F.easy ? .9 : X.mod('tension', K.tough[F.r] * (s && s.hard || 1), s);
+    const res = fightStep(F, dt, hold), ph = F.ph;
+    // the tells: the fish turns side-on with a ring on the water, the line sings, the phone buzzes, the meter's edge pulses
+    if (F.ev === 'tell') { F.sgn = Math.random() < .5 ? -1 : 1; buzz(20); AU.sfx('nibble'); if (s) surfaceRing(s.x, F.wy, s.z, 1.3); }
+    else if (F.ev === 'surge') buzz([30, 20, 30]); else if (F.ev === 'pull') buzz(15);
+    const el = $('reel'), hot = F.tension > F.hi;
+    $('rMark').classList.toggle('hot', hot); el.classList.toggle('hot', hot); el.classList.toggle('tell', ph === 'tell'); el.classList.toggle('surge', ph === 'surge'); el.classList.toggle('slack', F.slackT > .35); el.classList.toggle('tired', F.stam < .35);
+    $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist / K.away, 0, 1) * 100 + '%';
+    AU.reel(hold || ph === 'tell', ph === 'tell' ? 1 : F.tension);
+    // the bobber and the fish are drawn in toward you; a running fish swings wide
+    F.sway += ((ph === 'surge' ? F.sgn * 1.2 : 0) - F.sway) * Math.min(1, dt * 4); F.turn += ((ph === 'tell' ? F.sgn * .8 : ph === 'surge' ? F.sgn * 1.5 : 0) - F.turn) * Math.min(1, dt * 9);
+    const k = clamp(F.dist, 0, K.away), bx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), bz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k), ux = bx - G.px, uz = bz - G.pz, ul = Math.hypot(ux, uz) || 1;
+    const jig = Math.sin(G.t * (ph === 'surge' ? 17 : 9)) * (ph === 'surge' ? .28 : ph === 'pull' ? .15 : .05), off = F.sway + jig, tx = bx - uz / ul * off, tz = bz + ux / ul * off;
+    const w = Wd.waterAt(tx, tz); bobber.position.set(tx, F.wy - (ph === 'surge' ? .16 : .05), tz);
+    if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5; s.x = tx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux) + F.turn; }
+    if (res === 'land') landed();
+    else if (res === 'snap') { F.why = 'snap'; lineSnap(); }
+    else if (res === 'slack') { F.why = 'away'; lost('The line went slack and it slipped the hook. Keep the bar in the green.'); }
+    else if (res === 'away') { F.why = 'away'; lost('It ran off with all your line. Reel hard between its runs.'); }
+  }
+  /* the Big One: the old tug-of-war, which only comes in while family reel with you */
+  function reelBig(dt) {
     const F = G.fish, rod = RODS[save.rod], fight = F.fight;
-    const rar = F.target ? F.target.f.rarity : 1, newbie = save.stats.caught < 3, hard = newbie ? 1 : 1.12 + (rar - 1) * .07;   // 1.12 for a common fish up to 1.4 for a legendary
-    F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : (1 + Math.random() * 1.6) / (newbie ? 1 : 1 + (rar - 1) * .08); F.surge = F.pull && !newbie && rar >= 3 && Math.random() < .2 + (rar - 3) * .1 ? 1.7 : 1; if (F.pull) buzz(F.surge > 1 ? [30, 20, 30] : 15); }   // rare fish rest less, and now and then surge
-    const hold = G.holding, big = !!(F.target && F.target.f.id === BIG_ID), team = big ? (X.bigHelp ? X.bigHelp() : 0) : 0;   // the Big One only comes in while family reel with you
-    if (big) { F.alone = team ? 0 : (F.alone || 0) + dt; G.bigMsg = team ? `Heave! ${team + 1} of you are reeling!` : 'It\u2019s too strong alone! Family nearby can hold Help reel!'; if (F.alone > 80) { lost('The Big One slipped away. It takes two of you!'); return; } }
-    const tough = big ? 1 : X.mod('tension', hard * (F.target && F.target.hard || 1), F.target), pullK = F.pull * (F.surge || 1);
-    if (hold) { F.tension += (.32 + pullK * fight * .075) * tough * dt / Math.sqrt(rod.power) / (big ? 1.5 + team * .4 : 1); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (big ? (team ? .25 + team * .3 : 0) : 1); }
-    else { F.tension -= .5 * dt; F.tension += pullK * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05) * (big || newbie ? 1 : 1.5 * hard); }   // let go too long and it takes line back
+    F.pullT -= dt; if (F.pullT <= 0) { F.pull = F.pull ? 0 : 1; F.pullT = F.pull ? .5 + Math.random() * (.6 + fight * .08) : (1 + Math.random() * 1.6) / 1.32; F.surge = F.pull && Math.random() < .4 ? 1.7 : 1; if (F.pull) buzz(F.surge > 1 ? [30, 20, 30] : 15); }
+    const hold = G.holding, team = X.bigHelp ? X.bigHelp() : 0;
+    F.alone = team ? 0 : (F.alone || 0) + dt; G.bigMsg = team ? `Heave! ${team + 1} of you are reeling!` : 'It\u2019s too strong alone! Family nearby can hold Help reel!'; if (F.alone > 80) { lost('The Big One slipped away. It takes two of you!'); return; }
+    const pullK = F.pull * (F.surge || 1);
+    if (hold) { F.tension += (.32 + pullK * fight * .075) * dt / Math.sqrt(rod.power) / (1.5 + team * .4); F.dist -= (.27 * rod.power / (1 + fight * .07)) * dt * (F.pull ? .35 : 1) * (team ? .25 + team * .3 : 0); }
+    else { F.tension -= .5 * dt; F.tension += pullK * fight * .03 * dt; if (F.pull) F.dist += .05 * dt * (1 + fight * .05); }
     F.tension = clamp(F.tension, 0, 1.05);
     const hot = F.tension > F.hi; $('rMark').classList.toggle('hot', hot); $('reel').classList.toggle('hot', hot);
     $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist, 0, 1) * 100 + '%';
     AU.reel(hold, F.tension);
-    // the bobber & shadow are pulled toward the player
     const s = F.target, k = clamp(F.dist, 0, 1.3), tx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), tz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k);
     const jx = Math.sin(G.t * 9) * .15 * (F.pull ? 1 : .3);
     const w = Wd.waterAt(tx, tz); bobber.position.set(tx + jx, F.wy - .05, tz); if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5, ux = tx - G.px, uz = tz - G.pz, ul = Math.hypot(ux, uz) || 1; s.x = tx + jx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux); }
-    if (!big && save.stats.caught < 3) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, 1.15); }   // your first few fish can't snap the line or slip away
-    if (big && F.tension >= 1) { F.tension = .7; F.dist = Math.min(1.2, F.dist + .1); buzz([40, 30, 40]); toast('Whoa! Ease off when it pulls, or it takes line back.', 2200); }   // the Big One never snaps the line, it just wins some back
-    if (F.tension >= 1) { F.why = 'snap'; lineSnap(); return; }
-    if (big) F.dist = Math.min(F.dist, 1.2);
-    if (F.dist >= 1.3) { F.why = 'away'; lost('It swam away with the bait.'); return; }
+    if (F.tension >= 1) { F.tension = .7; F.dist = Math.min(1.2, F.dist + .1); buzz([40, 30, 40]); toast('Whoa! Ease off when it pulls, or it takes line back.', 2200); }   // the Big One never snaps the line, it just wins some back
+    F.dist = Math.min(F.dist, 1.2);
     if (F.dist <= 0) landed();
   }
-  function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when the bar turns red.'); }
-  function lost(msg) { const F = G.fish, ls = F.target; if (ls) { ls.at = { x: F.tg.x, z: F.tg.z }; X.emit('lost', ls, F.why || 'away'); } if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
+  function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when the fish runs or the bar turns red.'); }
+  function fightTold(F) { if (F.surges && (told.runs || 0) < 3) { told.runs = (told.runs || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} } }   // the hint about runs shows for the first three fights that had one
+  function lost(msg) { const F = G.fish, ls = F.target; fightTold(F); if (!ls || ls.f.id !== BIG_ID) G.mercy = Math.min(FIGHT.mercyMax, G.mercy + 1); if (ls) { ls.at = { x: F.tg.x, z: F.tg.z }; X.emit('lost', ls, F.why || 'away'); } if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
   function landed() {
-    const F = G.fish, s = F.target, f = s.f; s.at = { x: F.tg.x, z: F.tg.z }; s.q = F.q || 0;
+    const F = G.fish, s = F.target, f = s.f; s.at = { x: F.tg.x, z: F.tg.z }; s.q = F.q || 0; G.mercy = 0; fightTold(F);
     if (s.onLand) { removeShadow(s); stopFishing(true); AU.sfx('catch'); buzz([20, 40, 60]); try { s.onLand(s); } catch (e) { console.error(e); } return; }   // a sunken thing, not a fish: the add-on that made it decides what you get
     const cm = s.cm || Math.round(clamp(X.mod('size', rollSize(f), s), f.size[0], f.size[1] * 1.15) * 10) / 10; removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
     G.landS = s; X.emit('landed', s, cm);
@@ -708,7 +1203,8 @@
     const firstGold = gold && !(j && j.gold); if (gold || (j && j.gold)) e.gold = (j && j.gold || 0) + (gold ? 1 : 0);
     if (G.ev.derby) X.emit('derby', f, cm); X.emit('caught', f, cm, gold);
     save.stats.caught++; writeSave();
-    if (NET) NET.event('show', { f: f.id, cm, g: gold ? 1 : 0 });
+    const soIt = { f: f.id, cm, g: gold ? 1 : 0, fl: first ? 1 : record ? 2 : 0, t: Math.floor(now / 1000) };
+    if (NET && NET.count()) NET.event('show', soMsg(soIt, true));
     showOff(me, f, gold); me.userData.heldT = 1e9; G.showing = true;
     if (window.ONLINE) ONLINE.event('catch', { fish: f, cm, first, record, caught: save.stats.caught, gold: firstGold, golds: Object.values(save.journal).filter(x => x.gold).length });
     if (firstGold && Object.values(save.journal).filter(x => x.gold).length >= 10 && !save.wear.includes('hat:crown')) { save.wear.push('hat:crown'); setTimeout(() => toast('👑 Ten golden species! A Golden Crown is in your wardrobe.', 4000), 2500); }
@@ -720,13 +1216,15 @@
     c.width = 300; c.height = 180; try { const p = NNFishArt.portrait(f, 300, gold); g.drawImage(p, (c.width - p.width) / 2, (c.height - p.height) / 2); } catch (err) {}
     $('cName').textContent = f.name; $('cSize').innerHTML = `${cm} cm <small>· ${rate}${!first && record ? ` · beat ${old}` : ''}</small>`;
     const day = new Date(e.first).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), seen = Object.keys(save.journal).length;
-    $('cStats').innerHTML = `<div><b>${e.n}</b>caught ever</div><div class="${record ? 'up' : ''}"><b>${e.best}</b>your biggest</div><div><b>${e.small}</b>your smallest</div><div><b>${first ? 'Today' : day}</b>first caught</div><div><b>🐚 ${(f.price * (gold ? 5 : 1)).toLocaleString()}</b>Barnaby pays</div><div class="${first ? 'up' : ''}" id="cFam"><b>${e.gold ? '✨ ' + e.gold : seen + '/' + FISH.length}</b>${e.gold ? 'golden ones caught' : 'species found'}</div>`;
-    $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) m.textContent = save.museum.includes(f.id) ? '🏛️ Already in the museum' : '🏛️ The museum would love one'; }
+    $('cStats').innerHTML = `<div><b>${e.n}</b>caught ever</div><div class="${record ? 'up' : ''}"><b>${e.best}</b>your biggest</div><div><b>${e.small}</b>your smallest</div><div><b>${first ? 'Today' : day}</b>first caught</div><div><b>🐚 ${Math.round(ECON.sellFish(f, gold)).toLocaleString()}</b>Barnaby pays</div><div class="${first ? 'up' : ''}" id="cFam"><b>${e.gold ? '✨ ' + e.gold : seen + '/' + FISH.length}</b>${e.gold ? 'golden ones caught' : 'species found'}</div>`;
+    { let wb = $('cWiki'); if (!wb) { wb = document.createElement('span'); wb.id = 'cWiki'; $('cMore').insertAdjacentElement('afterend', wb); } wb.innerHTML = wikiBtn('fish', f.id); }
+    $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) m.textContent = (save.museum.includes(f.id) ? '🏛️ Already in the museum' : '🏛️ The museum would love one') + (fishHome(f.id) ? ` · 🏠 ${fishHome(f.id)}` : ''); }
     if (window.ONLINE && ONLINE.familyBest) { const n = save.stats.caught; ONLINE.familyBest(f.id).then(b => { if (b && n === save.stats.caught && b.user_id !== ONLINE.myId()) $('cFact').textContent = `${b.value >= cm ? 'Family record' : 'You beat the family record'}: ${b.name}, ${b.value} cm. ${f.fact}`; }).catch(() => {}); }
     const full = save.bag.length >= BAG_MAX;
     $('cBtns').innerHTML = `<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep" ${full ? 'disabled' : ''}>${full ? 'Bag full' : 'Keep'}</button>`;
     const done = () => { $('catch').classList.remove('on'); me.userData.heldT = 0; };
-    $('cKeep').onclick = () => { if (save.bag.length >= BAG_MAX) return; save.bag.push(gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
+    $('cKeep').onclick = () => { if (save.bag.length >= BAG_MAX) return; const it = gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }; it.t = soIt.t; if (soIt.fl) it.fl = soIt.fl; save.bag.push(it); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
+    soCardBtn(soIt);
     $('cRel').onclick = () => { const why = careWhy({ f: f.id, g: gold }, true); if (why.length && !sure($('cRel'), `Sure? It\u2019s ${why.join(', ')}`)) return; AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); X.emit('released', f, cm, gold); };
     X.emit('card', { f, cm, gold, s: G.landS, first, record, done, box: $('cBtns'), fact: $('cFact') });   // add-ons may add buttons to box or a line to fact
     setTimeout(() => { G.showing = false; $('catch').classList.add('on'); tourneyCatch(f, cm); }, f.rarity >= 4 ? 1500 : 1000);
@@ -734,11 +1232,147 @@
   { const mb = $('cMore'), set = on => { document.body.classList.toggle('cardmore', on); mb.textContent = on ? 'Less ▴' : 'More ▾'; };   // the numbers are tucked behind "More"; the choice is remembered
     if (mb) { set(localStorage.getItem('nibblenook-cardmore') === 'on'); mb.onclick = () => { const on = !document.body.classList.contains('cardmore'); localStorage.setItem('nibblenook-cardmore', on ? 'on' : 'off'); set(on); AU.sfx('ui'); }; } }
   function showOff(av, f, gold) {
-    if (av.userData.held) { av.remove(av.userData.held); av.userData.held = null; }
+    soDrop(av);
     if (!window.NNFishArt) return; let m; try { m = NNFishArt.model(f, gold); } catch (e) { return; }
     const hs = clamp(.75 + (f.size[0] + f.size[1]) / 2 / 90, .8, 2.1); m.scale.setScalar(hs); m.position.set(0, 1.12 - hs * .08, .62 + hs * .06); av.add(m); av.userData.held = m; av.userData.heldT = 3;
   }
-  function updateHeld(av, dt) { const m = av.userData.held; if (!m) return; av.userData.heldT -= dt; if (window.NNFishArt) NNFishArt.swim(m, G.t * 1.5, 1.5); if (av.userData.heldT <= 0) { av.remove(m); av.userData.held = null; } }
+  function updateHeld(av, dt) { const u = av.userData, m = u.held; if (u.spk) soSpark(av, dt); if (!m) { if (u.soTag) soTagOff(av); return; } u.heldT -= dt; if (m.userData.find) { m.position.y = m.userData.y0 + Math.sin(G.t * 3) * .05; } else if (window.NNFishArt) NNFishArt.swim(m, G.t * 1.5, 1.5); if (u.heldT <= 0) { av.remove(m); if (m.userData.find && m.material) m.material.dispose(); u.held = null; soTagOff(av); } }
+
+  /* ================= showing off to family (co-op) =================
+     You choose to hold something up: a fresh catch (the card's "Show off"), any fish in the Bag, or a find from your pockets
+     (key T shows your latest). One small `show` message goes out ({ f, cm, g, fl, i, t }, or { k: 1, f, i } for a find), and
+     nothing while you are alone. Everyone gets a quiet news line with "Look"; family near you see it held up and can tap it,
+     you, or the Look button to open its card as you saw it. "Nice catch!" sends one `cheer` back ({ i }).
+     Everything from another player is only ever drawn: it never touches the viewer's journal, finds, wiki record or save. */
+  const SO = { HOLD: 5.5, ROOT: 1.3, COOL: 6, NEAR: 25, id: '', at: -1e9, it: null, cheers: new Set(), cheered: new Set(), last: null, lookP: null, tok: 0 };
+  const soFind = it => !!(it && it.find);
+  const soRow = it => it ? (it.find ? FINDS[it.find] : BYID[it.f]) : null;
+  const soAn = w => /^[aeiou]/i.test(w) ? 'an' : 'a';
+  function soText(it) { const r = soRow(it); if (!r) return ''; return it.find ? r.name : `${it.g ? '✨ golden ' : ''}${it.cm} cm ${r.name}`; }
+  function soLine(it) { const t = soText(it); return it.find ? `${soAn(t)} ${t}` : `a ${t}`; }
+  function soMedal(f, cm) { const span = f.size[1] - f.size[0], p = span > 0 ? clamp((cm - f.size[0]) / span, 0, 1) : 0; return p >= .9 ? 3 : p >= .75 ? 2 : p >= .5 ? 1 : 0; }   // the same lines as the Journey's size medals
+  function soMsg(it, fresh) { const d = it.find ? { k: 1, f: it.find } : { f: it.f, cm: it.cm, g: it.g ? 1 : 0 }; if (!it.find && it.fl) d.fl = it.fl; if (!it.find && it.t) d.t = it.t; d.i = SO.id = Math.floor(Math.random() * 1679616).toString(36); SO.it = it; SO.cheers.clear(); if (fresh) d.c = 1; return d; }
+  /* why you cannot show off right now ('' = you can). `quiet` reasons mean the buttons simply are not there. */
+  function soWhy(fromCard) {
+    if (!G.started || !welcomed()) return 'Not yet.';
+    if (!NET || !NET.count()) return 'Nobody is on the island to show.';
+    if (G.fish || G.aim) return 'Finish fishing first.';
+    if (document.body.classList.contains('atsea') || (window.NNVoyage && NNVoyage.atSea && NNVoyage.atSea())) return 'Not from the boat. Show it off back on land.';
+    if (Wd.lift && Wd.lift.riding) return 'Wait until the lift stops.';
+    if (G.deco || G.view || G.photo || G.fb || G.looking || String(G.area).indexOf('snorkel') === 0) return 'Not just now.';
+    if (!fromCard && (G.showing || $('catch').classList.contains('on') || $('dialog').classList.contains('on'))) return 'Not just now.';
+    if (performance.now() - SO.at < SO.COOL * 1000) return 'Give it a moment, then show off again.';
+    return '';
+  }
+  function soDrop(av) { const h = av.userData.held; if (!h) return; av.remove(h); if (h.userData.find && h.material) h.material.dispose(); av.userData.held = null; }   // put down whatever is held (a held find's sprite material is its own)
+  /* hold a thing up on an avatar (mine or a family member's) */
+  function soHold(av, it, secs) {
+    const r = soRow(it); if (!r) return false;
+    if (it.find) {
+      soDrop(av);
+      let tx = null; try { tx = window.NNFindArt && NNFindArt.texture(r); } catch (e) {} if (!tx) return false;
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, transparent: true, depthWrite: false })); m.scale.setScalar(.95); m.userData.find = 1; m.userData.y0 = 2.75; m.position.set(0, 2.75, .2); av.add(m); av.userData.held = m;
+    } else showOff(av, r, !!it.g);
+    if (!av.userData.held) return false; av.userData.heldT = secs; return true;
+  }
+  /* the little flourish: a ring of sparkles that lifts and fades (six sprites sharing one material, freed when done) */
+  function soFlourish(av, gold) {
+    if (!Wd.TX || !Wd.TX.glow) return; soSparkOff(av);
+    const mat = new THREE.SpriteMaterial({ map: Wd.TX.glow, color: gold ? '#ffd84a' : '#fff6d8', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending }), g = new THREE.Group();
+    for (let i = 0; i < 6; i++) { const sp = new THREE.Sprite(mat); sp.userData.a = i / 6 * 6.283 + Math.random() * .5; sp.userData.v = .7 + Math.random() * .6; g.add(sp); }
+    av.add(g); av.userData.spk = { g, mat, t: 0, T: gold ? 2.2 : 1.3, gold };
+  }
+  function soSpark(av, dt) {
+    const k = av.userData.spk; k.t += dt; const u = k.t / k.T; if (u >= 1) { soSparkOff(av); return; }
+    const loop = k.gold ? (k.t * 1.4) % 1 : u; k.mat.opacity = (1 - u) * (k.gold ? .95 : .85);
+    for (const sp of k.g.children) { const r = .35 + loop * .75 * sp.userData.v, a = sp.userData.a + k.t * 1.6; sp.position.set(Math.cos(a) * r, 1.5 + loop * 1.3 * sp.userData.v, .45 + Math.sin(a) * r); sp.scale.setScalar(.26 + .3 * Math.abs(Math.sin(k.t * 9 + sp.userData.a))); }
+  }
+  function soSparkOff(av) { const k = av.userData.spk; if (!k) return; av.remove(k.g); k.mat.dispose(); av.userData.spk = null; }
+  /* the name tag's second line: what is being held, for as long as it is held */
+  function soTag(av, it, y) { soTagOff(av); const t = A.label(soText(it), it.g ? { h: .34, bg: 'rgba(150,98,0,.88)', fg: '#fff6c8' } : { h: .34 }); t.position.y = y; t.visible = !cineMode(); av.add(t); av.userData.soTag = t; tags.push(t); }
+  function soTagOff(av) { const t = av.userData.soTag; if (!t) return; const i = tags.indexOf(t); if (i >= 0) tags.splice(i, 1); av.remove(t); av.userData.soTag = null; }
+  /* show a thing off: it = a bag item { f, cm, g, fl, t } or { find: id }. From the catch card the fish is already in your hands. */
+  function soStart(it, fromCard) {
+    if (!soRow(it)) return false; const why = soWhy(fromCard); if (why) { toast(why, 2400); return false; }
+    SO.at = performance.now(); NET.event('show', soMsg(it, false));
+    if (!fromCard) { if (!soHold(me, it, SO.HOLD)) return false; G.runTog = false; G.showing = true; const tok = ++SO.tok; setTimeout(() => { if (tok === SO.tok) G.showing = false; }, SO.ROOT * 1000); soTag(me, it, 3.05); }
+    soFlourish(me, !!it.g); AU.sfx(it.g ? 'rare' : 'chime'); return true;
+  }
+  /* key T: the newest fish in the bag, else something from your pockets */
+  function soLatest() { if (uiOpen()) return; if (!welcomed()) return; const it = save.bag[save.bag.length - 1]; if (!NET || !NET.count()) { toast('Nobody is on the island to show.'); return; } if (!it) { const k = Object.keys(save.pack)[0]; if (k) soStart({ find: k }); else toast('Nothing to show yet. Catch a fish first!'); return; } soStart(it); }
+  /* the catch card's own button, beside More and Wiki; only there while family are on the island */
+  function soCardBtn(it) {
+    let sp = $('cShow'); if (!sp) { sp = document.createElement('span'); sp.id = 'cShow'; ($('cWiki') || $('cMore')).insertAdjacentElement('afterend', sp); }
+    sp.innerHTML = welcomed() ? '<button type="button" class="wikib sob">🎉 Show off</button>' : ''; sp.hidden = !(NET && NET.count()); const b = sp.firstChild; if (!b) return;
+    b.onclick = () => { if (b.disabled || $('cCard').classList.contains('find')) return; if (soStart(it, true)) { b.disabled = true; b.textContent = '🎉 Shown!'; } };
+  }
+  /* --- what a family member sent: checked, cut down, and only ever drawn --- */
+  function soRead(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.f !== 'string' || d.f.length > 40) return null; let n = 0; for (const k in d) if (++n > 8) return null;
+    const i = typeof d.i === 'string' && /^[a-z0-9]{1,6}$/.test(d.i) ? d.i : '';
+    const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k) && o[k] && o[k].id === k ? o[k] : null;   // a real row of ours, never something like 'constructor'
+    if (d.k === 1) return own(FINDS, d.f) ? { find: d.f, i, fresh: false } : null;
+    const f = own(BYID, d.f); if (!f || !Array.isArray(f.size)) return null; let cm = typeof d.cm === 'number' ? d.cm : NaN; if (!isFinite(cm) || cm <= 0 || cm > f.size[1] * 3 + 50) return null;
+    cm = Math.round(clamp(cm, f.size[0] * .8, f.size[1] * 1.5) * 10) / 10; const fl = typeof d.fl === 'number' ? d.fl & 3 : 0, t = typeof d.t === 'number' && isFinite(d.t) && d.t > 1.6e9 && d.t * 1000 < Date.now() + 120000 ? Math.floor(d.t) : 0;
+    return { f: f.id, cm, g: d.g === 1 || d.g === true ? 1 : 0, fl, t, i, fresh: d.c === 1 };
+  }
+  function soGot(p, name, d) {
+    const it = soRead(d); if (!it) return; const now = performance.now(), prev = p.shown;
+    if (prev && now - prev.at < (it.fresh ? 1200 : prev.fresh ? 0 : 3500)) return;   // nobody can flood the island with show-offs
+    const here = p.area === G.area, dist = here ? Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) : 1e9, near = here && dist < SO.NEAR, secs = it.fresh ? 3 : SO.HOLD;
+    it.at = now; it.until = now + secs * 1000; it.name = String(name).slice(0, 24); it.pid = p.id; p.shown = it; SO.last = it;
+    soHold(p.g, it, secs);
+    if (it.fresh) { if (near) news(`${it.name} caught ${soLine(it)}`, 4200, { label: 'Look', go: () => soOpen(it) }); return; }
+    soTag(p.g, it, 3.4); if (near && !p.far) { soFlourish(p.g, !!it.g); AU.sfx('chime'); }
+    news(`${it.name} is showing off ${soLine(it)}`, 6500, { label: 'Look', go: () => soOpen(it) });
+  }
+  /* the card, as the catcher saw it, plus one line of your own. It reads your journal and never writes anything. */
+  function soWhen(t) { if (!t) return ''; const s = Date.now() / 1000 - t; if (s < 120) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} minutes ago`; const d = new Date(t * 1000); return d.toDateString() === new Date().toDateString() ? 'today' : 'on ' + d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+  function soOpen(it) {
+    const r = soRow(it); if (!r || !G.started || G.fish || G.deco || G.view || G.photo || $('catch').classList.contains('on') || G.showing) return false;
+    let ov = $('soCard'); if (!ov) { ov = document.createElement('div'); ov.className = 'ov'; ov.id = 'soCard';
+      ov.innerHTML = '<div class="ccard" id="soC"><div class="ribbon"><span id="soStars"></span><b id="soRar"></b></div><div class="badges" id="soBadges"></div><div class="cpic"><canvas id="soFish" width="300" height="180"></canvas></div><h2 id="soName"></h2><div class="csize" id="soSize"></div><div class="sowho" id="soWho"></div><p class="sofact" id="soFact"></p><div class="somine" id="soMine"></div><div class="btns" id="soBtns"><button class="btn" id="soX">Close</button><button class="btn p" id="soNice"></button></div></div>';
+      document.body.appendChild(ov); ov.addEventListener('click', e => { if (e.target === ov) soClose(); }); $('soX').onclick = () => { AU.sfx('ui'); soClose(); }; }
+    $('panel').classList.remove('on'); closeDialog(); const find = soFind(it), gold = !find && !!it.g;
+    $('soC').className = 'ccard so rar' + r.rarity + (gold ? ' gold' : '') + (find ? ' find' : ''); $('soRar').textContent = (gold ? 'Golden · ' : '') + RAR[r.rarity - 1]; $('soStars').innerHTML = '★'.repeat(r.rarity) + '<i>' + '★'.repeat(5 - r.rarity) + '</i>';
+    $('soBadges').innerHTML = find ? '' : (gold ? '<span class="g">✨ Golden!</span>' : '') + (it.fl & 1 ? '<span>New species!</span>' : it.fl & 2 ? '<span>New record!</span>' : '');
+    const c = $('soFish'), g = c.getContext('2d'); c.width = 300; c.height = 180; try { if (find) g.drawImage(NNFindArt.portrait(r, 256), 60, 0, 180, 180); else { const pp = NNFishArt.portrait(r, 300, gold); g.drawImage(pp, (c.width - pp.width) / 2, (c.height - pp.height) / 2); } } catch (err) {}
+    $('soName').textContent = r.name;
+    if (find) $('soSize').innerHTML = `<small>${esc((X.FINDINFO || window.NN_FINDINFO || { kinds: {} }).kinds[r.kind] || '')}</small>`;
+    else { const pct = (it.cm - r.size[0]) / (r.size[1] - r.size[0]), rate = pct < .12 ? 'On the small side' : pct < .45 ? 'Good size' : pct < .75 ? 'A big one' : 'Whopper!', md = soMedal(r, it.cm); $('soSize').innerHTML = `${it.cm} cm <small>· ${rate}</small>${md ? ` <span class="somd" title="Size medal">${['', '🥉', '🥈', '🥇'][md]}</span>` : ''}`; }
+    const when = soWhen(it.t); $('soWho').textContent = `${find ? 'Found' : 'Caught'} by ${it.name}${when ? ' · ' + when : ''}`;
+    const j = find ? save.finds[r.id] : save.journal[r.id];
+    $('soFact').textContent = j ? r.fact || '' : ''; $('soFact').hidden = !j;   // the story line only once you have met one yourself
+    $('soMine').textContent = find ? (j ? `You have found ${j.n} of these.` : 'You have not found one yet.') : j ? `Your biggest: ${j.best} cm${it.cm > j.best ? '. Theirs is bigger!' : it.cm < j.best ? '. Yours is bigger!' : '. A tie!'}` : 'You have not caught one yet.';
+    const nb = $('soNice'), did = !it.i || SO.cheered.has(it.pid + ':' + it.i), gone = !NET || !NET.peers().has(it.pid); nb.textContent = did && it.i ? '👏 Cheered!' : find ? '👏 Nice find!' : '👏 Nice catch!'; nb.disabled = did || gone;
+    nb.onclick = () => { if (nb.disabled) return; nb.disabled = true; SO.cheered.add(it.pid + ':' + it.i); if (SO.cheered.size > 60) SO.cheered.clear(); if (NET && NET.peers().has(it.pid)) NET.event('cheer', { i: it.i }); bubbleOn(me, find ? '👏 Nice find!' : '👏 Nice catch!'); AU.sfx('pop'); soClose(); };
+    AU.sfx('ui'); ov.classList.add('on'); return true;
+  }
+  function soClose() { const ov = $('soCard'); if (ov) ov.classList.remove('on'); }
+  /* a cheer for the thing I showed: once per person per show, and only for my latest show */
+  function soCheer(p, name, d) {
+    if (!d || typeof d !== 'object' || typeof d.i !== 'string' || !SO.id || d.i !== SO.id || !SO.it || SO.cheers.has(p.id) || SO.cheers.size > 12) return; SO.cheers.add(p.id);
+    const r = soRow(SO.it), find = soFind(SO.it); bubbleOn(p.g, find ? '👏 Nice find!' : '👏 Nice catch!'); if (p.area === G.area) AU.sfx('pop'); news(`${String(name).slice(0, 24)} cheered your ${r ? r.name : 'catch'}`, 4200);
+  }
+  /* who near me is holding something up right now (for the Look button, key G, and taps) */
+  function soNearest() { let best = null, bd = SO.NEAR; const now = performance.now(); for (const p of peerViews.values()) { const s = p.shown; if (!s || now > s.until || p.area !== G.area || p.far || !p.g.parent) continue; const d = Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz); if (d < bd) { bd = d; best = p; } } return best; }
+  let soBtn = null;
+  { const bh = $('bootHint'); if (bh && bh.textContent.indexOf('Show off') < 0) bh.textContent += ' · Show off to family: T'; }
+  function soTick() {
+    const cs = $('cShow'); if (cs && $('catch').classList.contains('on')) { const hide = !(NET && NET.count()); if (cs.hidden !== hide) cs.hidden = hide; }
+    let p = soBtn || SO.lookP || SO.last ? soNearest() : null; if (p && (G.fish || G.aim || uiOpen())) p = null; SO.lookP = p;   // nothing is looked up until somebody has shown something
+    if (!p && !soBtn) return;
+    if (!soBtn) { soBtn = document.createElement('button'); soBtn.type = 'button'; soBtn.id = 'soLook'; soBtn.onclick = () => { const q = SO.lookP; if (q && q.shown) soOpen(q.shown); }; document.body.appendChild(soBtn); }
+    const key = p ? p.id + ':' + p.shown.i + ':' + p.shown.at : ''; if (soBtn.dataset.k !== key) { soBtn.dataset.k = key; soBtn.classList.toggle('on', !!p); if (p) soBtn.innerHTML = `<span>👀 Look</span><small>${esc(p.shown.name)}’s ${esc(soRow(p.shown).name)}</small>${TOUCH ? '' : '<b>G</b>'}`; }
+  }
+  /* a tap on someone who is holding something up, or on the thing itself */
+  const _sov = new THREE.Vector3();
+  function soTap(x, y) {
+    if (uiOpen() || G.fish || G.aim) return false; const now = performance.now(), w = cv.clientWidth, h = cv.clientHeight;
+    for (const p of peerViews.values()) { const s = p.shown; if (!s || now > s.until || p.area !== G.area || p.far || !p.g.parent) continue; if (Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) > SO.NEAR + 10) continue;
+      for (const dy of [1.1, 2.6]) { _sov.set(p.g.position.x, p.g.position.y + dy, p.g.position.z); const dist = _sov.distanceTo(cam.position); _sov.project(cam); if (_sov.z >= 1) continue; const r = Math.max(34, h * 1.5 / Math.max(4, dist) / Math.tan(cam.fov * Math.PI / 360) * .55); if (Math.hypot((_sov.x + 1) / 2 * w - x, (1 - _sov.y) / 2 * h - y) < r) return soOpen(s); } }
+    return false;
+  }
 
   /* ================= bait ================= */
   function useBait() {
@@ -756,9 +1390,11 @@
     for (const h of X.hooks.interact) { const r = h(); if (r) return r; }
     if (G.interior) {
       const r = G.interior;
-      if (Math.hypot(G.px - r.exit.x, G.pz - r.exit.z) < r.exit.r) return { label: 'Leave', go: leave };
-      if (r.kind === 'museum' && Math.hypot(G.px - r.curator.x, G.pz - r.curator.z) < 2.6) return { label: 'Talk', go: talkOdalie };
-      if (r.kind === 'nook') {
+      if (r.exit && Math.hypot(G.px - r.exit.x, G.pz - r.exit.z) < r.exit.r) return { label: 'Leave', go: r.def ? () => goRoom(null) : leave };
+      if (r.def) { for (const d of r.doors || []) if (Math.hypot(G.px - d.x, G.pz - d.z) < (d.r || 1.6)) return { label: d.label || 'Go through', go: () => goRoom(d.to, d.at) };
+        if (r.interact) { const it = r.interact(G.px, G.pz); if (it) return it; } }
+      if (r.curator && Math.hypot(G.px - r.curator.x, G.pz - r.curator.z) < 2.6) return { label: 'Talk', go: talkOdalie };
+      if (r.kind === 'nook' && !r.def) {
         if (Math.hypot(G.px - r.visit.x, G.pz - r.visit.z) < 1.8) return { label: 'Visit', go: openVisit };
         const it = r.interact(G.px, G.pz, !!G.visiting); if (it) return it;
       }
@@ -767,7 +1403,7 @@
     const S = Wd.SPOTS;
     if (Math.hypot(G.px - barnaby.g.position.x, G.pz - barnaby.g.position.z) < 3.2) return { label: 'Talk', go: talkBarnaby };
     if (Math.hypot(G.px - odalie.g.position.x, G.pz - odalie.g.position.z) < 2.4) return { label: 'Talk', go: talkOdalieOutside };
-    if (Math.hypot(G.px - S.museum.door.x, G.pz - S.museum.door.z) < 2.4) return { label: 'Enter', go: () => enter('museum') };
+    if (Math.hypot(G.px - S.museum.door.x, G.pz - S.museum.door.z) < 2.4) return { label: 'Enter', go: () => X.rooms.museum ? goRoom('museum') : enter('museum') };
     if (Math.hypot(G.px - S.nook.door.x, G.pz - S.nook.door.z) < 2.2) return { label: 'Enter', go: () => enter('nook') };
     if (Math.hypot(G.px - S.board.x, G.pz - (S.board.z + .6)) < 2.2) return { label: 'Read', go: () => openBoard() };
     for (const n of npcs) if (n.v && n.scene === island && Math.hypot(G.px - n.g.position.x, G.pz - n.g.position.z) < 2.2) return { label: 'Talk', go: () => talkVillager(n) };
@@ -789,21 +1425,185 @@
     if (!canFeedback() || G.fb) return; if (G.started) { closeAll(); if (G.fish) stopFishing(true); } G.fb = true; G.holding = false; let sent = false;
     try { sent = await Hub.openFeedback('nibblenook'); } catch (e) {} G.fb = false; if (sent && G.started) toast('💌 Thank you! Your note is on its way.', 3000);
   }
-  function closeAll() { if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) { if (!$('cKeep').disabled) $('cKeep').click(); else if (!$('cRel').dataset.sure) $('cRel').click(); } }   // Esc keeps the catch; with a full bag it can ask "Sure?" but never answers it
+  function closeAll() { soClose(); if (G.view && window.NNTour) NNTour.close(); if (G.photo && window.NNSocial) NNSocial.closePhoto(); closeDialog(); $('panel').classList.remove('on'); if ($('catch').classList.contains('on')) { if (!$('cKeep').disabled) $('cKeep').click(); else if (!$('cRel').dataset.sure) $('cRel').click(); } }   // Esc keeps the catch; with a full bag it can ask "Sure?" but never answers it
 
   /* ---------- Barnaby & the shop ---------- */
   function talkBarnaby() {
     const n = save.bag.length + Object.values(save.pack).reduce((a, b) => a + b, 0), hot = hotToday().map(thingName).join(', ');
-    const greet = chat('barnaby', n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's Shells & Lines. `) + `Today I'm paying double for: ${hot}.`;
-    say('Barnaby', greet, [{ t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], barnaby);
+    const greet = chat('barnaby', n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's General Store. `) + `Today I'm paying double for: ${hot}.`;
+    const hello = () => say('Barnaby', greet, [{ t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], barnaby);
+    /* said once, kindly: he is the general store now, and this is where everything else went */
+    if (welcomed() && !save.shopsTold) { save.shopsTold = 1; writeSave();
+      const old = (save.rods || []).length > 1 || ((save.stats || {}).playSec || 0) > 5400;   /* "just as you left it" is only true, and only worth saying, to someone who knew the old shop */
+      say('Barnaby', `Ahoy! A word before we trade. I’m the island’s general store: I buy your catch, and I keep bait, crab pots and the hourglass spell.\n${SHOPS_WHERE}${old ? ' Everything you own is just as you left it.' : ''}`, [{ t: 'Good to know', p: true, keep: true, go: hello }], barnaby); return; }
+    hello();
   }
+  const SHOPS_WHERE = 'Rods, lures and kits are with Bramble at the Tackle Shop, clothes with Fennel at the Tailor, and furniture with Oakley at the Workshop.';
+  /* Rods are sold at the Tackle Shop (shops.js) and changed there or in the Bag; the buying itself stays here, with the rod list. */
+  function buyRod(i, button) { i = +i; if (!RODS[i] || save.rods.includes(i) || !meets('rod:' + i) || !wallet.pay(RODS[i].price, 'rod', button)) return false;   // short of shells or of kinds found: the row says which
+    save.rods.push(i); save.rods.sort(); save.rod = i; A.setRodLook(me, i); AU.sfx('rare'); writeSave(); toast(`New rod: ${RODS[i].name}!`);
+    if (window.ONLINE) ONLINE.event('rod', { name: RODS[i].name, level: i }); X.emit('bought', 'rod:' + i); return true; }
+  function useRod(i) { i = +i; if (!save.rods.includes(i)) return false; save.rod = i; A.setRodLook(me, i); writeSave(); return true; }
   /* Barnaby's wanted list: one fish and two finds a day (same for everyone) fetch double */
   let hotC = null;
   function hotToday() { const d = (G.clock || clock()).day; if (hotC && hotC.d === d) return hotC.ids; const fs = FISH.filter(f => f.rarity <= 3 && !f.weather && !f.need && f.water !== 'open'), fl = Object.values(FINDS).filter(f => f.rarity <= 3 && f.kind !== 'treasure' && !f.weather);
     const ids = [fs[Math.floor(hash32(d * 211 + 1) * fs.length)], fl[Math.floor(hash32(d * 223 + 2) * fl.length)], fl[Math.floor(hash32(d * 227 + 3) * fl.length)]].filter(Boolean).map(f => f.id); hotC = { d, ids: [...new Set(ids)] }; return hotC.ids; }
   const thingName = id => (BYID[id] || FINDS[id] || { name: '?' }).name;
-  function price(it) { return Math.round(BYID[it.f].price * (it.g ? 5 : 1) * (hotToday().includes(it.f) ? 2 : 1) * (X.sizeMul ? X.sizeMul(it) : 1)); }
-  const findPrice = id => FINDS[id].price * (hotToday().includes(id) ? 2 : 1);
+  /* What Barnaby pays: the row's price through NN_ECON.SELL (rarer fish and finds fetch a smaller share of their row price,
+     golden x3), doubled on the wanted list, plus the size bonus. The fish and find rows themselves are never edited. */
+  function price(it) { return Math.round(ECON.sellFish(BYID[it.f], it.g) * (hotToday().includes(it.f) ? ECON.SELL.hot : 1) * (X.sizeMul ? X.sizeMul(it) : 1)); }
+  const findPrice = id => Math.round(FINDS[id].price * (ECON.SELL.find[FINDS[id].rarity - 1] || 1) * (hotToday().includes(id) ? ECON.SELL.hot : 1));
+  /* ================= the economy: wallet, prices, needs, collections, the pinned line =================
+     The contract the bank, projects, home and notebook modules build on (BUILD_API.md, "Economy"). Tables: econdata.js. */
+  const soft = (fn, d) => { try { const v = fn(); return v === undefined ? d : v; } catch (e) { return d; } };   // a missing or broken module never breaks the game
+  const welcomed = () => save.intro == null || save.intro >= 9;   // false while the welcome (tour.js) is still running: nothing new shows until it ends
+  /* The wallet. Pocket = save.shells, exactly as before. bank.js adds savings as a second source with
+     X.wallet.setSource({ savings(), take(n), put(n) }). Every sale and purchase goes through here and is announced:
+     X.on('wallet', ({ kind: 'earn' | 'spend' | 'move', n, why, pocket, savings }) => ...) with the change to each. */
+  let bankSrc = null;
+  const whole = n => Math.max(0, Math.round(+n) || 0);
+  const wallet = {
+    pocket: () => save.shells,
+    savings: () => bankSrc ? whole(soft(() => bankSrc.savings(), 0)) : 0,
+    funds() { return save.shells + this.savings(); },
+    canPay(n) { return whole(n) <= this.funds(); },
+    fromSavings(n) { return Math.max(0, whole(n) - save.shells); },   // how much of this price would come out of savings
+    label(n) { n = whole(n); const r = this.fromSavings(n); return `🐚 ${n.toLocaleString()}${r > 0 && this.canPay(n) ? ' <small class="fromsav">(' + r.toLocaleString() + ' from savings)</small>' : ''}`; },
+    earn(n, why) { n = whole(n); if (!n) return 0; save.shells += n; X.emit('wallet', { kind: 'earn', n, why: why || '', pocket: n, savings: 0 }); writeSave(); return n; },
+    spend(n, why) { n = whole(n); if (!n) return true; if (!this.canPay(n)) return false; const p = Math.min(save.shells, n), r = n - p;
+      if (r > 0 && !soft(() => bankSrc.take(r) !== false, false)) return false;
+      save.shells -= p; X.emit('wallet', { kind: 'spend', n, why: why || '', pocket: -p, savings: -r }); writeSave(); return true; },
+    /* spend from a button: when part must come from savings the button asks once ("pay the rest from savings"), like sure() */
+    pay(n, why, btn) { n = whole(n); if (!this.canPay(n)) return false; const r = this.fromSavings(n); if (r > 0 && btn && !sure(btn, `Pay 🐚 ${r.toLocaleString()} from savings?`)) return false; return this.spend(n, why); },
+    /* between pocket and savings; never counts as earned or spent */
+    move(n, to) { n = whole(n); if (!n || !bankSrc) return false;
+      if (to === 'pocket') { if (this.savings() < n || !soft(() => bankSrc.take(n) !== false, false)) return false; save.shells += n; X.emit('wallet', { kind: 'move', n, why: 'pocket', pocket: n, savings: -n }); }
+      else { if (save.shells < n || !soft(() => bankSrc.put(n) !== false, false)) return false; save.shells -= n; X.emit('wallet', { kind: 'move', n, why: 'savings', pocket: -n, savings: n }); }
+      writeSave(); return true; },
+    setSource(src) { bankSrc = src || null; }
+  };
+  /* one door for prices: X.cost('rod:2'), X.cost('pot') (the next pot), X.cost('decor:t_bowl'), X.cost('wear:hat:cap', 200) */
+  const cost = (key, n) => ECON.cost(key, key === 'pot' && n == null ? save.potN : n, 'barnaby');
+  const potLimit = () => projBuilt('boathouse') ? ECON.PRICES.potMaxBoathouse : ECON.PRICES.potMax;
+  const projBuilt = id => !!soft(() => window.NNProjects && NNProjects.built ? NNProjects.built(id) : (save.proj.done || []).includes(id), false);
+  const homeHas = id => !!soft(() => window.NNHome && NNHome.has ? NNHome.has(id) : (save.home.got || []).includes(id), false);
+  const loanNow = () => whole(soft(() => window.NNBank && NNBank.loan ? NNBank.loan() : (save.bank && save.bank.loan) || 0, 0));
+  const kindsFound = () => { let n = 0; for (const id in save.journal) if (BYID[id]) n++; return n; };
+  const findsFound = () => { let n = 0; for (const id in save.finds) if (FINDS[id]) n++; return n; };
+  const HEART_AT = [3, 8, 15, 25, 40];   // as in social.js
+  const heartsOf = id => Math.max(HEART_AT.filter(h => ((save.friend || {})[id] || 0) >= h).length, Math.min(5, (save.story || {})[id] || 0));
+  function owns(key) { const [a, b] = String(key).split(':');
+    if (a === 'rod') return save.rods.includes(+b); if (a === 'pot') return save.potN >= +b; if (a === 'kit') return !!(save.kit && save.kit[b]); if (a === 'lure') return (save.lures || []).includes(b);
+    if (a === 'title') return (save.titles || []).includes(b); if (a === 'home') return homeHas(b); if (a === 'proj') return projBuilt(b); if (a === 'decor') return (save.decor[b] || 0) > 0; if (a === 'wear') return (save.wear || []).includes(b + ':' + String(key).split(':')[2]); return false; }
+  /* Conditions a module answers for: X.needKind('lowtide', { ok: () => bool, text: () => 'low tide (the next one is in about 40 minutes)' }) */
+  const needKinds = {
+    alone: { ok: () => !NET || NET.count() === 0, text: () => 'the island to yourself' },
+    winter: { ok: () => (G.clock || clock()).season === 3, text: () => 'winter' }
+  };
+  /* X.needs(key): one entry per need, { type, ok, text, short, want, have, you } with the player's own numbers */
+  function needs(key) {
+    const row = ECON.NEEDS[key]; if (!row) return [];
+    const num = (type, want, have, text, short) => ({ type, want, have, ok: have >= want, text, short: short || text, you: have.toLocaleString() });
+    return (row.needs || []).map(nd => {
+      if (nd.cost || nd.shells != null) { const want = nd.cost ? cost(key) || 0 : nd.shells; return num('shells', want, wallet.funds(), `${want.toLocaleString()} shells`); }
+      if (nd.kinds != null) return num('kinds', nd.kinds, kindsFound(), `${nd.kinds} kinds of fish found`, `${nd.kinds} kinds`);
+      if (nd.finds != null) return num('finds', nd.finds, findsFound(), `${nd.finds} kinds of finds found`, `${nd.finds} finds`);
+      if (nd.caught != null) return num('caught', nd.caught, save.stats.caught || 0, `${nd.caught} fish caught`);
+      if (nd.hearts != null) { const have = nd.who ? heartsOf(nd.who) : Math.max(0, ...VILLAGERS.map(v => heartsOf(v.id))); return num('hearts', nd.hearts, have, `${nd.hearts} hearts${nd.who ? ' with ' + (VILLAGERS.find(v => v.id === nd.who) || { name: nd.who }).name : ' with an islander'}`, `${nd.hearts} hearts`); }
+      if (nd.has) { const t = 'the ' + ((ECON.NEEDS[nd.has] || {}).name || nd.has); return { type: 'has', key: nd.has, ok: owns(nd.has), text: t, short: t, pre: true }; }
+      if (nd.proj) { const t = `the ${(ECON.proj(nd.proj) || { name: nd.proj }).name} built`; return { type: 'proj', key: nd.proj, ok: projBuilt(nd.proj), text: t, short: t, pre: true }; }
+      if (nd.home) { const t = `the ${(ECON.step(nd.home) || { name: nd.home }).name.toLowerCase()}`; return { type: 'home', key: nd.home, ok: homeHas(nd.home), text: t, short: t, pre: true }; }
+      if (nd.book) { const owed = loanNow(); return { type: 'book', ok: owed <= 0, want: 0, have: owed, text: 'your home book clear', short: 'a clear home book', you: owed > 0 ? owed.toLocaleString() + ' left to pay' : null }; }
+      if (nd.when) { const k = needKinds[nd.when], t = k ? String(soft(() => k.text(), nd.when)) : ''; return { type: 'when', key: nd.when, ok: k ? !!soft(() => k.ok(), true) : true, text: t, short: t, pre: !t }; }
+      return { type: '?', ok: true, text: '', short: '', pre: true };
+    });
+  }
+  const meets = key => needs(key).every(n => n.ok);
+  const listWords = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  /* X.needText(key): "9,000 shells and 40 kinds of fish found (you: 4,200 and 31)". Things already owned or built drop out
+     of the sentence; { short: true } gives the notebook's shorter wording; '' when the row needs nothing more to be said. */
+  function needText(key, o) {
+    const all = needs(key), rows = all.filter(n => n.text && !(n.pre && n.ok)); if (!rows.length) return '';
+    const words = listWords(rows.map(n => o && o.short ? n.short : n.text)), mine = rows.filter(n => n.you != null);
+    if (!mine.length || (o && o.plain)) return words;
+    return `${words} (${mine.length === 1 && mine[0].type === 'shells' ? 'you have ' + mine[0].you : 'you: ' + listWords(mine.map(n => n.you))})`;
+  }
+  /* Collections: X.coll('w_river') = { id, name, short, group, n, total, pip (0..5 reached), paid (pips already rewarded),
+     next (found needed for the next pip, or null), more (how many more kinds that is) }. Counted from the save each time. */
+  const lineIds = {};
+  function coll(id) {
+    const line = ECON.line(id); if (!line) return null; const c = line.count, ids = c.shop ? ECON.lineIds(line) : lineIds[id] || (lineIds[id] = ECON.lineIds(line)); let n = 0;   // a shop's line is counted afresh: pieces are added to shops over time
+    if (c.fish) { for (const i of ids) if (save.journal[i]) n++; } else if (c.find) { for (const i of ids) if (save.finds[i]) n++; }
+    else if (c.gold) { for (const i of ids) if (save.journal[i] && save.journal[i].gold) n++; } else if (c.medal) { if (X.medalOf) for (const i of ids) if (save.journal[i] && X.medalOf(i)) n++; }
+    else if (c.shop) { for (const i of ids) if (owns(i)) n++; }
+    const total = ids.length; let pip = 0; while (pip < 5 && n >= ECON.pipAt(total, pip)) pip++;
+    const next = pip < 5 ? ECON.pipAt(total, pip) : null;
+    return { id, name: line.name, short: line.short, group: line.group, n, total, pip, paid: (save.coll && save.coll[id]) || 0, next, more: next == null ? 0 : next - n };
+  }
+  const collAll = () => ECON.COLLECTIONS.lines.map(l => coll(l.id));
+  const collOfFish = id => { const f = BYID[id]; return f ? coll('w_' + f.water) : null; };
+  /* Family rows from the hub's boards, never throwing; [] standalone or offline. Each row carries `me` for my own. */
+  const famRows = async fn => { if (!window.ONLINE || !ONLINE[fn]) return []; try { const me = ONLINE.myId && ONLINE.myId(); return ((await ONLINE[fn]()) || []).map(r => Object.assign({ me: r.user_id === me }, r)); } catch (e) { return []; } };
+  const family = { proj: () => famRows('projRows'), fund: () => famRows('fundRows'), seals: () => famRows('sealRows') };
+
+  /* The pinned line: one quiet line under the corner map for the one goal the player pinned. notebook.js drives it:
+     X.pin.set('Bamboo Rod: 800 of 2,400 shells') (or '' to clear), X.pin.onTap(fn). It shows only on the open island, after the
+     welcome, never over a fight, a close-up, a panel, the big map or photo mode; it dims after six seconds and
+     brightens for four when its text changes. */
+  const pinEl = $('pin'); let pinText = '', pinTap = null, pinLit = 0, pinOn = false;
+  const pin = {
+    set(text) { text = String(text == null ? '' : text); if (text === pinText) return; const had = !!pinText; pinText = text; if (pinEl) pinEl.textContent = text; pinLit = performance.now() + (had ? 4000 : 6000); },
+    get: () => pinText, onTap(fn) { pinTap = fn; }, shown: () => pinOn, el: pinEl
+  };
+  if (pinEl) pinEl.onclick = () => { AU.sfx('ui'); pinLit = performance.now() + 4000; if (pinTap) soft(() => pinTap(), 0); else openMenu('notebook'); };
+  function updatePin() {
+    if (!pinEl || (!pinText && !pinOn)) return; const F = G.fish;
+    const on = !!pinText && G.started && welcomed() && G.area === 'island' && !G.guide && !(F && (F.state === 'reel' || F.state === 'bite')) && !G.aim && !uiOpen();
+    if (on !== pinOn) { pinOn = on; pinEl.classList.toggle('on', on); document.body.classList.toggle('pinned', on); if (on) pinLit = Math.max(pinLit, performance.now() + 2500); }
+    if (on) pinEl.classList.toggle('dim', performance.now() > pinLit);
+  }
+
+  /* NN_DEBUG.econSim(opts): what a hooked fish and a find are worth, measured through the real code: rollFishAt (the same
+     weights as rollFish), rollSize, the size bonus, the selling curve, and how often a fight is lost (the fight bot,
+     an ordinary player). Clocks are drawn by how long each day part lasts and how likely each weather is in each season.
+     opts: n (rolls per water and rod, 10,000), rods, waters, fights (bot fights per rarity and rod, 200), skill,
+     sell (a curve to try instead of NN_ECON.SELL), relaxed / focused (hooks an hour: assumptions, 35 and 60),
+     bugCatch (share of bugs netted by rarity: an assumption), quiet (do not print). Not left out: bait, a buddy, lures,
+     the wanted list and the legend of the week are all off, so this is plain everyday fishing. */
+  function econSim(o) {
+    o = o || {}; const n = o.n || 10000, rodsL = o.rods || [0, 1, 2, 3], waters = o.waters || Object.keys(INFO.waters), skill = o.skill || 'ordinary', cur = o.sell || ECON.SELL, OLD = { rar: [1, 1, 1, 1, 1], find: [1, 1, 1, 1, 1], gold: 5 };
+    const bot = o.loss || reelBot({ n: o.fights || 200, skills: [skill] }), land = rod => [1, 2, 3, 4, 5].map(r => { let x = null; for (let k = rod; k >= 0 && !x; k--) x = bot[`${skill} r${r} rod${k}`]; return x ? 1 - x.lost / 100 : .5; });
+    const HOURS = { morning: 5, day: 7, evening: 4, night: 8 }, clocks = []; let cw = 0;
+    for (let season = 0; season < 4; season++) for (const part of PARTS) for (const [weather, w] of Object.entries(WX_TABLE[season])) { cw += HOURS[part] * w; clocks.push({ c: { season, part, weather, day: 0, hour: 12, dayOfSeason: 2 }, at: cw }); }
+    const anyClock = () => { const r = Math.random() * cw; for (const q of clocks) if (r <= q.at) return q.c; return clocks[0].c; };
+    const keep = { baitT: G.baitT, ev: G.ev }; G.baitT = 0; G.ev = Object.assign({}, G.ev, { legend: null, goldMul: 1 });
+    const fish = {}, t0 = performance.now();
+    try {
+      for (const rod of rodsL) { const L = land(rod), row = fish['rod' + rod] = {};
+        for (const w of waters) { const sts = Object.keys(STRETCH[w] || {}); if (!sts.length) sts.push(null);
+          let hooks = 0, now = 0, was = 0, got = 0, rare = 0;
+          for (let i = 0; i < n; i++) { const f = rollFishAt(w, sts[i % sts.length], anyClock(), rod); if (!f) continue; hooks++; if (f.rarity >= 3) rare++;
+            if (Math.random() >= L[f.rarity - 1]) continue; got++;
+            const gold = Math.random() < 1 / 55, size = X.sizeMul ? X.sizeMul({ f: f.id, cm: rollSize(f), g: gold ? 1 : 0 }) : 1;
+            now += f.price * cur.rar[f.rarity - 1] * (gold ? cur.gold : 1) * size; was += f.price * (gold ? OLD.gold : 1) * size; }
+          row[w] = { per100: hooks ? Math.round(now / hooks * 100) : 0, was100: hooks ? Math.round(was / hooks * 100) : 0, landed: hooks ? Math.round(got / hooks * 100) : 0, rare: hooks ? Math.round(rare / hooks * 100) : 0, empty: Math.round((n - hooks) / n * 100) }; } }
+    } finally { G.baitT = keep.baitT; G.ev = keep.ev; }
+    /* finds: finds.js keeps its weights to itself, so these come from the data with the same rarity weights (60 / 25 / 10 / 4 / 1.2) */
+    const W8 = [60, 25, 10, 4, 1.2], bugCatch = o.bugCatch || [.9, .8, .7, .55, .45], finds = {}, out = (f, c) => f.seasons.includes(c.season) && (f.parts === 'any' || f.parts.includes(c.part)) && (!f.weather || f.weather.includes(c.weather));
+    for (const kind of ['shell', 'bug', 'creature', 'treasure']) { const all = Object.values(FINDS).filter(f => f.kind === kind); let now = 0, was = 0, m = 0; const nf = Math.round(n / 2);
+      for (let i = 0; i < nf; i++) { const c = anyClock(), list = all.filter(f => out(f, c)); if (!list.length) continue; let tot = 0; for (const f of list) tot += W8[f.rarity - 1]; let r = Math.random() * tot, f = list[0]; for (const x of list) { r -= W8[x.rarity - 1]; if (r <= 0) { f = x; break; } }
+        m++; if (kind === 'bug' && Math.random() >= bugCatch[f.rarity - 1]) continue; now += f.price * cur.find[f.rarity - 1]; was += f.price; }
+      finds[kind] = { per100: m ? Math.round(now / m * 100) : 0, was100: m ? Math.round(was / m * 100) : 0 }; }
+    /* three sample players, with the pace as a stated assumption */
+    const relaxed = o.relaxed || 35, focused = o.focused || 60, avg = (rod, ws, k) => { const r = fish['rod' + rod]; if (!r) return 0; const a = ws.filter(w => r[w] && r[w].per100); return a.length ? a.reduce((s, w) => s + r[w][k], 0) / a.length / 100 : 0; };
+    const who = [['new: Willow Rod; pond, river, sea', 0, ['pond', 'river', 'sea'], 300], ['mid: Bamboo Rod; every water', 1, waters, 800], ['late: Moonwood Rod; deep, cave, open sea', 3, ['deep', 'cave', 'open'], 1000]], players = {};
+    for (const [name, rod, ws, extras] of who) { const a = avg(rod, ws, 'per100'), b = avg(rod, ws, 'was100'); if (!a) continue; players[name] = { perHook: Math.round(a), wasPerHook: Math.round(b), relaxed: Math.round(a * relaxed + extras), focused: Math.round(a * focused + extras), wasRelaxed: Math.round(b * relaxed + extras), wasFocused: Math.round(b * focused + extras) }; }
+    const p0 = players[who[0][0]], rod1 = ECON.cost('rod:1'), start = fresh().shells + ECON.GIFTS.welcome.shells;
+    const res = { fish, finds, players, firstRod: p0 ? { price: rod1, startsWith: start, minutesRelaxed: Math.round((rod1 - start) / p0.relaxed * 60), minutesFocused: Math.round((rod1 - start) / p0.focused * 60) } : null,
+      assumed: { hooksAnHour: { relaxed, focused }, extrasAnHour: { new: 300, mid: 800, late: 1000 }, bugCatch, skill, golden: '1 in 55', loss: rodsL.map(rod => land(rod).map(x => Math.round((1 - x) * 100))) }, ms: Math.round(performance.now() - t0) };
+    if (!o.quiet && console.table) { console.log('shells per 100 hooks (per100 = with the curve tried, was100 = before the economy stage)'); for (const k in fish) { console.log(k); console.table(fish[k]); } console.log('shells per 100 finds'); console.table(finds); console.table(players); console.log(JSON.stringify(res.firstRod), JSON.stringify(res.assumed)); }
+    return res;
+  }
   const fishName = it => (it.g ? '✨ Golden ' : '') + BYID[it.f].name;
   /* Fish worth a second thought before they leave the bag: golden ones, rare ones, and kinds the museum still needs. */
   function careWhy(it, rare) { const f = BYID[it.f], w = []; if (it.g) w.push('golden'); if (rare && f.rarity >= 3) w.push(RAR[f.rarity - 1].toLowerCase()); if (!save.museum.includes(it.f)) w.push('new to the museum'); return w; }
@@ -814,37 +1614,33 @@
   function keepers() { const keep = new Set(), seen = new Set(); save.bag.forEach((it, i) => { if (it.g) keep.add(i); else if (!save.museum.includes(it.f) && !seen.has(it.f)) { seen.add(it.f); keep.add(i); } }); return keep; }
   const plainFirst = id => { const i = save.bag.findIndex(it => it.f === id && !it.g); return i >= 0 ? i : save.bag.findIndex(it => it.f === id); };   // never hand over a golden fish while a plain one would do
   function openShop(tab) {
-    openPanel('Shells & Lines', [['sell', 'Sell'], ['buy', 'Gear'], ...X.shopTabs.map(t => [t.k, t.n])], tab, t => {
-      const xt = X.shopTabs.find(x => x.k === t); if (xt) return xt.render();
+    openPanel('Barnaby’s General Store', [['sell', 'Sell'], ['buy', 'Buy']], tab === 'sell' ? 'sell' : 'buy', t => {
       if (t === 'sell') {
-        const extra = `<p class="small">🔥 <b>Wanted today, double price:</b> ${hotToday().map(thingName).join(', ')}</p>` + (window.NNFinds ? NNFinds.sellHTML() : '');
+        const extra = `<p class="small">🔥 <b>Wanted today, double price:</b> ${hotToday().map(thingName).join(', ')}${hotToday().map(id => homeLine(id, true)).filter(Boolean).map(t => `<br><span class="dim">${t}</span>`).join('')}</p>` + (window.NNFinds ? NNFinds.sellHTML() : '');
         if (!save.bag.length) return (extra ? '' : '<p>Your bag is empty. Go catch something!</p>') + extra;
         const keep = keepers(), spare = save.bag.length - keep.size, total = save.bag.reduce((a, it, i) => a + (keep.has(i) ? 0 : price(it)), 0);
         return extra + `<div class="btns" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b>${save.bag.length}/${BAG_MAX} in bag</b><button class="btn p" data-sellall ${spare ? '' : 'disabled'}>${spare ? `Sell ${keep.size ? 'the other ' + spare : 'all'} · 🐚 ${total.toLocaleString()}` : 'Nothing spare to sell'}</button></div>` +
           (keep.size ? `<p class="small keepnote">🧺 Sell all keeps <b>${keep.size}</b> for you: golden fish, and one of each kind the museum still needs. You can still sell those one at a time.</p>` : '') +
           save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · 🏛️ museum needs one'}${hotToday().includes(it.f) ? ' · 🔥 wanted' : ''}${X.sizeNote ? X.sizeNote(it) : ''}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
       }
-      const next = RODS[save.rod + 1];
       const alone = NET ? NET.count() === 0 : true; const c = G.clock || clock();
-      return `<div class="sec">Bait</div><div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws fish and raises rare odds for a minute. You have ${save.bait}.</small></div><button class="btn" data-bait="1" ${save.shells < BAIT_PRICE ? 'disabled' : ''}>1 · 🐚 ${BAIT_PRICE}</button><button class="btn" data-bait="5" ${save.shells < BAIT_PRICE * 5 - 10 ? 'disabled' : ''}>5 · 🐚 ${BAIT_PRICE * 5 - 10}</button></div>
-        <div class="row"><div class="grow"><b>Crab pot</b><small>Drop it in any water, come back in a while and see what crawled in. You own ${save.potN} of 3.</small></div><button class="btn" data-pot ${save.potN >= 3 || save.shells < 400 ? 'disabled' : ''}>${save.potN >= 3 ? 'Got 3' : '🐚 400'}</button></div>
-        <div class="sec">Rods</div>${RODS.map((r, i) => `<div class="row"><div class="grow"><b>${r.name}${i === save.rod ? ' (using)' : ''}</b><small>${r.blurb}</small></div>${save.rods.includes(i) ? (i === save.rod ? '<span class="tag2">Equipped</span>' : `<button class="btn" data-equip="${i}">Use</button>`) : i === save.rod + 1 || (next && i === Math.max(...save.rods) + 1) ? `<button class="btn p" data-rod="${i}" ${save.shells < r.price ? 'disabled' : ''}>🐚 ${r.price.toLocaleString()}</button>` : '<span class="tag2">Later</span>'}</div>`).join('')}
-        <div class="sec">Magic</div><div class="row"><div class="grow"><b>Hourglass Spell</b><small>${alone ? `Skip ahead to ${PART_NAME[partOf((c.hour + msToNextPart(c) / DAY_MS * 24) % 24)]}. Only works when you're alone on the island.` : 'The spell won\u2019t take while family are on the island.'}</small></div><button class="btn" data-spell ${!alone || save.shells < SPELL_PRICE ? 'disabled' : ''}>🐚 ${SPELL_PRICE}</button></div>`;
+      const potMax = potLimit(), potKey = 'pot:' + (save.potN + 1), potCost = save.potN < potMax ? X.cost(potKey) : null, potNeed = save.potN >= potMax && ECON.NEEDS[potKey] && !meets(potKey) ? needText(potKey) : '';
+      const payBtn = (attr, cost, label, ok, cls) => `<button class="btn${cls || ''}" ${attr} ${ok === false || !wallet.canPay(cost) ? 'disabled' : ''}>${label || ''}${wallet.label(cost)}</button>`;
+      return `<div class="sec">Bait</div><div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws fish and raises rare odds for a minute. You have ${save.bait}.</small></div>${payBtn('data-bait="1"', BAIT_PRICE, '1 · ')}${payBtn('data-bait="5"', BAIT5_PRICE, '5 · ')}</div>
+        <div class="row"><div class="grow"><b>Crab pot</b><small>Drop it in any water, come back in a while and see what crawled in. You own ${save.potN} of ${potMax}.${potNeed ? `<span class="need">More pots need ${potNeed}.</span>` : ''}</small></div>${potCost == null ? `<span class="tag2">Got ${save.potN}</span>` : payBtn('data-pot', potCost)}</div>
+        <div class="sec">Magic</div><div class="row"><div class="grow"><b>Hourglass Spell</b><small>${alone ? `Skip ahead to ${PART_NAME[partOf((c.hour + msToNextPart(c) / DAY_MS * 24) % 24)]}. Only works when you're alone on the island.` : 'The spell won\u2019t take while family are on the island.'}</small></div>${payBtn('data-spell', SPELL_PRICE, '', alone)}</div>
+        <p class="small dim gswhere">${SHOPS_WHERE}</p>`;
     }, (e, rerender) => {
-      const xt = X.shopTabs.find(x => x.k === X.panelTab()); if (xt) { xt.click(e, rerender); return; }
       const d = e.target.closest('button'); if (!d) return; const ds = d.dataset;
-      if (ds.pot !== undefined && save.potN < 3 && save.shells >= 400) { save.shells -= 400; save.potN++; AU.sfx('coin'); writeSave(); rerender(); toast('A crab pot! Face any water and tap the 🧺 button to drop it.', 3600); }
+      if (ds.pot !== undefined) { if (save.potN >= potLimit() || !wallet.pay(X.cost('pot:' + (save.potN + 1)), 'pot', d)) return; save.potN++; AU.sfx('coin'); writeSave(); rerender(); toast('A crab pot! Face any water and tap the 🧺 button to drop it.', 3600); return; }
       if (ds.fsell !== undefined || ds.fsellall !== undefined) { NNFinds.sell(ds.fsell); rerender(); return; }
       if (ds.sell !== undefined) { const it = save.bag[+ds.sell]; if (!it) return; const why = careWhy(it); if (why.length && !sure(d, `Sell? It\u2019s ${why.join(' and ')}`)) return;
-        save.bag.splice(+ds.sell, 1); save.shells += price(it); AU.sfx('coin'); writeSave(); rerender(); return; }
+        save.bag.splice(+ds.sell, 1); wallet.earn(price(it), 'sell'); AU.sfx('coin'); writeSave(); rerender(); return; }
       if (ds.sellall !== undefined) { const keep = keepers(), n = save.bag.length - keep.size, tot = save.bag.reduce((a, it, i) => a + (keep.has(i) ? 0 : price(it)), 0); if (!n) return;
         if (!sure(d, `Sell ${n} fish for 🐚 ${tot.toLocaleString()}?`)) return;
-        save.bag = save.bag.filter((it, i) => keep.has(i)); save.shells += tot; AU.sfx('coin'); writeSave(); rerender(); toast(`Sold ${n} for 🐚 ${tot.toLocaleString()}.${keep.size ? ` Kept ${keep.size}: golden, or new to the museum.` : ''}`, 3600); return; }
-      if (ds.bait) { const n = +ds.bait, cost = n === 5 ? BAIT_PRICE * 5 - 10 : BAIT_PRICE; if (save.shells >= cost) { save.shells -= cost; save.bait += n; AU.sfx('coin'); writeSave(); rerender(); } }
-      if (ds.rod) { const i = +ds.rod; if (save.shells >= RODS[i].price) { save.shells -= RODS[i].price; save.rods.push(i); save.rod = i; A.setRodLook(me, i); AU.sfx('rare'); writeSave(); rerender(); toast(`New rod: ${RODS[i].name}!`);
-        if (window.ONLINE) ONLINE.event('rod', { name: RODS[i].name, level: i }); } }
-      if (ds.equip) { save.rod = +ds.equip; A.setRodLook(me, save.rod); writeSave(); rerender(); }
-      if (ds.spell !== undefined) { if (NET && NET.count() > 0) return; save.shells -= SPELL_PRICE; const c = clock(); save.clockOffset = (save.clockOffset || 0) + msToNextPart(c); offsetLive = save.clockOffset; writeSave(); AU.sfx('chime'); closeAll();
+        save.bag = save.bag.filter((it, i) => keep.has(i)); wallet.earn(tot, 'sell'); AU.sfx('coin'); writeSave(); rerender(); toast(`Sold ${n} for 🐚 ${tot.toLocaleString()}.${keep.size ? ` Kept ${keep.size}: golden, or new to the museum.` : ''}`, 3600); return; }
+      if (ds.bait) { const n = +ds.bait === 5 ? 5 : 1; if (!wallet.pay(n === 5 ? BAIT5_PRICE : BAIT_PRICE, 'bait', d)) return; save.bait += n; AU.sfx('coin'); writeSave(); rerender(); return; }
+      if (ds.spell !== undefined) { if ((NET && NET.count() > 0) || !wallet.pay(SPELL_PRICE, 'spell', d)) return; const c = clock(); save.clockOffset = (save.clockOffset || 0) + msToNextPart(c); offsetLive = save.clockOffset; writeSave(); AU.sfx('chime'); closeAll();
         G.flash = 1; toast(`✨ The hourglass spins… it's now ${PART_NAME[clock().part]}.`); }
     });
   }
@@ -856,8 +1652,8 @@
     const can = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))];
     const canF = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
     const nF = Object.keys(FINDS).length, all = can.length + canF.length;
-    if (!all) { say('Odalie', chat('odalieIn', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`), [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], odalieIn); return; }
-    say('Odalie', chat('odalieIn', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`), [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], odalieIn);
+    if (!all) { say('Odalie', chat('odalieIn', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`), [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], (G.interior && G.interior.npc) || odalieIn); return; }
+    say('Odalie', chat('odalieIn', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`), [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], (G.interior && G.interior.npc) || odalieIn);
   }
   function openDonate() {
     openPanel('Donate to the museum', null, null, () => { const ids = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))], fids = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
@@ -867,22 +1663,22 @@
   }
   function donateF(id) {
     if (!save.pack[id] || save.museumF.includes(id)) return; const f = FINDS[id];
-    if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); X.emit('donated'); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS);
+    if (--save.pack[id] <= 0) delete save.pack[id]; save.museumF.push(id); writeSave(); X.emit('donated'); AU.sfx('donate'); museumRoom && museumRoom.setFinds(save.museumF, FINDS); X.emit('museum');
     const kindAll = Object.values(FINDS).filter(x => x.kind === f.kind), done = kindAll.every(x => save.museumF.includes(x.id));
     if (window.ONLINE) ONLINE.event('donate', { count: save.museum.length + save.museumF.length, wing: done ? NN_FINDINFO.kinds[f.kind] : null, total: FISH.length + Object.keys(FINDS).length });
     if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; setTimeout(() => X.giveDecor('f_museum_bust'), 2500); }
     const more = save.bag.some(it => !save.museum.includes(it.f)) || Object.keys(save.pack).some(k => !save.museumF.includes(k));
-    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${done ? ` And that completes our ${NN_FINDINFO.kinds[f.kind]} cabinet!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], odalieIn);
+    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${done ? ` And that completes our ${NN_FINDINFO.kinds[f.kind]} cabinet!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], (G.interior && G.interior.npc) || odalieIn);
   }
   function donate(id) {
     const i = plainFirst(id); if (i < 0 || save.museum.includes(id)) return;
     save.bag.splice(i, 1); save.museum.push(id); writeSave(); X.emit('donated'); AU.sfx('donate');
-    const f = BYID[id]; museumRoom && museumRoom.setFish(save.museum, BYID);
+    const f = BYID[id]; museumRoom && museumRoom.setFish(save.museum, BYID); X.emit('museum');
     const wingTotal = FISH.filter(x => x.water === f.water).length, wingHave = save.museum.filter(x => BYID[x].water === f.water).length;
     if (window.ONLINE) ONLINE.event('donate', { fish: f, count: save.museum.length + save.museumF.length, wing: wingHave === wingTotal ? INFO.waters[f.water] : null, total: FISH.length + Object.keys(FINDS).length });
     if (save.museum.length + save.museumF.length >= 60 && !save.gifts.bust) { save.gifts.bust = 1; setTimeout(() => X.giveDecor('f_museum_bust'), 2500); }
     const more = save.bag.some(it => !save.museum.includes(it.f)) || Object.keys(save.pack).some(k => !save.museumF.includes(k));
-    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${wingHave === wingTotal ? ` And that completes the ${INFO.waters[f.water]} wing!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], odalieIn);
+    closeAll(); say('Odalie', `The ${f.name}! ${f.fact}${wingHave === wingTotal ? ` And that completes the ${INFO.waters[f.water]} wing!` : ''}`, more ? [{ t: 'Donate more', p: true, go: openDonate }, { t: 'Lovely' }] : [{ t: 'Lovely', p: true }], (G.interior && G.interior.npc) || odalieIn);
   }
 
   /* ---------- your nook ---------- */
@@ -916,15 +1712,15 @@
     const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return; const hi = chat(v.id, v.hello);
     const vn = window.NNSocial ? `${v.name} ${NNSocial.heartStr(v.id)}` : v.name, tipTx = window.NNSocial ? NNSocial.tip(v) : '';
     const r = requestFor(v); if (!r) { say(vn, hi + tipTx, [], n); return; }
-    if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * 2 + 80);
+    if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * ECON.GIFTS.favourFind.mul + ECON.GIFTS.favourFind.add);
       if (r.done) { say(vn, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
-      if (save.pack[r.f]) { say(vn, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n); return; }
-      say(vn, `${hi} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
+      if (save.pack[r.f]) { say(vn, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; wallet.earn(reward, 'favour'); save.bait += ECON.GIFTS.favourBait; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n); return; }
+      say(vn, `${hi} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) + (NNFinds.homeOf && NNFinds.homeOf(f.id) && !NNFinds.whereText(f).includes(NNFinds.homeOf(f.id)) ? ' (' + NNFinds.homeOf(f.id) + ')' : '') : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
     const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(vn, hi, [], n); return; }
     if (r.done) { say(vn, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
     const has = plainFirst(r.f);
-    if (has >= 0) { const reward = Math.round(f.price * 1.6 + 60), og = !!save.bag[has].g;
-      say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.${og ? '\n(Your only one is a golden one. A plain one would make me just as happy!)' : ''}`, [{ t: og ? 'Give my golden one' : 'Give it', p: !og, go: () => { const k = plainFirst(r.f); if (k < 0) return; save.bag.splice(k, 1); save.shells += reward; save.bait += 2; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
+    if (has >= 0) { const reward = Math.round(f.price * ECON.GIFTS.favourFish.mul + ECON.GIFTS.favourFish.add), og = !!save.bag[has].g;
+      say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.${og ? '\n(Your only one is a golden one. A plain one would make me just as happy!)' : ''}`, [{ t: og ? 'Give my golden one' : 'Give it', p: !og, go: () => { const k = plainFirst(r.f); if (k < 0) return; save.bag.splice(k, 1); wallet.earn(reward, 'favour'); save.bait += ECON.GIFTS.favourBait; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
       return; }
     say(vn, `${hi} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
   }
@@ -940,12 +1736,12 @@
   function setGift(v, n) {
     X.emit('helped', v);
     const s = setOf(v), all = setPieces(v), left = all.filter(p => !save.setGot.includes(p.k));
-    if (!s || !left.length) { save.shells += 150; writeSave(); say(v.name, 'Yay! Thank you thank you! You already have everything I make, so here are some extra shells. 🐚 150', [], n); return; }
+    if (!s || !left.length) { wallet.earn(ECON.GIFTS.favourSetDone, 'gift'); writeSave(); say(v.name, `Yay! Thank you thank you! You already have everything I make, so here are some extra shells. 🐚 ${ECON.GIFTS.favourSetDone}`, [], n); return; }
     const p = left[Math.floor(Math.random() * left.length)]; save.setGot.push(p.k);
     if (p.hat) { if (!save.wear.includes(p.k)) save.wear.push(p.k); } else save.decor[p.decor] = (save.decor[p.decor] || 0) + 1;
-    const done = left.length === 1; if (done) save.shells += 500; writeSave(); AU.sfx('rare');
+    const done = left.length === 1; if (done) wallet.earn(ECON.GIFTS.setWhole, 'gift'); writeSave(); AU.sfx('rare');
     if (done && window.ONLINE) ONLINE.event('set', { who: v.name, set: s.name });
-    say(v.name, `Yay! Thank you thank you! I ${p.hat ? 'made' : 'saved'} this for you: ${/^[AEIOU]/.test(p.name) ? 'an' : 'a'} ${p.name}! ${p.hat ? 'Find it under Menu, Me.' : 'It\u2019s waiting in your nook.'}\n${done ? `🎉 That\u2019s my whole ${s.name} set! Here are 🐚 500 too.` : `That\u2019s ${all.length - left.length + 1} of ${all.length} from my ${s.name} set. Bring what I ask for tomorrow and there\u2019ll be another.`}`, [{ t: 'Thank you!', p: true }, { t: 'See the set', go: () => openSet(v) }], n);
+    say(v.name, `Yay! Thank you thank you! I ${p.hat ? 'made' : 'saved'} this for you: ${/^[AEIOU]/.test(p.name) ? 'an' : 'a'} ${p.name}! ${p.hat ? 'Find it under Menu, Me.' : 'It\u2019s waiting in your nook.'}\n${done ? `🎉 That\u2019s my whole ${s.name} set! Here are 🐚 ${ECON.GIFTS.setWhole} too.` : `That\u2019s ${all.length - left.length + 1} of ${all.length} from my ${s.name} set. Bring what I ask for tomorrow and there\u2019ll be another.`}`, [{ t: 'Thank you!', p: true }, { t: 'See the set', go: () => openSet(v) }], n);
   }
   function openSet(v) { const s = setOf(v), all = setPieces(v), got = all.filter(p => save.setGot.includes(p.k)).length;
     openPanel(`${v.name}\u2019s ${s.name} set`, null, null, () => `<p>${v.name} gives you one piece, picked at random, each time you bring what ${v.name} asks for. That is one a day. ${got >= all.length ? '<b>You have the whole set!</b>' : `<b>${got} of ${all.length}</b> so far.`}</p>` +
@@ -965,7 +1761,7 @@
   function openTourneyHTML() {
     const w = weekIdx(), tf = tourneyFish(w), mine = save.tourney.week === w ? save.tourney.best : 0;
     const end = new Date((w + 1) * 604800000 + 345600000); const days = Math.max(0, Math.ceil((end - Date.now()) / 86400000));
-    return `<div class="detail">${portraitTag(tf.id, 180)}<div class="info"><b style="font-size:20px">Biggest ${tf.name}</b><br>Find it ${whenHint(tf)}.<br>Your best: <b>${mine ? mine + ' cm' : 'none yet'}</b><br><small>Ends in ${days} day${days === 1 ? '' : 's'}.</small></div></div><div class="sec">Family standings</div><div id="tBoard">${window.ONLINE ? 'Loading…' : '<p class="dim">Play from Hearthside to compete with family.</p>'}</div>`;
+    return `<div class="detail">${portraitTag(tf.id, 180)}<div class="info"><b style="font-size:20px">Biggest ${tf.name}</b><br>Find it ${whenHint(tf)}.${homeLine(tf.id) ? ' ' + homeLine(tf.id) : ''}<br>Your best: <b>${mine ? mine + ' cm' : 'none yet'}</b><br><small>Ends in ${days} day${days === 1 ? '' : 's'}.</small></div></div><div class="sec">Family standings</div><div id="tBoard">${window.ONLINE ? 'Loading…' : '<p class="dim">Play from Hearthside to compete with family.</p>'}</div>`;
   }
   async function tourneyLoad(board, unit) {
     if (!window.ONLINE) return; let rows = []; try { rows = await ONLINE.board(board); } catch (e) {}
@@ -984,7 +1780,7 @@
     if (window.NNNook) NNNook.paintThumbs(root);
   }
   function openPanel(title, tabs, tab, render, onclick) {
-    $('pTitle').textContent = title; const tb = $('pTabs'); tb.innerHTML = '';
+    $('pTitle').textContent = title; const tb = $('pTabs'); tb.innerHTML = ''; $('panel').classList.remove('menu5', 'shop', 'shopitem');
     let cur = tab; X.cur = { title, tab: cur };
     const rerender = () => { X.cur.tab = cur; $('pBody').innerHTML = render(cur); paintPortraits($('pBody')); $('shells').textContent = '🐚 ' + save.shells.toLocaleString(); };
     if (tabs) tabs.forEach(([k, n]) => { const b = document.createElement('button'); b.textContent = n; b.classList.toggle('on', k === cur); b.onclick = () => { cur = k; tb.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); AU.sfx('ui'); rerender(); }; tb.appendChild(b); });
@@ -993,41 +1789,85 @@
   $('pClose').onclick = () => { AU.sfx('ui'); $('panel').classList.remove('on'); };
   $('panel').addEventListener('pointerdown', e => { if (e.target === $('panel')) $('panel').classList.remove('on'); });
 
+  /* The menu is built from a layout list: five tabs, each holding one or more screens shown as chips under the tabs.
+     A screen is { k, n, render(), click(e, rerender), tab, chip, order, when() }: add-ons push theirs on X.menuTabs and say
+     where it lives with `tab` (a key of X.menuLayout) and `chip` (its label there). A screen that has not said where it
+     lives gets a home from MENU_HOME, so folding screens together never needs another edit here. A screen pushed with the
+     key of a built-in one (notebook, bag, journal, settings) replaces it. X.cur.tab is always the screen's own key,
+     X.cur.top the tab it sits under; X.openMenu(key) takes either. */
+  const MENU = X.menuLayout = [{ k: 'notebook', n: 'Notebook', when: welcomed }, { k: 'bag', n: 'Bag' }, { k: 'coll', n: 'Collections' }, { k: 'me', n: 'Me' }, { k: 'settings', n: 'Settings' }];
+  const MENU_HOME = { journey: ['notebook', 'Journey', 20], tackle: ['bag', 'Tackle box', 20], finds: ['coll', 'Finds', 20], legends: ['coll', 'Legends', 50], snaps: ['coll', 'Snaps', 60], me: ['me', 'My look', 10], photo: ['me', 'Photos', 30] };
+  const MENU_OWN = [
+    { k: 'notebook', tab: 'notebook', chip: 'Notebook', order: 10, render: notebookHTML, click: notebookClick },
+    { k: 'bag', tab: 'bag', chip: 'Bag', order: 10, render: bagHTML, click: menuClick },
+    { k: 'journal', tab: 'coll', chip: 'Fish', order: 10, render: journalHTML, click: menuClick },
+    { k: 'settings', tab: 'settings', chip: 'Settings', order: 10, render: settingsHTML, click: menuClick }];
+  const menuLast = {};
+  function menuScreens() {
+    const out = [], seen = {}, tops = {}; for (const t of MENU) tops[t.k] = 1;
+    const add = (t, own) => { if (seen[t.k] || (t.when && !soft(() => t.when(), true))) return; const h = MENU_HOME[t.k] || [];
+      let tab = t.tab || h[0] || 'notebook'; if (!tops[tab]) tab = 'notebook'; seen[t.k] = 1; out.push({ k: t.k, t, own, tab, chip: t.chip || h[1] || t.n || t.k, order: t.order != null ? t.order : h[2] != null ? h[2] : 90 }); };
+    for (const t of X.menuTabs) add(t, false); for (const t of MENU_OWN) add(t, true);
+    return out.sort((a, b) => a.order - b.order);
+  }
   function openMenu(tab) {
-    openPanel('Menu', [['bag', 'Bag'], ['journal', 'Fish'], ...X.menuTabs.map(t => [t.k, t.n]), ['say', 'Say'], ['settings', 'Settings']], tab || 'bag', t => {
-      const xt = X.menuTabs.find(x => x.k === t); if (xt) return xt.render();
-      if (t === 'bag') return `<p><b>${save.bag.length}/${BAG_MAX}</b> fish · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small><button class="btn rel" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + (window.NNFinds ? NNFinds.packHTML() : '');
-      if (t === 'journal') return journalHTML();
-      if (t === 'say') return sayHTML();
-      const st = AU.state();
-      return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
-        <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
-        <div class="toggle"><span>Quiet island<small class="tsub">Hides family news and the "on the island" strip</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
-        <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
-        <div class="toggle">Graphics <button class="btn" data-set="q">${quality === 'high' ? 'Pretty' : 'Fast'}</button></div>
-        <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
-        <div class="btns" style="justify-content:flex-start">${canFeedback() ? '<button class="btn" data-feedback>💌 Send feedback</button>' : ''}<button class="btn onl" data-hub>Back to Hearthside</button></div>`;
+    if (tab === 'say') return openSay();
+    let scr = menuScreens(); const tops = () => MENU.filter(t => (!t.when || soft(() => t.when(), true)) && scr.some(x => x.tab === t.k));
+    let top = null; { const sc = scr.find(x => x.k === tab), vis = tops(); if (sc && vis.some(t => t.k === sc.tab)) { top = sc.tab; menuLast[top] = sc.k; } else if (vis.some(t => t.k === tab)) top = tab; else { top = (vis[0] || MENU[1]).k; delete menuLast[top]; } }   // opened plainly: the first tab's first screen
+    const leaf = t => { const mine = scr.filter(x => x.tab === t); return mine.find(x => x.k === menuLast[t]) || mine[0] || null; };
+    openPanel('Menu', tops().map(t => [t.k, t.n]), top, t => {
+      scr = menuScreens(); const mine = scr.filter(x => x.tab === t), sc = leaf(t); X.cur.top = t; X.cur.tab = sc ? sc.k : t; if (!sc) return '';
+      const chips = mine.length > 1 ? `<div class="mchips">${mine.map(x => `<button class="mchip${x === sc ? ' on' : ''}" data-mscreen="${esc(x.k)}">${esc(x.chip)}</button>`).join('')}</div>` : '';
+      return chips + (soft(() => sc.t.render(), null) || '');
     }, (e, rerender) => {
-      const xt = X.menuTabs.find(x => x.k === X.cur.tab); if (xt) { xt.click(e, rerender); return; }
+      const ch = e.target.closest('[data-mscreen]'); if (ch) { if (menuLast[X.cur.top] !== ch.dataset.mscreen || X.cur.tab !== ch.dataset.mscreen) { menuLast[X.cur.top] = ch.dataset.mscreen; AU.sfx('ui'); rerender(); $('pBody').scrollTop = 0; } return; }
+      const sc = scr.find(x => x.k === X.cur.tab); if (sc && sc.t.click) sc.t.click(e, rerender);
+    });
+    $('panel').classList.add('menu5');
+  }
+  /* which rod is on your arm: chosen here in the Bag (or at the Tackle Shop), now that Barnaby no longer keeps rods */
+  const rodPick = () => save.rods.length > 1 ? `<div class="rodpick"><small>Rod in use</small>${save.rods.map(i => `<button class="btn${i === save.rod ? ' p' : ''}" data-equip="${i}">${RODS[i].name}</button>`).join('')}</div>` : '';
+  function bagHTML() { return `<p><b>${save.bag.length}/${BAG_MAX}</b> fish · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + rodPick() + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small>${soBag() ? `<button class="btn rel so" data-so="${i}">Show off</button>` : ''}<button class="btn rel" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + (window.NNFinds ? soPack(NNFinds.packHTML()) : ''); }
+  const soBag = () => welcomed() && !!NET && NET.count() > 0;   // the Bag's "Show off" buttons are only there while family are on the island
+  /* the pockets list is drawn by finds.js; each of its cells gets a Show off button, in the same order as save.pack */
+  function soPack(html) { if (!soBag()) return html; const ids = Object.keys(save.pack); let k = 0; const out = html.replace(/(<small>× \d+<\/small>)(<\/div>)/g, (m, a, b) => { const id = ids[k++]; return id ? `${a}<button class="btn rel so" data-sof="${esc(id)}">Show off</button>${b}` : m; }); return k === ids.length ? out : html; }
+  function settingsHTML() { const st = AU.state();
+    return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
+        <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
+        <div class="toggle"><span>Quiet island<small class="tsub">Hides family news, the "on the island" strip and your pinned line</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
+        <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
+        <div class="toggle pic"><span>Picture<small class="tsub">${picSub()}</small></span> <span class="picsel">${[['auto', 'Auto'], ['best', 'Best'], ['lighter', 'Lighter']].map(m => `<button class="btn${pic === m[0] ? ' sel' : ''}" data-pic="${m[0]}" aria-pressed="${pic === m[0]}">${m[1]}${m[0] === 'auto' ? '<small>recommended</small>' : ''}</button>`).join('')}</span></div>
+        <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
+        <div class="btns" style="justify-content:flex-start">${canFeedback() ? '<button class="btn" data-feedback>💌 Send feedback</button>' : ''}<button class="btn onl" data-hub>Back to Hearthside</button></div>`; }
+  function menuClick(e, rerender) {
       const b = e.target.closest('button,.cell'); if (!b) return; const d = b.dataset;
       if (d.rel !== undefined) { const it0 = save.bag[+d.rel]; if (!it0) return; const why = careWhy(it0, true); if (!sure(b, why.length ? `Sure? It\u2019s ${why.join(', ')}` : 'Sure?')) return;
         const it = save.bag.splice(+d.rel, 1)[0]; AU.sfx('splash'); toast(`Released the ${BYID[it.f].name}.`); writeSave(); rerender(); }
+      if (d.so !== undefined || d.sof !== undefined) { const it = d.sof !== undefined ? (save.pack[d.sof] ? { find: d.sof } : null) : save.bag[+d.so]; if (!it) return; const why = soWhy(true); if (why) { toast(why, 2400); return; } $('panel').classList.remove('on'); soStart(it); return; }
+      if (d.equip !== undefined) { if (+d.equip !== save.rod && useRod(d.equip)) { AU.sfx('pop'); rerender(); } return; }
       if (d.set === 'music') { AU.music(!AU.state().music); rerender(); }
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
       if (d.set === 'quiet') { const on = document.body.classList.toggle('quiet'); localStorage.setItem('nibblenook-quiet', on ? 'on' : 'off'); if (on) $('news').classList.remove('on'); rerender(); }
       if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
-      if (d.set === 'q') { quality = quality === 'high' ? 'low' : 'high'; localStorage.setItem('nibblenook-quality', quality); applyQuality(); rerender(); }
+      if (d.pic) { if (d.pic !== pic) picSet(d.pic); rerender(); return; }
       if (d.feedback !== undefined) { feedback(); return; }
       if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
       if (d.j) showFishDetail(d.j);
-      if (d.say) { sayIt(d.say); $('panel').classList.remove('on'); }
-    });
   }
+  /* The notebook's own page until notebook.js brings the real one (it registers a screen with the key 'notebook', which
+     replaces this): the next rod with what it needs, and the collection nearest its next seal. Never names an unfound kind. */
+  function notebookHTML() {
+    const nr = RODS.findIndex((r, i) => i > 0 && !save.rods.includes(i)), lines = collAll().filter(c => c.next != null).sort((a, b) => a.more - b.more || (a.group === 'water' ? 0 : 1) - (b.group === 'water' ? 0 : 1)), c = lines[0];
+    const gear = nr > 0 ? `<div class="row nbrow" data-nb="gear"><div class="nbk">Gear</div><div class="grow"><b>${RODS[nr].name}</b><small>${needText('rod:' + nr, { short: true }) || 'Ready at the Tackle Shop.'}</small></div></div>` : `<div class="row nbrow"><div class="nbk">Gear</div><div class="grow"><b>Every rod is yours</b><small>Nothing more to save for here.</small></div></div>`;
+    const col = c ? `<div class="row nbrow" data-nb="coll"><div class="nbk">Collect</div><div class="grow"><b>${esc(c.name)} ${c.n} / ${c.total}</b><small>${c.more} more kind${c.more === 1 ? '' : 's'} for the next seal</small></div></div>` : `<div class="row nbrow"><div class="nbk">Collect</div><div class="grow"><b>Every collection complete</b><small>What a collector.</small></div></div>`;
+    return `<p class="nbnote">What you are working toward, gathered in one place.</p>${gear}${col}`;
+  }
+  function notebookClick(e) { const r = e.target.closest('[data-nb]'); if (!r) return; if (r.dataset.nb === 'coll') openMenu('coll'); else if (r.dataset.nb === 'gear') toast('Barnaby keeps the rods at Shells & Lines, by the harbour.', 3200); }
   function journalHTML() {
     const n = Object.keys(save.journal).length;
     const jump = `<div class="jchips">${Object.keys(INFO.waters).map(w => { const all = FISH.filter(f => f.water === w); return `<button class="jchip" onclick="document.getElementById('jw-${w}').scrollIntoView({behavior:'smooth',block:'start'})">${INFO.waters[w]} <small>${all.filter(f => save.journal[f.id]).length}/${all.length}</small></button>`; }).join('')}</div>`;
-    const byWater = Object.keys(INFO.waters).map(w => `<div class="sec" id="jw-${w}">${INFO.waters[w]}</div><div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
+    const byWater = Object.keys(INFO.waters).map(w => `<div class="sec" id="jw-${w}">${INFO.waters[w]}</div>${window.NNNotebook && NNNotebook.lineHTML ? NNNotebook.lineHTML('w_' + w) : ''}<div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
       return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}${j && j.gold ? ' gold' : ''}" data-j="${f.id}">${!j && isOut(f) ? '<span class="now">✨</span>' : ''}${save.museum.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.medalTag ? X.medalTag(f.id) : ''}${portraitTag(f.id, 92)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }).join('')}</div>`).join('');
     return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.values(save.journal).filter(j => j.gold).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${jump}${byWater}`;
   }
@@ -1037,16 +1877,16 @@
     const parts = f.parts === 'any' ? 'Any time' : f.parts.map(p => PART_NAME[p]).join(', ');
     const seasons = f.seasons.length === 4 ? 'All year' : f.seasons.map(s => INFO.seasons[s]).join(', ');
     $('pBody').innerHTML = `<button class="btn" data-back>← Back</button><div class="detail" style="margin-top:10px">${portraitTag(id, 180)}<div class="info">${j ? `<b style="font-size:20px">${f.name}</b><br>` : '<b style="font-size:20px">???</b><br>'}
-      <span class="tag2 r${f.rarity}">${RAR[f.rarity - 1]}</span><span class="tag2">${INFO.waters[f.water]}</span>${j ? `<span class="tag2">${seasons}</span><span class="tag2">${parts}</span>${f.weather ? `<span class="tag2">${f.weather.map(w => WX_ICON[w] + ' ' + w).join(', ')}</span>` : ''}<span class="tag2">${RODS[f.rod].name}+</span><br>
-      Caught: <b>${j.n}</b>${j.gold ? ` · Golden: <b>✨ ${j.gold}</b>` : ''} · Biggest: <b>${j.best} cm</b> · Smallest: <b>${j.small || j.best} cm</b>${X.medalNote ? X.medalNote(id) : ''}<br>First caught: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${f.price}<br>${save.museum.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>` : '<p>Not caught yet. Try fishing here at different times, seasons and weather.</p>'}</div></div>`;
+      <span class="tag2 r${f.rarity}">${RAR[f.rarity - 1]}</span><span class="tag2">${INFO.waters[f.water]}</span>${j ? `${fishHome(id) ? `<span class="tag2">🏠 ${esc(STRETCH[f.water][homeOf(f).replace('!', '')].name)}</span>` : ''}<span class="tag2">${seasons}</span><span class="tag2">${parts}</span>${f.weather ? `<span class="tag2">${f.weather.map(w => WX_ICON[w] + ' ' + w).join(', ')}</span>` : ''}<span class="tag2">${RODS[f.rod].name}+</span><br>
+      Caught: <b>${j.n}</b>${j.gold ? ` · Golden: <b>✨ ${j.gold}</b>` : ''} · Biggest: <b>${j.best} cm</b> · Smallest: <b>${j.small || j.best} cm</b>${X.medalNote ? X.medalNote(id) : ''}<br>First caught: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${Math.round(ECON.sellFish(f)).toLocaleString()}<br>${save.museum.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>${wikiBtn('fish', id)}` : '<p>Not caught yet. Try fishing here at different times, seasons and weather.</p>'}</div></div>`;
     paintPortraits($('pBody')); const c = $('pBody').querySelector('canvas'); if (c && !j) c.style.filter = 'brightness(0) opacity(.35)';
-    $('pBody').querySelector('[data-back]').onclick = () => { $('pBody').innerHTML = journalHTML(); paintPortraits($('pBody')); };
+    $('pBody').querySelector('[data-back]').onclick = () => { if (X.rerender) X.rerender(); };
   }
 
   /* ================= live family play ================= */
-  const peerViews = new Map();
+  const peerViews = new Map(); const liftPts = [];
   function sayHTML() { return `<p>Say something to family nearby:</p><div class="grid">${SAYS.map(s => `<button class="cell" data-say="${esc(s)}" style="font-size:${s.length < 3 ? 26 : 14}px;padding:10px 4px">${esc(s)}</button>`).join('')}</div>`; }
-  function openSay() { openMenu('say'); }
+  function openSay() { openPanel('Say', null, null, sayHTML, e => { const b = e.target.closest('[data-say]'); if (b) { sayIt(b.dataset.say); $('panel').classList.remove('on'); } }); }   // its own little sheet: the speech button opens it, so it left the menu
   function bubbleOn(av, text) { if (av.userData.bub) av.remove(av.userData.bub); const b = A.bubble(text); b.position.y = 3.3; av.add(b); av.userData.bub = b; av.userData.bubT = 4; }
   /* typed chat (the hub's box, NNNet.onChat): over the speaker's head. False = they couldn't be seen, so the hub shows it by its button. */
   function chatOver(m) {
@@ -1064,25 +1904,31 @@
     const info = NET.peers().get(id) || {}; const g = A.avatar(A.paletteFor(id, info.pal)); const tag = A.label(info.name || 'Friend', { h: .38 }); tag.position.y = 2.95; g.add(tag); tags.push(tag);
     p = { id, g, tag, area: null, name: info.name, palKey: JSON.stringify(info.pal || 0) }; peerViews.set(id, p); return p;
   }
+  let jumpN = 0; const jumpAt = { a: '', x: 0, z: 0 };
   function updatePeers(dt) {
     if (!NET || !NET.live()) return;
     NET.tick();
     for (const [id, info] of NET.peers()) {
       const st = info.state; if (!st) continue; const p = peerView(id);
       { const pk = JSON.stringify(info.pal || 0); if (pk !== p.palKey) { p.palKey = pk; const ng = A.avatar(A.paletteFor(id, info.pal)); ng.position.copy(p.g.position); ng.rotation.y = p.g.rotation.y; ng.add(p.tag); if (p.g.parent) { p.g.parent.add(ng); p.g.parent.remove(p.g); } A.free(p.g); p.g = ng; } }
-      if (p.area !== st.a) { p.area = st.a; placePeer(p); p.g.position.set(st.x, st.y, st.z); }
-      const g = p.g; g.position.x += (st.x - g.position.x) * Math.min(1, dt * 10); g.position.z += (st.z - g.position.z) * Math.min(1, dt * 10); g.position.y += (st.y - g.position.y) * Math.min(1, dt * 10);
+      if (p.area !== st.a) { p.area = st.a; p.j = st.j; placePeer(p); p.g.position.set(st.x, st.y, st.z); }
+      else if (p.j !== st.j) { p.j = st.j; p.g.position.set(st.x, st.y, st.z); p.g.rotation.y = st.r; }   // they stepped off a boat or out of a door somewhere else: be there, don't glide across the island
+      const g = p.g; { const far = p.area === 'island' && G.area === 'island' && Math.hypot(st.x - G.px, st.z - G.pz) > (p.far ? FAR_IN : FAR_OUT);   // family a long way off: kept in place for the map, not drawn or animated
+        p.far = far; if (far) { g.position.set(st.x, st.y, st.z); g.rotation.y = st.r; g.visible = false; if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; } continue; } } g.position.x += (st.x - g.position.x) * Math.min(1, dt * 10); g.position.z += (st.z - g.position.z) * Math.min(1, dt * 10); g.position.y += (st.y - g.position.y) * Math.min(1, dt * 10);
       let dr = st.r - g.rotation.y; while (dr > Math.PI) dr -= 6.283; while (dr < -Math.PI) dr += 6.283; g.rotation.y += dr * Math.min(1, dt * 10);
-      A.animate(g, dt, { speed: st.s, fishing: st.f, reel: st.re, bite: false, show: !!g.userData.held, net: st.n });
+      { const b = g.userData.body; if (b) b.rotation.x += ((st.rn ? RUN.lean : 0) - b.rotation.x) * Math.min(1, dt * 8); }
+      A.animate(g, dt, { speed: st.s * (st.rn ? RUN.legs : 1), fishing: st.f, reel: st.re, bite: false, show: !!g.userData.held, net: st.n });
       if (A.setRodLook && g.userData.rodLv !== st.rl) { g.userData.rodLv = st.rl; A.setRodLook(g, st.rl || 0); }
       // their bobber
       if (st.b && p.area === G.area) { if (!p.bob) { p.bob = bobber.clone(); } if (p.bob.parent !== G.scene) G.scene.add(p.bob); p.bob.position.set(st.b[0], st.b[1], st.b[2]); }
       else if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob);
       updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; }
     }
-    for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); A.free(p.g); { const ti = tags.indexOf(p.tag); if (ti >= 0) tags.splice(ti, 1); } peerViews.delete(id); }
-    const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
-    NET.send(X.mod('state', { a: G.area, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
+    for (const [id, p] of peerViews) if (!NET.peers().has(id)) { if (p.g.parent) p.g.parent.remove(p.g); if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); soTagOff(p.g); soSparkOff(p.g); A.free(p.g); { const ti = tags.indexOf(p.tag); if (ti >= 0) tags.splice(ti, 1); } peerViews.delete(id); }
+    if (Wd.liftFollow) { liftPts.length = 0; if (G.area === 'island') for (const p of peerViews.values()) if (p.area === 'island' && !p.far && p.g.parent) liftPts.push(p.g.position); Wd.liftFollow(liftPts); }   /* a family member riding the Old Lift takes the cage with them on my screen too */
+    soTick(); const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
+    if (jumpAt.a !== G.area || Math.hypot(G.px - jumpAt.x, G.pz - jumpAt.z) > 6) jumpN = (jumpN + 1) % 1000; jumpAt.a = G.area; jumpAt.x = G.px; jumpAt.z = G.pz;   // `j` ticks whenever I am suddenly somewhere else (a door, a boat trip), so others snap instead of gliding
+    NET.send(X.mod('state', { a: G.area, j: jumpN, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), rn: G.running ? 1 : 0, f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
       b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null }));   // add-ons may add short flags with X.addMod('state', st => { st.k = 1; })
   }
   function netEvents(kind, id, d) {
@@ -1092,7 +1938,8 @@
     if (kind === 'status') { X.emit('net', kind, null, d, ''); return; }
     if (!p) return;
     if (kind === 'say' && d && SAYS.includes(d.text)) { bubbleOn(p.g, d.text); if (p.area === G.area) AU.sfx('pop'); }
-    if (kind === 'show' && d && BYID[d.f]) { showOff(p.g, BYID[d.f], !!d.g); if (p.area === G.area && Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) < 25) news(`${name} caught a ${d.g ? '✨ golden ' : ''}${BYID[d.f].name} (${d.cm} cm)`); }
+    if (kind === 'show') { soGot(p, name, d); if (!soRead(d)) return; }
+    if (kind === 'cheer') { soCheer(p, name, d); return; }
     X.emit('net', kind, p, d, name);
   }
 
@@ -1113,10 +1960,10 @@
     const c = G.clock; $('clock').textContent = clockText(c); $('shells').textContent = '🐚 ' + save.shells.toLocaleString();
     const F = G.fish; let lab = 'Cast', dim = false, none = false, hint = '';
     document.body.classList.toggle('bite', !!(F && F.state === 'bite'));   // a strong picture cue for the bite: iPhones don't vibrate for web games
-    if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : F.state === 'wait' ? 'Reel in' : 'Wait…'; if (F.state === 'reel') hint = F.tension > F.hi ? 'Too tight! Let go for a moment' : !G.holding && F.tension < F.lo + .06 ? (TOUCH ? 'Hold the button to reel' : 'Hold Space to reel') : ''; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
+    if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : F.state === 'wait' ? 'Reel in' : 'Wait…'; if (F.state === 'reel') hint = F.ph === 'surge' || F.ph === 'tell' ? (G.holding ? 'It\u2019s running! Let go!' : 'Let it run\u2026') : F.tension > F.hi ? 'Too tight! Let go for a moment' : F.slackT > .35 ? 'Too slack! Reel in before it slips the hook' : !G.holding && F.tension < F.lo + .06 ? (TOUCH ? 'Hold the button to reel' : 'Hold Space to reel') : F.stam < .35 ? 'It\u2019s tiring. Bring it in!' : !F.easy && F.ph && (told.runs || 0) < 3 ? 'Keep the bar in the green. Let go when the meter flashes!' : ''; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) { lab = it.label; if (it.label === 'Leave') hint = TOUCH ? 'The door. Tap Leave to go outside' : 'The door. Press E to go outside'; } else if (G.interior) { lab = ''; none = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1 && nearWater()) hint = 'Turn to face the water to cast'; } }
     if (F && F.state === 'reel' && F.target && F.target.f.id === BIG_ID && G.bigMsg) hint = G.bigMsg;
-    if (!F && !hint && G.area === 'island' && G.speed < .1 && !(G.fishCred >= 1) && !(G.baitT > 0) && nearWater() && !G.shadows.some(s => s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 13)) hint = 'No fish here just now. Walk along the water to find more.';
+    if (!F && !hint && G.area === 'island' && G.speed < .1 && !(G.fishCred >= 1) && !(G.baitT > 0) && nearWater() && !G.shadows.some(s => s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 13)) hint = G.runOn ? 'Fish hide from runners. Walk along the water to find them.' : 'No fish here just now. Walk along the water to find more.';
     if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
     else if (!F && !hint && !G.guide && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = TOUCH ? 'Tap the water to cast there' : 'Tap Space to cast at the nearest fish';
@@ -1127,12 +1974,13 @@
     $('bBait').innerHTML = `🪱<b>${save.bait}</b>`;
     $('bSay').classList.toggle('on', !!(NET && NET.count() > 0));
     const ev = $('event'); if (ev.textContent !== (G.ev.label || '')) ev.textContent = G.ev.label || ''; ev.classList.toggle('on', !!G.ev.label && G.area === 'island');
-    const lk = $('panel').classList.contains('on') && (X.cur.tab === 'me' || X.cur.tab === 'wear'); if (lk !== G.looking) { G.looking = lk; document.body.classList.toggle('looking', lk); }
+    updatePin();
+    const lk = $('panel').classList.contains('on') && (X.cur.tab === 'me' || X.cur.tab === 'wear' || !!X.cur.look); if (lk !== G.looking) { G.looking = lk; document.body.classList.toggle('looking', lk); }
   }
   let lastStatus = '';
   function statusNow() {
     if (!window.ONLINE) return; let s;
-    if (G.area === 'museum') s = 'Nibble Nook · in the Museum'; else if (G.area.startsWith('nook')) s = 'Nibble Nook · at a nook';
+    if (G.interior && G.interior.def && G.interior.def.status) s = 'Nibble Nook · ' + G.interior.def.status; else if (G.area === 'museum') s = 'Nibble Nook · in the Museum'; else if (G.area.startsWith('nook')) s = 'Nibble Nook · at a nook';
     else { const w = G.fish ? G.fish.water : null; s = w ? `Nibble Nook · fishing at the ${INFO.waters[w]}` : 'Nibble Nook · wandering the island'; }
     if (G.netOut) s = 'Nibble Nook · chasing bugs'; if (G.deco) s = 'Nibble Nook · decorating the nook'; if (G.ev.derby && G.area === 'island') s = 'Nibble Nook · in the fishing derby';
     s = X.mod('status', s);   /* add-ons may reword the status line (voyage.js: out on the Open Sea) */
@@ -1146,7 +1994,7 @@
     try { frame(now); } catch (e) { if (S) S.oops(e, 'frame'); try { R.render(G.scene, cam); } catch (_) {} }
   }
   function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000); last = now; G.t += dt;
+    const raw = now - last, dt = Math.min(.05, raw / 1000); last = now; G.t += dt;
     // personal time offset only while alone; eases back with company
     const alone = !NET || NET.count() === 0;
     if (!alone && save.clockOffset) { save.clockOffset *= Math.exp(-dt / 2); if (save.clockOffset < 60000) save.clockOffset = 0; }
@@ -1154,7 +2002,8 @@
     const c = G.clock = clock(); if (window.NNTown) G.ev = NNTown.events(c);
     if (G.started) {
       save.stats.playSec += dt; move(dt); updateFishing(dt); updateShadows(dt); updateNPCs(dt); updatePeers(dt); updateAim(dt); for (const h of X.hooks.update) try { h(dt, c); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on'); } updateMap(dt); updateHUD();
-      A.animate(me, dt, { speed: G.speed, fishing: !!G.fish, cast: G.fish && G.fish.state === 'cast' ? G.fish.t / .55 : null, reel: !!(G.fish && G.fish.state === 'reel' && G.holding), bite: !!(G.fish && G.fish.state === 'bite'), show: !!me.userData.held, net: G.netOut });
+      A.animate(me, dt, { speed: G.speed * (1 + (RUN.legs - 1) * G.runK), fishing: !!G.fish, cast: G.fish && G.fish.state === 'cast' ? G.fish.t / .55 : null, reel: !!(G.fish && G.fish.state === 'reel' && G.holding), bite: !!(G.fish && G.fish.state === 'bite'), show: !!me.userData.held, net: G.netOut });
+      { const b = me.userData.body; if (b) b.rotation.x += (RUN.lean * G.runK - b.rotation.x) * Math.min(1, dt * 10); }   // a little lean into the run
       updateHeld(me, dt); if (me.userData.bub && (me.userData.bubT -= dt) < 0) { me.remove(me.userData.bub); me.userData.bub = null; }
       if (G.baitT > 0) G.baitT -= dt;
       if ((statusT += dt) > 5) { statusT = 0; statusNow(); }
@@ -1164,12 +2013,13 @@
     // world environment
     Wd.setEnv({ hour: c.hour, season: c.season, weather: c.weather, meteor: !!G.ev.meteor, camD: C.d });
     const envr = Wd.update(dt, cam, { x: G.px, z: G.pz });
-    if (G.interior) G.interior.update(dt, G.t);
+    if (G.interior && G.interior.update) G.interior.update(dt, G.t);
     // sound scene
     let sea = 0, river = 0; if (G.area === 'island') { for (const [dx, dz] of [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]]) { const w = Wd.waterAt(G.px + dx, G.pz + dz); if (w) { if (['sea', 'pier', 'deep', 'reef', 'cave', 'open'].includes(w.type)) sea += .2; else if (w.type !== 'pond' && w.type !== 'lake') river += .2; } }
-      sea = Math.max(sea, clamp(1 - Wd.islandInland(G.px, G.pz) / 14, 0, 1) * .8); const fd = Math.hypot(G.px - Wd.fall.x, G.pz - Wd.fall.z); river = Math.max(river, clamp(1 - fd / 18, 0, 1)); }
+      sea = Math.max(sea, clamp(1 - Wd.islandInland(G.px, G.pz) / 14, 0, 1) * .8); let fd = 99; for (const F of Wd.falls || [Wd.fall]) if (F) fd = Math.min(fd, Math.hypot(G.px - F.x, G.pz - F.z)); river = Math.max(river, clamp(1 - fd / 18, 0, 1)); }
     AU.setScene({ part: c.part, weather: c.weather, season: c.season, sea: clamp(sea, 0, 1), river: clamp(river, 0, 1), indoors: G.area !== 'island' });
-    if (!window.NNSafe || NNSafe.draw(now)) R.render(G.scene, cam);   // skipped or slowed while a panel covers the view
+    const drew = !window.NNSafe || NNSafe.draw(now); if (drew) R.render(G.scene, cam);   // skipped or slowed while a panel covers the view
+    perfStep(now, raw, drew);
   }
   Wd.onThunder = () => {};
 
@@ -1182,14 +2032,17 @@
     offsetLive = save.clockOffset || 0;
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
-    Object.assign(X, { toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
-      hotToday, findPrice, thingName, requestsCheck, showOff, talkVillager, makeShadow, removeShadow, BIG_ID,
+    Object.assign(X, { tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
+      hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, BIG_ID,
       catchFish, rollFish, rollSize, available, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
+      ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay,
+      SPEED, RUN, CALM, FIGHT, scareFish, once, get FAR() { return FAR_OUT; }, get lite() { return RUNGS[rung].lite; }, seen, clearSpot, npcPut, npcSlip, npcStep, stretchAt, fishHome, homeMul, homeLine, wikiBtn,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); A.free(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
-      postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: save.cabin, charm: NNNook.charm(save.nook) }); } });
+      postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: Object.assign({}, save.cabin, { bed: (save.home && save.home.bed) | 0 }), charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel, window.NNMuseum, window.NNMuseum2, window.NNAquarium, window.NNBuildings, window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
+    X.shopParts = X.shopTabs.slice(); X.shopTabs.length = 0;   // the old shop tabs (wardrobe, decor, lures, ways) are not sold from any more: the three shops sell through shops.js
     if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; netInfo.says = SAYS; netInfo.head = headAt; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
     X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';
@@ -1199,7 +2052,7 @@
     if (TOUCH && !localStorage.getItem('nibblenook-joyed')) document.body.classList.add('joyghost');
     if (!save.seenIntro) { save.seenIntro = true; save.intro = 0; writeSave(); }
     if (save.intro === 0) {   // a brand-new islander: the welcome (tour.js) takes it one idea at a time
-      { const ux = G.px - Wd.POND.x, uz = G.pz - Wd.POND.z, ul = Math.hypot(ux, uz) || 1, bx = G.px + ux / ul * 1.5 + uz / ul * 1.4, bz = G.pz + uz / ul * 1.5 - ux / ul * 1.4; barnaby.g.position.set(bx, Wd.walkH(bx, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bx, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
+      { const ux = G.px - Wd.POND.x, uz = G.pz - Wd.POND.z, ul = Math.hypot(ux, uz) || 1, bx = G.px + ux / ul * 1.5 + uz / ul * 1.4, b0 = G.pz + uz / ul * 1.5 - ux / ul * 1.4, bq = clearSpot(bx, b0, Math.atan2(ux, uz)), bz = bq.z; barnaby.g.position.set(bq.x, Wd.walkH(bq.x, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bq.x, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
       if (window.NNTour && NNTour.welcome) NNTour.welcome(barnaby); else { save.intro = 9; say('Barnaby', `Welcome to the island, friend! Look for fish shadows in the water, then ${TOUCH ? 'tap the water' : 'face the water and tap Space'} to cast. When the bobber dips hard, hook it, then hold to reel. Let go when the bar turns red!`, [{ t: 'Let\u2019s fish!', p: true }], barnaby); } }
   };
   $('bHub0').onclick = () => window.ONLINE && ONLINE.exit();
@@ -1207,5 +2060,5 @@
   { const c0 = clock(); if (c0.season === 3 && Wd.env) Wd.env.snowCover = c0.weather === 'snow' ? 1 : .75; }   // the title screen opens in the real season, no easing in
   requestAnimationFrame(loop);
   boot().catch(e => { if (window.NNSafe) { NNSafe.oops(e, 'boot'); NNSafe.fail('boot'); } else console.error(e); });
-  window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, catchFish, available };
+  window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, catchFish, available, FIGHT, RUN, CALM, reelBot, botFight, econSim, ECON, tourneyFish, requestFor, normalize, perf: perfInfo, PF, picSet, rung: picForce };
 })();

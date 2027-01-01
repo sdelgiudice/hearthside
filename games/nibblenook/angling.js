@@ -25,6 +25,7 @@
   const AWAY_HARD = .08, AWAY_HARD_MAX = 1.3;    // wiser each escape
   const AWAY_DAYS = 14;            // real days unseen before it moves on
   const AWAY_SEE = 20;             // how near you must be for it to show
+  const SIGN_BACK = 12;            // seconds before whatever a runner frightened from under a sign drifts back (the sign waits, dimmed)
   const AWAY_COOL = 45;            // seconds before it circles back after being scared off
   const PERFECT_Q = .65;           // hook quality that counts as perfect...
   const PERFECT_S = .3;            // ...or hooked within this many seconds of the bite (rare fish give so little time that .65 alone is out of reach)
@@ -66,8 +67,8 @@
   }
 
   /* ================= 1. signs on the water ================= */
-  function landNear(x, z) {   // is there somewhere to stand close enough to cast from?
-    for (let a = 0; a < 6.2; a += .785) for (const d of [3.5, 5.5, SIGN_SHORE]) { const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (!Wd.waterAt(px, pz) || (Wd.deckAt && Wd.deckAt(px, pz))) return true; }
+  function landNear(x, z, far) {   // is there somewhere to stand close enough to cast from?
+    for (let a = 0; a < 6.2; a += .785) for (const d of [3.5, 5.5, far || SIGN_SHORE]) { const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (!Wd.waterAt(px, pz) || (Wd.deckAt && Wd.deckAt(px, pz))) return true; }
     return false;
   }
   /* nothing of ours under the winter ice (ways.js freezes the pond and lake) */
@@ -136,6 +137,21 @@
     if ((save.signs || 0) < SIGN_HINTS && hinted < 4 && !X.uiOpen()) { hinted++; X.toast('Something is stirring out there\u2026', 3200); }
     return S;
   }
+  /* A runner frightens fish, but a sign is a promise. game.js bolts the shadow and says so with the 'scared' event; it
+     keeps a special fish out of sight (state 'hide') and swims it back itself, and the sign just waits, dimmed. Should a
+     scared shadow ever be taken away instead, what was under the sign is remembered here and drifts back after a pause. */
+  function signScared(s) {
+    const S = sign; if (!S || !s || s.sign !== S || s.done || s.state === 'hide') return; const i = S.sh.indexOf(s); if (i >= 0) S.sh.splice(i, 1);
+    S.back = S.back || []; S.back.push({ f: s.f, cm: s.cm, gold: !!s.gold, thing: s.thing, onLand: s.onLand, hard: s.hard, fight2: s.fight2, dx: Math.max(-1, Math.min(1, s.x - S.x)), dz: Math.max(-1, Math.min(1, s.z - S.z)), wt: s.water });
+    S.backAt = G.t + SIGN_BACK; s.sign = null;
+  }
+  function signBack(S) {
+    const w = Wd.waterAt(S.x, S.z); if (!w) { S.back = null; return; }
+    for (const o of S.back) { const q = Wd.waterAt(S.x + o.dx, S.z + o.dz), s = mk(S, q ? S.x + o.dx : S.x, q ? S.z + o.dz : S.z, w, o.f);
+      if (o.cm) s.cm = o.cm; if (o.hard) s.hard = o.hard; if (o.fight2) s.fight2 = o.fight2; if (o.thing) { s.thing = o.thing; s.onLand = o.onLand; }
+      if (!o.gold) plain(s); else if (!s.gold) { s.gold = true; s.mat.color.set('#6a4a08'); if (!s.glint) { s.glint = new T.Sprite(new T.SpriteMaterial({ map: Wd.TX.glow, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending })); s.glint.renderOrder = 3; X.island.add(s.glint); } s.glint.material.color.set('#ffe070'); } }
+    S.back = null; S.t = Math.min(S.t, SIGN_LIFE - 25);
+  }
   function endSign(now) {
     const S = sign; if (!S) return; sign = null; nextAt = G.t + SIGN_GAP; walked = 0; need = SIGN_WALK * rnd(.75, 1.25);
     for (const s of S.sh) if (alive(s) && s.state === 'swim') s.life = Math.min(s.life, 1.4);
@@ -144,7 +160,7 @@
   const fading = [];
   function freeSign(S) { if (!S.g) return; X.island.remove(S.g); for (const m of S.mats) m.dispose(); S.g = null; }
   function animSign(S, dt) {
-    S.a += ((S.out ? 0 : 1) - S.a) * Math.min(1, dt * (S.out ? 3 : 1.2));
+    S.a += ((S.out ? 0 : S.dim ? .35 : 1) - S.a) * Math.min(1, dt * (S.out ? 3 : 1.2));
     for (const m of S.mats) m.opacity = m.userData.base * S.a;
     if (S.look === 'gulls') for (const p of S.parts) { p.a += dt * p.sp; p.b.position.set(Math.cos(p.a) * p.rad, p.h + Math.sin(G.t * .8 + p.ph) * .25 + (1 - S.a) * 3, Math.sin(p.a) * p.rad); p.b.rotation.y = -p.a + (p.sp > 0 ? Math.PI : 0); p.b.rotation.z = (p.sp > 0 ? -.25 : .25); p.sh.position.set(p.b.position.x, .03, p.b.position.z);
       const fl = Math.sin(G.t * 6.5 + p.ph) * .55 + .1; p.l.rotation.z = fl; p.r.rotation.z = -fl; }
@@ -158,12 +174,14 @@
     if (G.area === 'island') { if (from) { const d = hyp(G.px - from.x, G.pz - from.z); if (d < 6) walked += d; from.x = G.px; from.z = G.pz; } else from = { x: G.px, z: G.pz }; } else from = null;
     const S = sign;
     if (S) {
-      S.t += dt; let busy = false;
+      S.t += dt; let busy = false, hid = 0;
       for (let i = S.sh.length - 1; i >= 0; i--) { const s = S.sh[i]; if (!alive(s)) { S.sh.splice(i, 1); continue; }
-        if (s.state !== 'swim') { busy = true; continue; }
+        if (s.state !== 'swim') { busy = true; if (s.state === 'hide') hid++; continue; }
         if (S.t < SIGN_LIFE) s.life = 30;
         const d = hyp(s.x - S.x, s.z - S.z); if (d > SIGN_KEEP) { s.dir = Math.atan2(S.z - s.z, S.x - s.x); if (d > SIGN_KEEP + 1.5) { s.x = S.x + (s.x - S.x) / d * SIGN_KEEP; s.z = S.z + (s.z - S.z) / d * SIGN_KEEP; } } }
-      if (!S.sh.length) endSign();
+      S.dim = S.sh.length ? hid === S.sh.length : !!(S.back && S.back.length);
+      if (S.back && S.back.length && G.t >= S.backAt && !G.running && !X.uiOpen()) signBack(S);
+      if (!S.sh.length && (!(S.back && S.back.length) || S.t > SIGN_LIFE + 60)) endSign();
       else { if (S.t >= SIGN_LIFE && !busy && !S.late) { S.late = true; for (const s of S.sh) s.life = Math.min(s.life, 1.4); } animSign(S, dt); }
       return;
     }
@@ -185,7 +203,7 @@
     save = X.save; const th = THINGS[s.thing] || THINGS.boot; let prize = '', text = th.text;
     save.signs = (save.signs || 0) + 1; save.sunk = (save.sunk || 0) + 1;
     if (th.bait && Math.random() < .5) { const n = Math.round(rnd(th.bait[0], th.bait[1])); save.bait = (save.bait || 0) + n; prize = `\uD83E\uDEB1 +${n} bait`; text += ' Someone stuffed it with wriggly bait and forgot it.'; }
-    else { let n = Math.round(rnd(th.shells[0], th.shells[1])); if (th.k === 'chest') n = Math.round(n / 10) * 10; save.shells = (save.shells || 0) + n; prize = `\uD83D\uDC1A +${n.toLocaleString()} shells`; if (th.bait) text += ' It was full of shells.'; }
+    else { let n = Math.round(rnd(th.shells[0], th.shells[1])); if (th.k === 'chest') n = Math.round(n / 10) * 10; X.wallet.earn(n, 'find'); prize = `\uD83D\uDC1A +${n.toLocaleString()} shells`; if (th.bait) text += ' It was full of shells.'; }
     if (th.k === 'chest' && Math.random() < CHEST_CHARM && window.NNTackle && typeof NNTackle.giveCharm === 'function') { let nm = null; try { nm = NNTackle.giveCharm(); } catch (e) {} if (nm) prize += ` \u00B7 \uD83E\uDDFF ${nm}`; }
     X.writeSave(); showCard(s.thing, th.name, text, prize);
     setTimeout(() => X.AU.sfx(th.k === 'chest' ? 'rare' : 'coin'), 350);
@@ -274,6 +292,32 @@
     }
     X.writeSave();
   }
+  /* The island grew (save.isleMig.away, or a save from before save.isle existed): every remembered fish whose old spot is no
+     longer fishable water of its own kind is given a new spot in that kind of water, once. Nothing is dropped, and a fish
+     whose spot is still good stays put, so running this twice changes nothing. */
+  const moveDue = () => !!save && (save.isleMig ? !!save.isleMig.away : save.isle !== 2 && !save.awayIsle);
+  function seatOk(x, z, type, shore, others) {
+    const w = Wd.waterAt(x, z); if (!w || w.type !== type || w.depth < .6 || (Wd.deckAt && Wd.deckAt(x, z))) return false;
+    for (let a = 0; a < 6.2; a += 1.571) { const q = Wd.waterAt(x + Math.cos(a) * 1.6, z + Math.sin(a) * 1.6); if (!q || q.type !== type || q.depth < .3) return false; }
+    if (shore && !landNear(x, z, shore)) return false;
+    for (const o of others) if (hyp(o.x - x, o.z - z) < 5) return false;
+    return true;
+  }
+  function reseat() {
+    if (grudges.length) return false;                        /* wait until none is on show (their keys carry the old spot) */
+    const list = Array.isArray(save.away) ? save.away : [], WT = Wd.WATERS || {}, kept = []; let moved = 0;
+    for (const e of list) { if (!e || typeof e.w !== 'string' || !isFinite(e.x) || !isFinite(e.z)) continue;
+      if (seatOk(e.x, e.z, e.w, e.w !== 'open' && SIGN_SHORE, kept)) { kept.push(e); continue; }
+      const d = WT[e.w] && WT[e.w].drop; if (!d) { kept.push(e); continue; }
+      let to = null;
+      for (const shore of [5.5, SIGN_SHORE, 0]) { if (to || (shore && e.w === 'open')) continue;
+        for (let r = 0; r <= 16 && !to; r += 1) { const a0 = Math.random() * 6.283, n = r ? Math.ceil(r * 3) : 1;
+          for (let i = 0; i < n; i++) { const a = a0 + i * 6.283 / n, x = r1(d.x + Math.cos(a) * r), z = r1(d.z + Math.sin(a) * r); if (seatOk(x, z, e.w, shore, kept)) { to = { x, z }; break; } } } }
+      if (!to) to = { x: r1(d.x), z: r1(d.z) };
+      e.x = to.x; e.z = to.z; delete e.p; moved++; kept.push(e); }
+    if (save.isleMig) { delete save.isleMig.away; if (!Object.keys(save.isleMig).length) delete save.isleMig; } else save.awayIsle = 1;
+    X.writeSave(); return moved;
+  }
   function dropGrudge(i) { const o = grudges[i]; X.island.remove(o.ring); o.ring.material.dispose(); grudges.splice(i, 1); }
   function showGrudge(e, w) {
     const f = X.BYID[e.f], s = X.makeShadow(e.x, e.z, w, f), k = keyOf(e);
@@ -288,11 +332,12 @@
   }
   function updateAway(dt, c) {
     for (let i = grudges.length - 1; i >= 0; i--) { const o = grudges[i], s = o.s;
-      if (!alive(s)) { if (!s.done) cool[o.k] = G.t + (s.state === 'flee' ? AWAY_COOL : 3); dropGrudge(i); continue; }
+      if (!alive(s)) { if (!s.done) cool[o.k] = G.t + (s.state === 'flee' || s.scared ? AWAY_COOL : 3); dropGrudge(i); continue; }
       if (s.state === 'swim') { s.life = 30; o.ang += dt * .85; s.x = o.cx + Math.cos(o.ang) * o.rad; s.z = o.cz + Math.sin(o.ang) * o.rad; s.dir = o.ang + Math.PI / 2; }
       const u = (G.t * .32 + o.ang * 0) % 1; o.ring.position.set(s.x, s.wy + .06, s.z); o.ring.scale.setScalar(1.1 + u * 1.9); o.ring.material.opacity = s.state === 'swim' ? s.a * (1 - u) * .7 : 0; }
     if ((awayT -= dt) > 0) return; awayT = 1;
-    if (!ready() || G.area !== 'island' || !Array.isArray(save.away) || !save.away.length) return;
+    if (!ready() || G.area !== 'island' || G.running || !Array.isArray(save.away) || !save.away.length) return;
+    if (moveDue()) { try { if (reseat() === false) return; } catch (err) { if (save.isleMig) delete save.isleMig.away; else save.awayIsle = 1; } }
     cleanAway(); const pi = partIdx(c);
     for (const e of save.away) { const k = keyOf(e);
       if (e.p === pi || iced(e.w) || (cool[k] || 0) > G.t || hyp(G.px - e.x, G.pz - e.z) > AWAY_SEE) continue;
@@ -333,6 +378,7 @@
       /* the sign's and the grudge's own fish don't take the place of ordinary ones */
       X.addMod('cap', v => v + (sign ? sign.sh.length : 0) + grudges.length);
       X.addMod('few', (v, type) => { let n = 0; if (sign) for (const s of sign.sh) if (s.water === type) n++; for (const o of grudges) if (o.s.water === type) n++; return v + n; });
+      X.on('scared', s => { try { signScared(s); if (s && s.grudge) { cool[s.grudge] = G.t + AWAY_COOL; s.scared = 1; } } catch (e) {} });
       X.on('hooked', onHooked);
       X.on('lost', (s, why) => { save = X.save; endStreak(); if (s && (why === 'snap' || why === 'away')) { s.done = true; remember(s, why); } });
       X.on('landed', s => {
@@ -356,7 +402,8 @@
       card(id) { const th = THINGS[id]; showCard(id, th.name, th.text, '\uD83D\uDC1A +25 shells'); },
       soon() { walked = need; nextAt = 0; },
       setStreak(n) { streak = n; setPill(); },
-      end() { endSign(true); }
+      end() { endSign(true); },
+      reseat() { save = X.save; return moveDue() ? reseat() : 'not due'; }
     }
   };
 })();

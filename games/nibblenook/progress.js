@@ -8,11 +8,14 @@
    3. Size medals: bronze / silver / gold by where your biggest of a species falls in its size range, and a small
       selling bonus for big fish (X.sizeMul, used by price() in game.js).
    4. Lifetime stats. save.life = { earned, spent, helped } counted from now on (old saves get a fair starting guess).
-   5. Things to spend shells on late in the game: titles (save.titles = owned, save.title = worn), the family Island Fund
-      on the notice board (save.fund = { n: shells given, got: [milestones claimed] }, board `fund`, family total = sum),
-      and a picnic basket of bait for everyone on the island right now.
-   Menu > Journey shows it all. Boards: `rank` (points), `fund` (shells given). Both are posted through the existing
-   'questN' event of online.js, which is simply "post this number to this board". */
+   5. Titles (save.titles = owned, save.title = worn), a few of them sold from Barnaby's fancy drawer.
+   Twelfth pass (the economy): shells come and go through X.wallet only, and the ledger (save.life) listens to its
+   'wallet' event (earn and spend count, a move between pocket and savings does not). Rank gifts come from
+   NN_ECON.GIFTS.rank, a stamp's shells from NN_ECON.stampShells, title prices from X.cost('title:<id>'). The Island Fund
+   tab is gone: the family projects (projects.js) took its place, and "given to the island" is read through
+   NNProjects.given(), which includes the old fund (save.fund is kept and still merged). The old Journey tab became three
+   pages of the notebook (Keepsakes = the stamp book, Ranks, My story) and Titles moved under Me.
+   Board: `rank` (points), posted through the 'questN' event of online.js ("post this number to this board"). */
 (function () {
   const $ = id => document.getElementById(id);
   let X, G, save, FISH = [], BYID = {}, FINDS = {}, FL = [];
@@ -26,8 +29,11 @@
     { n: 'Lantern Angler', at: 5800, i: '🏮' }, { n: 'Storm Caster', at: 8500, i: '⛈️' }, { n: 'Deepwater Hand', at: 12500, i: '🐙' },
     { n: 'Moonwood Master', at: 18000, i: '🌙' }, { n: 'Keeper of the Cove', at: 27000, i: '🗝️' }, { n: 'Island Legend', at: 40000, i: '👑' }
   ];
-  const RANK_SHELLS = [0, 50, 100, 150, 250, 400, 600, 800, 1100, 1500, 2000, 2600, 3300, 4200, 6000];
-  const RANK_BAIT = [0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15];
+  /* gifts not yet earned come from the economy tables; nothing already paid is taken back (save.rankSeen, save.stamps) */
+  const ECON = window.NN_ECON || {}, GIFTS = ECON.GIFTS || {};
+  const RANK_SHELLS = Array.isArray(GIFTS.rank) && GIFTS.rank.length === 15 ? GIFTS.rank : [0, 50, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200, 1500, 2500];
+  const RANK_BAIT = Array.isArray(GIFTS.rankBait) && GIFTS.rankBait.length === 15 ? GIFTS.rankBait : [0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15];
+  const stampShells = n => !n ? 0 : ECON.stampShells ? ECON.stampShells(n) : Math.min(3000, Math.round(n * .5 / 25) * 25);   // what a stamp row's shells pay today
   const P = {
     catch: [0, 1, 2, 4, 8, 20],          // every fish landed, by rarity
     first: [0, 10, 20, 40, 80, 200],     // a species for the first time
@@ -44,15 +50,13 @@
     tireless: 'Tireless Angler', everyfish: 'Friend of Every Fish', legend: 'Legend Seeker', sun: 'Sun-Touched', gilded: 'The Gilded Angler',
     whopper: 'Whopper Whisperer', curious: 'Curious Soul', patron: 'Museum Patron', neighbour: 'Good Neighbour', wrangler: 'Big One Wrangler',
     famstar: 'Family Star', islandpatron: 'Island Patron', kite: 'Kite Flyer', lantern: 'Lantern Lighter', heart: 'Heart of the Island', founder: 'Island Founder',
-    early: 'Early Riser', puddle: 'Puddle Admiral', naps: 'Captain of Naps', pearl: 'Pearl of the Pier', moon: 'Moonlight Mariner'
+    early: 'Early Riser', puddle: 'Puddle Admiral', naps: 'Captain of Naps', pearl: 'Pearl of the Pier', moon: 'Moonlight Mariner',
+    /* twelfth pass: the three biggest givers to a family project, and a whole collection line (econdata.js names the ids) */
+    bridgebuilder: 'Bridge Builder', liftkeeper: 'Keeper of the Old Lift', lamplighter: 'Keeper of the Lamp',
+    c_bugs: 'Friend of Small Wings', c_creatures: 'Tide-Pool Scholar', c_shells: 'Shoreline Wanderer', c_treasures: 'Finder of Lost Things', c_golden: 'Golden Touch', c_records: 'Keeper of Records'
   };
-  const TITLE_SHOP = [['early', 8000], ['puddle', 20000], ['naps', 40000], ['pearl', 80000], ['moon', 150000]];
-  const FUND_STEPS = [
-    { at: 5000, n: 'Picnic on the Green', i: '🧺', bait: 10 }, { at: 20000, n: 'Kite Day', i: '🪁', bait: 15, title: 'kite' },
-    { at: 50000, n: 'Lantern Night', i: '🏮', bait: 20, title: 'lantern' }, { at: 120000, n: 'Harbour Supper', i: '🍲', bait: 25 },
-    { at: 250000, n: 'Grand Island Fair', i: '🎪', bait: 40, title: 'heart' }, { at: 500000, n: 'Founders\u2019 Day', i: '🎆', bait: 60, title: 'founder' }
-  ];
-  const FUND_GIVE = [500, 2000, 10000], TREAT_PRICE = 600, TREAT_BAIT = 3;
+  const TITLE_SHOP = ['early', 'puddle', 'naps', 'pearl', 'moon'], TITLE_OLD = { early: 8000, puddle: 20000, naps: 40000, pearl: 80000, moon: 150000 };
+  const titleCost = id => { const c = X.cost ? X.cost('title:' + id) : null; return c != null ? c : TITLE_OLD[id]; };
   const HEARTS = [3, 8, 15, 25, 40];   // same as social.js
 
   /* ================= small helpers ================= */
@@ -64,6 +68,10 @@
   const solo = () => FISH.filter(f => f.id !== big());            // every goal leaves out the Big One, which needs two people
   const jr = () => save.journal || {};
   const caught = () => (save.stats && save.stats.caught) || 0;
+  /* shells I have given to the island: the family projects count them now, the old Island Fund included; never less than the old fund */
+  const givenN = () => Math.max(fund().n, Number(X.ask ? X.ask('NNProjects', 'given', 0) : 0) || 0);
+  const earn = (n, why) => { if (!(n > 0)) return; if (X.wallet) X.wallet.earn(n, why); else { save.shells += n; life().earned = (life().earned || 0) + n; } };
+  const isOn = k => !!(X.cur && X.cur.tab === k && $('panel').classList.contains('on'));
   /* a fair starting guess for an older save: what it holds now plus what its rods and rooms cost */
   function firstLife() { let spent = 0; for (const r of save.rods || []) spent += (X.RODS[r] || {}).price || 0; const sz = (save.nook && save.nook.size) || 0; spent += [0, 2500, 9500, 25500][sz] || 0;
     return { earned: (save.shells || 0) + spent, spent, helped: (save.setGot || []).length, t0: Date.now() }; }
@@ -89,7 +97,7 @@
     const fj = save.finds || {}; for (const id in fj) { const f = FINDS[id], e = fj[id]; if (!f || !e) continue; p += (e.n || 0) * P.find[f.rarity] + P.findFirst * f.rarity; }
     p += (save.museum || []).length * P.museum + (save.museumF || []).length * P.cabinet + (save.famGiven || []).length * P.aquarium;
     p += favours() * P.favour; for (const k in (save.friend || {})) p += Math.min(P.friendCap, save.friend[k] || 0) * P.friend;
-    p += (save.stars || 0) * P.star + (save.bigHelps || 0) * P.bigHelp + arr('stamps').length * P.stamp + Math.min(P.fundCap, Math.floor(fund().n / P.fundPer));
+    p += (save.stars || 0) * P.star + (save.bigHelps || 0) * P.bigHelp + arr('stamps').length * P.stamp + Math.min(P.fundCap, Math.floor(givenN() / P.fundPer));
     return Math.floor(p);
   }
   const rankOf = pts => { let r = 0; for (let i = 0; i < RANKS.length; i++) if (pts >= RANKS[i].at) r = i; return r; };
@@ -152,36 +160,37 @@
     S('q20', 'family', '🌟', 'Twenty Quest Stars', 'Earn 20 family quest stars', () => save.stars || 0, 20, { shells: 3000, title: 'famstar' });
     S('aq10', 'family', '🐠', 'Something for Everyone', 'Give 10 species to the family aquarium', () => (save.famGiven || []).length, 10, { shells: 300 });
     S('aq40', 'family', '🐠', 'A Tank Worth Visiting', 'Give 40 species to the family aquarium', () => (save.famGiven || []).length, 40, { shells: 1500, bait: 10 });
-    S('fund5', 'family', '🏝️', 'Chipping In', 'Give 5,000 shells to the Island Fund', () => fund().n, 5000, { bait: 10 });
-    S('fund50', 'family', '🏝️', 'Island Patron', 'Give 50,000 shells to the Island Fund', () => fund().n, 50000, { bait: 25, title: 'islandpatron' });
+    S('fund5', 'family', '🏝️', 'Chipping In', 'Give 5,000 shells to the family\u2019s island projects', givenN, 5000, { bait: 10 });
+    S('fund50', 'family', '🏝️', 'Island Patron', 'Give 50,000 shells to the family\u2019s island projects', givenN, 50000, { bait: 25, title: 'islandpatron' });
   }
   const rewardText = r => [r.shells ? '🐚 ' + num(r.shells) : '', r.bait ? '🪱 ' + r.bait : '', r.title ? `title “${TITLES[r.title]}”` : ''].filter(Boolean).join(' · ');
-  function ownTitle(id) { if (TITLES[id] && !arr('titles').includes(id)) save.titles.push(id); }
+  const stampGift = s => Object.assign({}, s.r, { shells: stampShells(s.r.shells) });   // a stamp not yet stamped pays the new, smaller shells
+  function ownTitle(id) { if (!TITLES[id] || arr('titles').includes(id)) return false; save.titles.push(id); return true; }
   /* stamp whatever has been reached; each stamp pays once, when it is stamped. Returns what was paid. */
   function stampCheck() {
     const got = STAMPS.filter(s => !arr('stamps').includes(s.id) && s.cur() >= s.goal); if (!got.length) return null;
     const sum = { shells: 0, bait: 0, titles: [], names: got.map(s => s.n) };
-    for (const s of got) { save.stamps.push(s.id); sum.shells += s.r.shells || 0; sum.bait += s.r.bait || 0; if (s.r.title) { ownTitle(s.r.title); sum.titles.push(TITLES[s.r.title]); } }
-    save.shells += sum.shells; save.bait += sum.bait; return sum;
+    for (const s of got) { save.stamps.push(s.id); sum.shells += stampShells(s.r.shells); sum.bait += s.r.bait || 0; if (s.r.title) { ownTitle(s.r.title); sum.titles.push(TITLES[s.r.title]); } }
+    save.bait += sum.bait; earn(sum.shells, 'gift'); return sum;
   }
   function rankCheck() { const r = rankOf(points()), seen = save.rankSeen || 0; if (r <= seen) return null; let shells = 0, bait = 0; for (let i = seen + 1; i <= r; i++) { shells += RANK_SHELLS[i]; bait += RANK_BAIT[i]; }
-    save.rankSeen = r; save.shells += shells; save.bait += bait; return { r, shells, bait, steps: r - seen }; }
+    save.rankSeen = r; save.bait += bait; earn(shells, 'gift'); return { r, shells, bait, steps: r - seen }; }
   let checkT = 0, welcomed = false;
   function check() {
-    save = X.save; if (!G.started) return;
+    save = X.save; if (!G.started || (X.welcomed && !X.welcomed())) return;   // nothing new shows until the welcome has ended
     const firstTime = save.rankSeen === undefined && !arr('stamps').length, st = stampCheck(), rk = rankCheck();
     if (save.rankSeen === undefined) save.rankSeen = 0;
     if (!st && !rk) { if (firstTime) X.writeSave(); lastPts = points(); return; }
-    const shells = (st ? st.shells : 0) + (rk ? rk.shells : 0); life().earned = (life().earned || 0) + shells; lastShells = save.shells; X.writeSave(true); snapshot();
+    const shells = (st ? st.shells : 0) + (rk ? rk.shells : 0); X.writeSave(true); snapshot();
     const bait = (st ? st.bait : 0) + (rk ? rk.bait : 0), gift = [shells ? '🐚 ' + num(shells) : '', bait ? `🪱 ${bait} bait` : ''].filter(Boolean).join(' and ');
     X.AU.sfx('rare');
-    if (firstTime && !welcomed && (st && st.names.length > 1 || rk && rk.steps > 1)) { welcomed = true; X.toast(`🧭 New in the Menu: your Journey. For all you\u2019ve done so far you are ${an(RANKS[save.rankSeen].n)}${st ? ` with ${st.names.length} stamp${st.names.length > 1 ? 's' : ''}` : ''}. A welcome gift: ${gift}.`, 8000); }
+    if (firstTime && !welcomed && (st && st.names.length > 1 || rk && rk.steps > 1)) { welcomed = true; X.toast(`🧭 For all you\u2019ve done so far you are ${an(RANKS[save.rankSeen].n)}${st ? ` with ${st.names.length} keepsake stamp${st.names.length > 1 ? 's' : ''}` : ''}. A welcome gift: ${gift}. It is all in your notebook.`, 8000); }
     else {
-      if (rk) X.toast(`${RANKS[rk.r].i} You are now ${an(RANKS[rk.r].n)}! The islanders chipped in: 🐚 ${num(rk.shells)} and ${rk.bait} bait.`, 5200);
-      if (st) setTimeout(() => X.toast(st.names.length === 1 ? `📖 Stamped: ${st.names[0]}! ${rewardText({ shells: st.shells, bait: st.bait })}${st.titles.length ? ` · new title “${st.titles[0]}”` : ''}` : `📖 ${st.names.length} new stamps in your Stamp Book! ${rewardText({ shells: st.shells, bait: st.bait })}`, 5200), rk ? 2600 : 0);
+      if (rk) X.toast(`${RANKS[rk.r].i} You are now ${an(RANKS[rk.r].n)}. The islanders chipped in: 🐚 ${num(rk.shells)} and ${rk.bait} bait.`, 5200);
+      if (st) setTimeout(() => X.toast(st.names.length === 1 ? `📖 Stamped: ${st.names[0]}. ${rewardText({ shells: st.shells, bait: st.bait })}${st.titles.length ? ` · new title “${st.titles[0]}”` : ''}` : `📖 ${st.names.length} new stamps among your keepsakes. ${rewardText({ shells: st.shells, bait: st.bait })}`, 5200), rk ? 2600 : 0);
     }
     if (rk) { X.buzz && X.buzz([20, 40, 20]); postRank(true); } else postRank();
-    if (X.cur && X.cur.tab === 'journey' && $('panel').classList.contains('on') && X.rerender) X.rerender();
+    if (PAGES.some(isOn) && X.rerender) X.rerender();
   }
   const an = s => (/^[AEIOU]/.test(s) ? 'an ' : 'a ') + s;
 
@@ -210,82 +219,51 @@
       ${cell(`🥇 ${mc[3]} · 🥈 ${mc[2]} · 🥉 ${mc[1]}`, 'size medals')}
       ${cell(`${findN()} / ${FL.length}`, 'curiosities found')}${cell(num((save.museum || []).length + (save.museumF || []).length + (save.famGiven || []).length), 'things donated')}
       ${cell(num(favours()), 'favours for islanders')}${cell(`🌟 ${save.stars || 0}`, 'family quest stars')}
-      ${cell('🐚 ' + num(L.earned || 0), 'shells earned')}${cell('🐚 ' + num(fund().n), 'given to the Island Fund')}
+      ${cell('🐚 ' + num(L.earned || 0), 'shells earned')}${cell('🐚 ' + num(L.spent || 0), 'shells spent')}${cell('🐚 ' + num(givenN()), 'given to the island')}
       ${cell(bo ? `${bo.best} cm` : 'not yet', bo ? `the Big One · landed ${bo.n}×` : 'the Big One')}${cell(num(save.bigHelps || 0), 'times you helped land it')}
       ${cell(hrs < 10 ? hrs.toFixed(1) : num(hrs), 'hours on the island')}${cell(isFinite(first) ? new Date(first).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'today', 'first catch')}
     </div><p class="small dim">Size medals: 🥉 in the top half of a species\u2019 size range, 🥈 in the top quarter, 🥇 in the top tenth. Big fish also sell for a little more, up to +${Math.round(SIZE_BONUS * 100)}%.</p>`;
   }
 
-  /* ================= the Journey tab ================= */
-  let view = 'stamps';
+  /* ================= the notebook's pages: Keepsakes (the stamp book), Ranks, My story; Titles under Me =================
+     Each is a menu screen of its own that says where it lives (`tab`, `chip`); the notebook itself is notebook.js. */
+  const PAGES = ['journey', 'ranks', 'story', 'titles'];
   function headHTML() {
     const pts = points(), r = rankOf(pts), nx = RANKS[r + 1], t = save.title && arr('titles').includes(save.title) ? TITLES[save.title] : '';
     const w = nx ? (pts - RANKS[r].at) / (nx.at - RANKS[r].at) * 100 : 100;
     return `<div class="jr-head"><div class="jr-badge">${RANKS[r].i}<small>${r + 1}</small></div><div class="grow"><b class="jr-rank">${RANKS[r].n}</b>${t ? `<span class="jr-title">“${t}”</span>` : ''}
-      <div class="prog jr-prog"><i style="width:${Math.max(2, Math.min(100, w))}%"></i><b>${nx ? `⭐ ${num(pts)} / ${num(nx.at)} · next: ${nx.n}` : `⭐ ${num(pts)} · the top of the ladder`}</b></div></div></div>
-      <div class="jr-tabs">${[['stamps', `Stamps ${arr('stamps').length}/${STAMPS.length}`], ['stats', 'My story'], ['ranks', 'Ranks'], ['titles', 'Titles']].map(([k, n]) => `<button class="btn${view === k ? ' p' : ''}" data-jv="${k}">${n}</button>`).join('')}</div>`;
+      <div class="prog jr-prog"><i style="width:${Math.max(2, Math.min(100, w))}%"></i><b>${nx ? `⭐ ${num(pts)} / ${num(nx.at)} · next: ${nx.n}` : `⭐ ${num(pts)} · the top of the ladder`}</b></div></div></div>`;
   }
   function stampsHTML() {
-    return `<p class="small dim">Long, gentle goals. There is no hurry and nothing to miss: each one is stamped the moment you get there, with a small thank-you.</p>` + GROUPS.map(([g, name]) => { const list = STAMPS.filter(s => s.g === g); if (!list.length) return '';
+    return `<p class="small dim">Keepsakes of long, gentle goals: ${arr('stamps').length} of ${STAMPS.length} stamped. There is no hurry and nothing to miss: each one is stamped the moment you get there, with a small thank-you.</p>` + GROUPS.map(([g, name]) => { const list = STAMPS.filter(s => s.g === g); if (!list.length) return '';
       return `<div class="sec">${name} <span class="dim small">${list.filter(s => save.stamps.includes(s.id)).length}/${list.length}</span></div>` + list.map(s => { const done = save.stamps.includes(s.id), c = Math.min(s.goal, Math.floor(s.cur()));
-        return `<div class="row jr-st${done ? ' done' : ''}"><span class="jr-ic">${s.i}</span><div class="grow"><b>${s.n}</b><small>${s.t}</small>${done ? '' : `<div class="jr-bar"><i style="width:${Math.min(100, c / s.goal * 100)}%"></i></div>`}<small class="jr-rw">${done ? 'Stamped · ' : `${num(c)} / ${num(s.goal)} · `}${rewardText(s.r)}</small></div>${done ? '<span class="jr-ink">✔</span>' : ''}</div>`; }).join(''); }).join('');
+        return `<div class="row jr-st${done ? ' done' : ''}"><span class="jr-ic">${s.i}</span><div class="grow"><b>${s.n}</b><small>${s.t}</small>${done ? '' : `<div class="jr-bar"><i style="width:${Math.min(100, c / s.goal * 100)}%"></i></div>`}<small class="jr-rw">${done ? 'Stamped' + (s.r.title ? ` · title “${TITLES[s.r.title]}”` : '') : `${num(c)} / ${num(s.goal)} · ${rewardText(stampGift(s))}`}</small></div>${done ? '<span class="jr-ink">✔</span>' : ''}</div>`; }).join(''); }).join('');
   }
   function ranksHTML() {
     const pts = points(), r = rankOf(pts);
     return `<p class="small dim">Your rank only ever goes up, and nothing needs it. It is a keepsake of everything you have done here.</p>` +
-      RANKS.map((k, i) => `<div class="row jr-rk${i === r ? ' now' : i < r ? ' done' : ' locked'}"><span class="jr-ic">${i <= r ? k.i : '·'}</span><div class="grow"><b>${i + 1}. ${k.n}</b><small>${i ? `⭐ ${num(k.at)}` : 'Where everyone starts'}${i ? ` · gift 🐚 ${num(RANK_SHELLS[i])}, ${RANK_BAIT[i]} bait` : ''}</small></div>${i === r ? '<b>You</b>' : i < r ? '<span class="jr-ink">✔</span>' : ''}</div>`).join('') +
-      `<div class="sec">Where the ⭐ come from</div><p class="small">Every fish you land (${P.catch.slice(1).join(' / ')} by rarity) · a new species (${P.first.slice(1).join(' / ')}) · a golden fish (${P.gold}, and ${P.goldFirst} for a species\u2019 first) · your best size medal for each species (${P.medal.slice(1).join(' / ')}) · finds (${P.find[1]} to ${P.find[5]} each, ${P.findFirst} to ${P.findFirst * 5} for a new kind) · things given to the museum (${P.museum} a fish, ${P.cabinet} a curiosity) and the family aquarium (${P.aquarium}) · favours for islanders (${P.favour}) and friendship · family quest stars (${P.star}) · helping land the Big One (${P.bigHelp}) · stamps (${P.stamp}) · the Island Fund.</p>`;
+      RANKS.map((k, i) => `<div class="row jr-rk${i === r ? ' now' : i < r ? ' done' : ' locked'}"><span class="jr-ic">${i <= r ? k.i : '·'}</span><div class="grow"><b>${i + 1}. ${k.n}</b><small>${i ? `⭐ ${num(k.at)}` : 'Where everyone starts'}${i > r ? ` · gift 🐚 ${num(RANK_SHELLS[i])}, ${RANK_BAIT[i]} bait` : ''}</small></div>${i === r ? '<b>You</b>' : i < r ? '<span class="jr-ink">✔</span>' : ''}</div>`).join('') +
+      `<div class="sec">Where the ⭐ come from</div><p class="small">Every fish you land (${P.catch.slice(1).join(' / ')} by rarity) · a new species (${P.first.slice(1).join(' / ')}) · a golden fish (${P.gold}, and ${P.goldFirst} for a species\u2019 first) · your best size medal for each species (${P.medal.slice(1).join(' / ')}) · finds (${P.find[1]} to ${P.find[5]} each, ${P.findFirst} to ${P.findFirst * 5} for a new kind) · things given to the museum (${P.museum} a fish, ${P.cabinet} a curiosity) and the family aquarium (${P.aquarium}) · favours for islanders (${P.favour}) and friendship · family quest stars (${P.star}) · helping land the Big One (${P.bigHelp}) · stamps (${P.stamp}) · shells given to the island\u2019s projects.</p>`;
   }
-  let sure = '';
   function titlesHTML() {
-    const own = arr('titles').filter(id => TITLES[id]);
+    save = X.save; const own = arr('titles').filter(id => TITLES[id]), W = X.wallet;
     return `<p class="small dim">A title sits under your rank. Wear whichever you like, or none.</p><div class="sec">Yours</div>` +
-      (own.map(id => `<div class="row${save.title === id ? ' trying' : ''}"><div class="grow"><b>“${TITLES[id]}”</b></div><button class="btn${save.title === id ? '' : ' p'}" data-jwear="${id}">${save.title === id ? 'Take off' : 'Wear'}</button></div>`).join('') || '<p class="dim">None yet. Some stamps and Island Fund celebrations come with one.</p>') +
+      (own.map(id => `<div class="row${save.title === id ? ' trying' : ''}"><div class="grow"><b>“${TITLES[id]}”</b></div><button class="btn${save.title === id ? '' : ' p'}" data-jwear="${id}">${save.title === id ? 'Take off' : 'Wear'}</button></div>`).join('') || '<p class="dim">None yet. Some keepsake stamps, family projects and whole collections come with one.</p>') +
       `<div class="sec">From Barnaby\u2019s fancy drawer</div><p class="small dim">Only for fun, for when your shell jar is overflowing.</p>` +
-      TITLE_SHOP.filter(([id]) => !own.includes(id)).map(([id, pr]) => `<div class="row"><div class="grow"><b>“${TITLES[id]}”</b><small>A title, nothing more</small></div><button class="btn" data-jbuy="${id}" ${save.shells < pr ? 'disabled' : ''}>${sure === id ? 'Sure? Tap again' : '🐚 ' + num(pr)}</button></div>`).join('') +
-      `<p class="small dim">You have 🐚 ${num(save.shells)}.</p>`;
+      TITLE_SHOP.filter(id => !own.includes(id)).map(id => { const pr = titleCost(id); return `<div class="row"><div class="grow"><b>“${TITLES[id]}”</b><small>A title, nothing more</small></div><button class="btn" data-jbuy="${id}" ${W ? (W.canPay(pr) ? '' : 'disabled') : save.shells < pr ? 'disabled' : ''}>${W ? W.label(pr) : '🐚 ' + num(pr)}</button></div>`; }).join('') +
+      `<p class="small dim">You have 🐚 ${num(W ? W.funds() : save.shells)}${W && W.savings() > 0 ? `, counting 🐚 ${num(W.savings())} in savings` : ''}.</p>`;
   }
-  function journeyHTML() { save = X.save; return headHTML() + (view === 'stats' ? statsHTML() : view === 'ranks' ? ranksHTML() : view === 'titles' ? titlesHTML() : stampsHTML()); }
-  function journeyClick(e, rerender) {
+  const page = body => () => { save = X.save; return headHTML() + body(); };
+  function pageClick(e, rerender) {
     save = X.save; const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.jv) { view = d.jv; sure = ''; X.AU.sfx('ui'); rerender(); const pb = $('pBody'); if (pb) pb.scrollTop = 0; }
     if (d.jwear) { save.title = save.title === d.jwear ? '' : d.jwear; X.AU.sfx('pop'); X.writeSave(); rerender(); }
-    if (d.jbuy) { const it = TITLE_SHOP.find(t => t[0] === d.jbuy); if (!it || arr('titles').includes(it[0]) || save.shells < it[1]) return;
-      if (sure !== it[0]) { sure = it[0]; rerender(); return; }
-      sure = ''; save.shells -= it[1]; ownTitle(it[0]); save.title = it[0]; X.AU.sfx('coin'); X.writeSave(true); X.toast(`You are now “${TITLES[it[0]]}”. Very distinguished.`, 3600); rerender(); }
+    if (d.jbuy) { const id = d.jbuy; if (!TITLE_SHOP.includes(id) || arr('titles').includes(id)) return; const pr = titleCost(id);
+      if (X.wallet ? !X.wallet.canPay(pr) : save.shells < pr) return; if (X.sure && !X.sure(b, 'Sure? Tap again')) return;   // a title is a big buy: always one more tap
+      if (X.wallet) { if (!X.wallet.pay(pr, 'title')) return; } else { save.shells -= pr; life().spent = (life().spent || 0) + pr; }
+      ownTitle(id); save.title = id; X.AU.sfx('coin'); X.writeSave(true); X.toast(`You are now “${TITLES[id]}”. Very distinguished.`, 3600); rerender(); }
   }
-
-  /* ================= the Island Fund (notice board) ================= */
-  let famFund = [], fundLoaded = false, fundBusy = false, treatAt = {};
-  const famTotal = () => { const me = window.ONLINE && ONLINE.myId ? ONLINE.myId() : null; let t = fund().n; for (const r of famFund) if (r.user_id !== me) t += r.n; return t; };
-  async function fundLoad() { if (fundBusy || !window.ONLINE || !ONLINE.board) return; fundBusy = true;
-    try { const rows = await ONLINE.board('fund', 50); famFund = rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero || 'Family', n: Math.max(0, Number(r.value) || 0) })); const was = fundLoaded; fundLoaded = true; if (!was && X.cur && X.cur.tab === 'fund' && $('panel').classList.contains('on') && X.rerender) X.rerender(); } catch (e) {}
-    fundBusy = false; }
-  function fundHTML() {
-    save = X.save; const F = fund(), t = famTotal(), me = window.ONLINE && ONLINE.myId ? ONLINE.myId() : null, nx = FUND_STEPS.find(s => t < s.at), alone = !X.NET || X.NET.count() === 0;
-    const rows = [{ name: 'You', n: F.n }, ...famFund.filter(r => r.user_id !== me)].filter(r => r.n > 0).sort((a, b) => b.n - a.n);
-    if (!fundLoaded) setTimeout(fundLoad, 0);
-    return `<p>A jar on Barnaby\u2019s counter for island celebrations. Spare shells only: it buys nothing but a party, and there is never any hurry.</p>
-      <div class="prog"><i style="width:${nx ? Math.min(100, t / nx.at * 100) : 100}%"></i><b>🐚 ${num(t)}${nx ? ` / ${num(nx.at)} · ${nx.i} ${nx.n}` : ' · every celebration held!'}</b></div>
-      <div class="btns jr-give">${FUND_GIVE.map(n => `<button class="btn${sure === 'f' + n ? ' p' : ''}" data-fgive="${n}" ${save.shells < n ? 'disabled' : ''}>${sure === 'f' + n ? 'Sure? Tap again' : 'Give 🐚 ' + num(n)}</button>`).join('')}</div>
-      <p class="small dim">You have 🐚 ${num(save.shells)} · you have given 🐚 ${num(F.n)}.</p>
-      <div class="sec">Celebrations</div>${FUND_STEPS.map((s, i) => { const reached = t >= s.at, got = F.got.includes(i);
-        return `<div class="row${reached ? '' : ' locked'}"><span class="jr-ic">${s.i}</span><div class="grow"><b>${s.n}</b><small>🐚 ${num(s.at)} together · for everyone who chipped in: 🪱 ${s.bait}${s.title ? ` and the title “${TITLES[s.title]}”` : ''}</small></div>${got ? '<span class="jr-ink">✔</span>' : reached && F.n > 0 ? `<button class="btn p" data-fclaim="${i}">Celebrate!</button>` : ''}</div>`; }).join('')}
-      ${''/* picnic basket (bait for everyone on the island) is switched off: the owner said no to gifts between players */}
-      <div class="sec">Who has chipped in</div>${rows.map(r => `<div class="row"><div class="grow"><b>${X.esc(r.name)}</b></div><b>🐚 ${num(r.n)}</b></div>`).join('') || '<p class="dim">No one yet.</p>'}`;
-  }
-  function fundClick(e, rerender) {
-    save = X.save; const b = e.target.closest('button'); if (!b) return; const d = b.dataset, F = fund();
-    if (d.fgive) { const n = +d.fgive; if (!FUND_GIVE.includes(n) || save.shells < n) return; if (sure !== 'f' + n) { sure = 'f' + n; rerender(); return; }
-      sure = ''; const before = famTotal(); save.shells -= n; F.n += n; X.writeSave(true); X.AU.sfx('coin'); if (window.ONLINE && ONLINE.event) ONLINE.event('questN', { board: 'fund', n: F.n });
-      const step = FUND_STEPS.find(s => before < s.at && famTotal() >= s.at); X.toast(step ? `${step.i} The jar is full enough for ${step.n}! Tap Celebrate.` : `Thank you! 🐚 ${num(n)} into the jar.`, 3600); checkT = .5; rerender(); }
-    if (d.fclaim !== undefined) { const i = +d.fclaim, s = FUND_STEPS[i]; if (!s || F.got.includes(i) || F.n <= 0 || famTotal() < s.at) return;
-      F.got.push(i); save.bait += s.bait; if (s.title) ownTitle(s.title); X.writeSave(true); X.AU.sfx('rare'); confetti(); X.toast(`${s.i} ${s.n}! 🪱 ${s.bait} bait${s.title ? ` and the title “${TITLES[s.title]}” (Menu, Journey, Titles)` : ''}.`, 5200); rerender(); }
-    if (d.ftreat !== undefined) { if (!X.NET || X.NET.count() === 0 || save.shells < TREAT_PRICE) return; save.shells -= TREAT_PRICE; X.writeSave(true); X.NET.event('treat', { n: TREAT_BAIT }); X.AU.sfx('chime'); confetti(18); X.toast('🧺 A picnic basket for everyone on the island!', 3600); rerender(); }
-  }
-  /* someone treated the island: a little bait for me (at most one basket from each person every five minutes) */
-  function onNet(kind, p, d, name) { if (kind !== 'treat' || !p) return; save = X.save; const now = Date.now(), id = p.id || name; if (now - (treatAt[id] || 0) < 300000) return; treatAt[id] = now;
-    save.bait += TREAT_BAIT; X.writeSave(); X.AU.sfx('pop'); X.toast(`🧺 ${X.esc(name || 'Someone')} shared a picnic basket: ${TREAT_BAIT} bait for you!`, 4200); }
+  /* a title from somewhere else (a family project, a whole collection): true when it is new. X.owns('title:<id>') reads the same list. */
+  function giveTitle(id, quiet) { save = X.save; if (!ownTitle(id)) return false; X.writeSave(); if (!quiet) X.toast(`A new title is yours: “${TITLES[id]}”. It is under Me, Titles.`, 4200); return true; }
   function confetti(n) { const box = document.createElement('div'); box.className = 'jr-confetti'; const cols = ['#ffd24a', '#ff8a6a', '#7ad0f0', '#9ae07a', '#f0a0e0', '#fff3c8'];
     for (let i = 0; i < (n || 44); i++) { const s = document.createElement('i'); s.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};animation-delay:${(Math.random() * .7).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 1.4).toFixed(2)}s;transform:rotate(${Math.floor(Math.random() * 360)}deg)`; box.appendChild(s); }
     document.body.appendChild(box); setTimeout(() => box.remove(), 4200); }
@@ -308,7 +286,6 @@
   .jr-badge small{position:absolute;right:-6px;bottom:-4px;min-width:24px;height:24px;line-height:19px;border-radius:12px;border:3px solid var(--ink);background:var(--cream);font-size:12px;font-weight:700;text-align:center;box-sizing:border-box}
   .jr-head .grow{flex:1;min-width:0}.jr-rank{display:block;font-size:20px;line-height:1.15}.jr-title{display:block;font-size:13.5px;font-style:italic;opacity:.8}
   .jr-prog{margin:6px 0 0;height:28px}.jr-prog i{background:linear-gradient(#ffe28a,#f0a83a)}.jr-prog b{line-height:22px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px}
-  .jr-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.jr-tabs .btn{flex:1 1 auto;padding:6px 8px;font-size:13.5px;white-space:nowrap}
   .jr-ic{flex:none;width:34px;text-align:center;font-size:24px}
   .jr-st small,.jr-rk small{display:block}.jr-st.done{background:linear-gradient(#fff6d8,var(--cream))}.jr-st .jr-rw{opacity:.7;font-size:12px}
   .jr-bar{height:8px;border:2px solid var(--ink);border-radius:6px;background:#fff;overflow:hidden;margin:4px 0 2px}.jr-bar i{display:block;height:100%;background:linear-gradient(#8ad0f0,#4a9ad0)}
@@ -317,31 +294,33 @@
   .jr-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-bottom:10px}
   .jr-stats div{background:var(--cream);border:3px solid var(--ink);border-radius:14px;padding:6px 8px;font-size:12.5px;line-height:1.2;text-align:center;min-width:0}
   .jr-stats b{display:block;font-size:16px;overflow-wrap:anywhere}
-  .jr-give{justify-content:flex-start;flex-wrap:wrap;margin:0 0 8px}
   .jr-confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9999}
   .jr-confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:jrfall 2.4s linear forwards}
   @keyframes jrfall{to{top:105%;transform:rotate(540deg) translateX(40px)}}`;
 
-  let lastShells = null;
   window.NNProgress = {
-    merge, medalOf, points: () => points(), rank: () => rankOf(points()), RANKS, TITLES,
+    merge, medalOf, points: () => points(), rank: () => rankOf(points()), RANKS, TITLES, giveTitle, confetti,
+    stamps: () => ({ n: arr('stamps').length, total: STAMPS.length }),
     init(x) {
       X = x; G = X.G; save = X.save; FISH = X.FISH; BYID = X.BYID; FINDS = X.FINDS; FL = Object.values(FINDS);
       const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-      buildStamps(); life(); fund(); arr('stamps'); arr('titles'); snapshot(); lastShells = save.shells;
+      buildStamps(); life(); fund(); arr('stamps'); arr('titles'); snapshot();
       Object.assign(X, { sizeMul, sizeNote, medalTag, medalNote, medalOf, rankPoints: points });
-      X.menuTabs.push({ k: 'journey', n: 'Journey', render: journeyHTML, click: journeyClick });
-      X.boardTabs.push({ k: 'fund', n: 'Fund', render: fundHTML, click: fundClick });
+      const wel = () => !X.welcomed || X.welcomed();
+      X.menuTabs.push({ k: 'journey', n: 'Keepsakes', tab: 'notebook', chip: 'Keepsakes', order: 20, when: wel, render: page(stampsHTML), click: pageClick });
+      X.menuTabs.push({ k: 'ranks', n: 'Ranks', tab: 'notebook', chip: 'Ranks', order: 30, when: wel, render: page(ranksHTML), click: pageClick });
+      X.menuTabs.push({ k: 'story', n: 'My story', tab: 'notebook', chip: 'My story', order: 40, when: wel, render: page(statsHTML), click: pageClick });
+      X.menuTabs.push({ k: 'titles', n: 'Titles', tab: 'me', chip: 'Titles', order: 20, when: wel, render: page(titlesHTML), click: pageClick });
       X.on('caught', onCaught);
       X.on('helped', () => { save = X.save; life().helped = favours() + 1; checkT = 1; });
       X.on('foundme', () => { checkT = 1; }); X.on('donated', () => { checkT = 1.5; });
-      X.on('net', onNet);
-      X.on('ready', () => { save = X.save; snapshot(); postedPts = Number(localStorage.getItem(postKey())) || -1; fundLoad(); });
+      X.on('proj', () => { checkT = 1; });   // a gift to a family project counts toward the two "given" stamps and the rank
+      /* the ledger: every shell earned or spent goes through the wallet; a move between pocket and savings is neither */
+      X.on('wallet', ev => { if (!ev || !(ev.n > 0)) return; save = X.save; const L = life(); if (ev.kind === 'earn') L.earned = (L.earned || 0) + ev.n; else if (ev.kind === 'spend') L.spent = (L.spent || 0) + ev.n; });
+      X.on('ready', () => { save = X.save; snapshot(); postedPts = Number(localStorage.getItem(postKey())) || -1; });
       X.hooks.update.push(dt => {
-        save = X.save; const L = life();
-        if (lastShells !== null && save.shells !== lastShells) { const d = save.shells - lastShells; if (d > 0) L.earned = (L.earned || 0) + d; else L.spent = (L.spent || 0) - d; }
-        lastShells = save.shells;
-        checkT -= dt; if (checkT <= 0) { checkT = 3; if (!X.uiOpen() || (X.cur && (X.cur.tab === 'journey' || X.cur.tab === 'fund'))) check(); else checkT = .6; }
+        save = X.save;
+        checkT -= dt; if (checkT <= 0) { checkT = 3; if (!X.uiOpen() || PAGES.some(isOn)) check(); else checkT = .6; }
       });
     }
   };
