@@ -2253,13 +2253,17 @@
   function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
   function fsCan() { const e = document.documentElement; return !!(e.requestFullscreen || e.webkitRequestFullscreen) && document.fullscreenEnabled !== false; }
   function fsOn() { return !!fsEl(); }
+  /* in full screen, keep Esc for the game (menus, dialogs) where the browser allows it (Chrome and Edge): leaving is then by the button, or by holding Esc */
+  function fsKeys() { try { const k = navigator.keyboard; if (!k || !k.lock) return false; if (fsEl()) k.lock(['Escape']).catch(() => {}); else if (k.unlock) k.unlock(); return true; } catch (e) { return false; } }
+  function fsLocks() { return !!(navigator.keyboard && navigator.keyboard.lock); }
+  document.addEventListener('fullscreenchange', fsKeys);
   function fsToggle() { try { const e = document.documentElement; if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const p = (e.requestFullscreen || e.webkitRequestFullscreen).call(e); if (p && p.catch) p.catch(() => toast('This browser would not go full screen. Try F11.')); } } catch (err) { toast('This browser would not go full screen. Try F11.'); } }
   function fsButton() { if (TOUCH || !fsCan() || $('bFull')) return; const m = $('bMenu'); if (!m) return; const b = document.createElement('button'); b.id = 'bFull'; b.className = 'round'; b.setAttribute('aria-label', 'Full screen'); b.title = 'Full screen'; b.textContent = '⛶'; m.insertAdjacentElement('beforebegin', b);
     b.onclick = () => { fsToggle(); b.blur(); }; const sync = () => { b.classList.toggle('on', fsOn()); b.title = fsOn() ? 'Leave full screen' : 'Full screen'; }; document.addEventListener('fullscreenchange', sync); document.addEventListener('webkitfullscreenchange', sync); }
   function settingsHTML() { fsButton(); const st = AU.state();
     return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
-        ${fsCan() ? `<div class="toggle"><span>Full screen<small class="tsub">Fills the whole screen. ${TOUCH ? '' : 'The ⛶ button by the menu, or F11, does the same. '}Esc leaves it.</small></span> <button class="btn" data-set="fs">${fsOn() ? 'On' : 'Off'}</button></div>` : ''}
+        ${fsCan() ? `<div class="toggle"><span>Full screen<small class="tsub">Fills the whole screen. ${TOUCH ? '' : 'The ⛶ button by the menu does the same; click it again to leave. '}${fsLocks() ? 'Esc keeps working for menus (hold Esc to leave).' : 'In this browser Esc also leaves full screen.'}</small></span> <button class="btn" data-set="fs">${fsOn() ? 'On' : 'Off'}</button></div>` : ''}
         <div class="toggle"><span>Quiet island<small class="tsub">Hides family news, the "on the island" strip and your pinned line</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
         ${window.NNChat ? NNChat.settingsRow() : ''}
         <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button> <button class="btn" data-set="zhome">Reset</button></span></div>
