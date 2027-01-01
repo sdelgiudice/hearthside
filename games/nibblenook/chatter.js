@@ -249,7 +249,7 @@
       ['Oakley sands a table for a week. Mm. I like a fellow who does not hurry.', c => c.shops, 1]
     ],
     barnaby: [
-      ['Ahoy there! Barnaby\u2019s Shells & Lines, finest shop in Harbour Village. Don\u2019t ask the others. I asked myself, and I was very sure.'],
+      ['Ahoy there! Barnaby\u2019s General Store, finest shop in Harbour Village. Don\u2019t ask the others. I asked myself, and I was very sure.'],
       ['Ahoy! Walked all the way down from the Old Plaza, did you? That\u2019s how you earn a good browse.'],
       ['Ahoy! Harbour Village is filling up nicely. A bank! An inn! I remember when it was me, a counter and a very keen seagull.'],
       ['Ahoy! If you\u2019re heading out along Long Strand, keep an eye on the tideline. Bring me what you find. I\u2019ve shells with your name on them!', c => dry(c) && day(c)],

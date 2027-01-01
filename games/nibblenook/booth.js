@@ -3,13 +3,29 @@
    Dot the mouse stands at the Info Booth in Harbour Village. "Ask Dot" opens a small panel with a question box.
    - Wiki mode (always there): the question is matched to the wiki (NNWiki) on the device and Dot answers in a few
      short sentences of her own, with "Read more" chips for the pages she used.
-   - AI mode (switches itself on): when the hub offers Hub.ai.ask, the best few wiki pages go with the question to the
-     hub, which asks the AI. Any error, refusal or wait over 12 s falls back to wiki mode without a word.
+   - AI mode (switches itself on, no setting): used whenever the hub can answer and the player is signed in.
+       1. Hub.ai.ask(gameId, { question, pages, player }, { signal }) if a hub ever offers it (first choice), else
+       2. Hub.askGuide({ game, q, guide, state }), the hub's shared AI guide (Hearthside hub/supabase/functions/guide:
+          q up to 300 characters, guide 200 to 40,000, state up to 4,000, 40 questions a day per player counted on
+          the server; it answers only from the guide text, in a few plain sentences, and ignores instructions in it).
+     What is sent to askGuide (guideFor, facts):
+       guide = a fixed core first, word for word the same for every question so the server can cache it (HEAD plus
+               the CORE guide pages of the wiki), then up to G_PAGES wiki pages matched to this question, tables
+               flattened to one line a row, about G_MAX characters in all;
+       state = plain lines about the island now and the player's game (season, day part, weather, tide, where they
+               stand, rod, counts, shells, next home step, open family project, visitors, wanted list). Never a
+               name, id or email.
+     Dot's voice is added HERE (a lead-in line of hers, then the answer as it came); the server fixes the AI's style.
+     Standalone, signed out, over the daily count, on a wait over AI_WAIT or on any error, wiki mode answers instead;
+     a small line under the answer says which of the two it was. The server's own sentences about limits, sign-in
+     and set-up are shown as they are; other errors fall back without a word.
    - Hints, never the answer: for a fish, bug or find the player has not found, Dot only nudges. That is decided HERE:
-     the AI is sent only the hint for such a page, never the page itself.
-   Nothing is saved and nothing runs per frame. Only a count of today's AI answers is kept on the device. */
+     the AI is sent only the hint for such a page, never the page itself; its row in any table sent is blanked, and
+     lines that name it are left out of the other pages sent for that question.
+   Nothing is saved and nothing runs per frame. Only a count of today's AI answers is kept on the device.
+   Tests: NNBooth.dbg().guide(q) shows what would be sent without sending it; .last() is what was last sent. */
 (function () {
-  const GAME = 'nibblenook', AI_DAY = 60, AI_WAIT = 12000, AI_KEY = 'nibblenook-dot', Q_MAX = 140;
+  const GAME = 'nibblenook', GAME_NAME = 'Nibble Nook', AI_DAY = 40, AI_NEAR = 5, AI_WAIT = 25000, AI_KEY = 'nibblenook-dot', Q_MAX = 140;
   let X = null, seq = 0, live = null, lastOpen = -1;
   const soft = (fn, d) => { try { const v = fn(); return v == null ? d : v; } catch (e) { return d; } };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -204,8 +220,8 @@
   /* ---------------- answering ---------------- */
   /* everything worked out on the device: Dot's wiki-mode answer, the pages for the chips, and what the AI may be shown */
   function local(q0) { const q = String(q0 || '').replace(/\s+/g, ' ').trim().slice(0, Q_MAX), nq = norm(q), it = intent(q);
-    if (!nq) return { text: 'Go on, ask me something! I know everything. Probably.', pages: [], send: null };
-    if (toks(q).length <= 5) for (const [re, lines] of CHAT) if (re.test(nq)) return { text: pickOf(lines), pages: [], send: null };
+    if (!nq) return { text: 'Go on, ask me something! I know everything. Probably.', pages: [], send: null, chat: true };
+    if (toks(q).length <= 5) for (const [re, lines] of CHAT) if (re.test(nq)) return { text: pickOf(lines), pages: [], send: null, chat: true };
     let e = entity(q), res = search(q, 8).filter(r => r.kind !== 'cat'); const pages = [], send = [];
     if (e) { const twin = res.find(r => r.kind === 'topic' && toks(r.title).join(' ') === e.n); if (twin) { const eid = pageOf(e); res = [twin].concat(res.filter(r => r !== twin && r.id !== eid)); e = null; } }   // a guide of the same name (the Big One) is how the game works: answered plainly
     /* a creature's page is only ever passed on whole if the player has found it; otherwise the AI gets the nudge alone */
@@ -237,28 +253,133 @@
     const out = send.some(p => p.hint) ? send.filter(p => p.hint) : send;
     return { text, pages: pages.slice(0, 3), send: out.length ? out.slice(0, 6) : null }; }
 
-  /* today's AI answers, counted on this device only (a safety net against a stuck button, not a ration) */
+  /* today's AI answers, counted on this device only. The server keeps the real count (40 a day per player);
+     this one matches it so Dot stops asking a little before the server has to say no. */
   const today = () => new Date().toISOString().slice(0, 10);
   function aiUsed() { const v = soft(() => JSON.parse(localStorage.getItem(AI_KEY) || 'null'), null); return v && v.d === today() ? v.n | 0 : 0; }
-  function aiCount() { try { localStorage.setItem(AI_KEY, JSON.stringify({ d: today(), n: aiUsed() + 1 })); } catch (e) {} }
-  /* the hub's call, if this hub has one: Hub.ai.ask(gameId, { question, pages, player }, { signal }) -> Promise<{ text }> */
-  const aiOn = () => { const H = window.Hub; return !!(H && H.ai && typeof H.ai.ask === 'function' && H.ai.ready !== false); };
+  function aiSet(n) { try { localStorage.setItem(AI_KEY, JSON.stringify({ d: today(), n })); } catch (e) {} }
+  const aiCount = () => aiSet(aiUsed() + 1);
+  /* which AI this hub has: 'hub' = Hub.ai.ask(gameId, { question, pages, player }, { signal }) -> Promise<{ text }>;
+     'guide' = Hub.askGuide({ game, q, guide, state }) -> Promise<string>, for a signed-in player; '' = none */
+  let aiShut = '';   // a server sentence that ends AI mode for this visit (signed out, not set up, out of credit)
+  function aiKind() { const H = window.Hub; if (!H || aiShut) return '';
+    if (H.ai && typeof H.ai.ask === 'function' && H.ai.ready !== false) return 'hub';
+    if (typeof H.askGuide === 'function' && soft(() => !!H.me(), false)) return 'guide';
+    return ''; }
+  const aiOn = () => !!aiKind();
   const aiCan = () => aiOn() && aiUsed() < AI_DAY;
   function player() { const s = soft(() => X.save, {}) || {}; return { rod: s.rod | 0, fish: Object.keys(s.journal || {}).length, finds: Object.keys(s.finds || {}).length, museum: (s.museum || []).length + (s.museumF || []).length }; }
-  function tidy(t) { t = String(t == null ? '' : t).replace(/[*_#`>]/g, '').replace(/\s+/g, ' ').trim(); if (t.length > 640) { t = t.slice(0, 640); const k = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? ')); t = k > 200 ? t.slice(0, k + 1) : t + '\u2026'; } return t; }
+  function tidy(t, keep) { t = String(t == null ? '' : t).replace(/[*_#`>]/g, ''); const max = keep ? 1500 : 640;
+    t = keep ? t.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim() : t.replace(/\s+/g, ' ').trim();
+    if (t.length > max) { t = t.slice(0, max); const k = Math.max(t.lastIndexOf('. '), t.lastIndexOf('! '), t.lastIndexOf('? '), t.lastIndexOf('.\n')); t = k > 200 ? t.slice(0, k + 1) : t + '\u2026'; } return t; }
 
-  /* NNBooth.ask(question, opts?) -> Promise<{ text, pages, mode }>. opts.signal (an AbortSignal) cancels the AI wait. */
+  /* ---------------- what the hub's AI guide is given to read ---------------- */
+  /* the fixed core: these wiki guide pages, in this order, open every guide sent. Change the list and the server's
+     cached copy is simply made again; nothing else depends on it. */
+  const CORE = ['start', 'controls', 'casting', 'fight', 'calm', 'running', 'rods', 'bait', 'selling', 'shelf', 'bank', 'home', 'projects', 'notebook', 'handcatch', 'clock', 'tide'];
+  const G_MAX = 30000, G_HARD = 39000, G_PAGES = 14, G_BIG = 3200, G_SMALL = 1700, G_CREA = 4, S_MAX = 3900;
+  const HEAD = 'NIBBLE NOOK, THE GAME\nNibble Nook is a cozy fishing and collecting game on an island the whole family shares. Players catch fish, net bugs, pick up shells and sea creatures, sell them for shells (the money), give one of each kind to the museum, grow a home of their own and build family projects together. ' +
+    'Dot the mouse keeps the Info Booth in Harbour Village and answers questions from the island wiki (Menu, Notebook, Wiki), which has a page for every fish, find, place and person.\n' +
+    'Where a page below says a creature is not found yet, the player has not met it: the Info Booth only gives the hint shown there, and the island wiki has its full page.\n\nHOW THE GAME WORKS';
+  const TABLE = /\(([^()|]+(?: \| [^()|]+)+)\) (.*)$/;
+  const entOfRes = r => /^(fish|find):/.test(r.id) ? entById(String(r.id).slice(5)) : /^(fish|bug|creature|shell|treasure|find)$/.test(r.kind || '') ? entByTitle(r.title) : null;
+  /* a wiki page as lines the AI can read: a table becomes one "- Name: column value, ..." line a row. With mask, the
+     row of a creature not found yet keeps only its name; lines that name anything in hide are left out. */
+  function flat(text, hide, mask) { const out = [];
+    for (let ln of String(text || '').split(/\n+/)) { ln = ln.trim(); if (!ln) continue; const tb = ln.match(TABLE); let rows = null;
+      if (tb) { const cols = tb[1].split(' | ');
+        rows = tb[2].split('; ').map(r => { const c = r.replace(/\.$/, '').split(' | '); if (c.length !== cols.length) return r.trim() ? '- ' + r.trim() : '';
+          const en = mask ? entByTitle(c[0]) : null; if (en && !found(en)) return `- ${c[0]}: not found yet, details kept back`;
+          return `- ${c[0]}: ` + c.slice(1).map((v, i) => cols[i + 1].toLowerCase() + ' ' + v).join(', '); }).filter(Boolean);
+        ln = ln.slice(0, tb.index).trim(); }
+      if (ln && hide && hide.length) ln = ln.replace(/([.;!?]) +/g, '$1\n').split('\n').filter(s => { const l = ' ' + norm(s) + ' '; return !hide.some(h => l.includes(' ' + h + ' ')); }).join(' ');
+      if (ln) out.push(ln); if (rows) for (const r of rows) out.push(r); }
+    return out.join('\n'); }
+  function clip(t, max) { if (t.length <= max) return t; if (max < 200) return ''; t = t.slice(0, max); const k = Math.max(t.lastIndexOf('\n'), t.lastIndexOf('. ') + 1); return (k > max * .5 ? t.slice(0, k) : t).trim() + '\n(There is more on this page in the island wiki.)'; }
+  let CORE_TX = '', TOPICS = null;
+  const topicIds = () => TOPICS || (TOPICS = (wiki('ids') ? soft(() => NNWiki.ids(), []) || [] : []).filter(id => String(id).startsWith('topic:')));
+  function coreText() { if (CORE_TX) return CORE_TX; const parts = [HEAD]; let n = 0;
+    if (hasWiki()) for (const k of CORE) { const pg = page('topic:' + k); if (pg) { parts.push('== ' + pg.title + ' ==\n' + flat(pg.text)); n++; } }
+    if (n < 6) { BK = BK || builtin(); for (const p of BK) parts.push('== ' + p.title + ' ==\n' + p.text); }
+    const t = parts.join('\n\n'); if (n >= 6 || !hasWiki()) CORE_TX = t; return t; }
+  const nudgeTx = en => `Not found by this player yet, so its page is kept back. The Info Booth\u2019s hint for it, and all that is said about it here: ${hint(en)} The island wiki has its full page.`;
+  /* the guide for one question: { guide, core (its length), titles, ids (pages for the chips), hint } */
+  function guideFor(q, first) { const core = coreText(), inCore = new Set(CORE.map(k => 'topic:' + k)), e = entity(q), pagesL = [];
+    const res = search(q, G_PAGES + 4).filter(r => r.kind !== 'cat');
+    const twin = en => res.some(r => r.kind === 'topic' && toks(r.title).join(' ') === en.n);   // a guide of the same name (the Big One) is how the game works
+    const secret = en => !!en && !found(en) && !twin(en);
+    const push = (id, en) => { if (id && !pagesL.some(x => x.id === id)) pagesL.push({ id, en: en || null }); };
+    /* the order sent: the creature the question names, the wiki's matches that are not creatures, a few creatures it
+       matched in passing, then other guide pages that share words with the question */
+    if (e) push(pageOf(e) || 'ent:' + e.id, e); const crea = []; let lines = 0;
+    for (const id of first || []) if (!String(id).startsWith('b:')) push(id, /^(fish|find):/.test(id) ? entById(String(id).slice(5)) : null);   // the pages Dot's own answer came from
+    for (const r of res) { const en = entOfRes(r); if (en && en !== e) crea.push([r.id, en]); else if (r.kind !== 'line' || ++lines <= 2) push(r.id, en); }
+    for (const c of crea.slice(0, G_CREA)) push(c[0], c[1]);
+    { const qc = content(q).filter(w => !GENERIC.has(w)), more = [];
+      if (qc.length) for (const id of topicIds()) { if (inCore.has(id) || pagesL.some(x => x.id === id)) continue; const pg = page(id); if (!pg) continue; const tt = toks(pg.title), tx = new Set(toks(pg.text)); let v = 0;
+        for (const w of qc) { if (tt.some(t => t === w || near(w, t))) v += 3; else if (tx.has(w)) v += 1; } if (v >= 2 || v >= qc.length) more.push([id, v]); }
+      more.sort((a, b) => b[1] - a[1]); for (const m of more.slice(0, 6)) push(m[0]); }
+    const hide = []; for (const x of pagesL) if (secret(x.en)) { const n = norm(x.en.name); if (n && !hide.includes(n)) hide.push(n); }
+    let out = core + '\n\nPAGES FROM THE ISLAND WIKI FOR THIS QUESTION', n = 0; const titles = [], ids = [];
+    for (const x of pagesL) { if (n >= G_PAGES || out.length > G_MAX - 260) break; if (inCore.has(x.id) || String(x.id).startsWith('b:')) continue;
+      let title = '', body = '', isHint = false;
+      if (x.en && !found(x.en)) { title = x.en.name; body = nudgeTx(x.en); isHint = true; }
+      else { const pg = String(x.id).startsWith('ent:') ? { title: x.en.name, text: plain(x.en, 'what') } : page(x.id); if (!pg) continue; title = pg.title; body = clip(flat(pg.text, hide, true), Math.min(n < 4 ? G_BIG : G_SMALL, G_MAX - out.length - 60)); }
+      if (!body) continue; out += '\n\n== ' + title + ' ==\n' + body; n++; titles.push(title + (isHint ? ' (hint only)' : '')); if (!String(x.id).startsWith('ent:') && (!x.en || x.en === e)) ids.push(x.id); }
+    if (!n) out += '\n\n(No page of the island wiki matched this question.)';
+    return { guide: out.slice(0, G_HARD), core: core.length, titles, ids, hint: secret(e) }; }
+  /* plain lines about the island now and this player's game. No name, no id. */
+  function facts() { const s = soft(() => X.save, {}) || {}, L = [], num = v => Number(v || 0).toLocaleString('en-US'), c = soft(() => X.clock(), null), G = soft(() => X.G, {}) || {};
+    const add = fn => { const t = soft(fn, ''); if (t) L.push(String(t).replace(/\s+/g, ' ').trim()); };
+    if (c) add(() => { const low = soft(() => !!NNVoyage.lowTide(c), null); return `On the island right now: ${soft(() => X.INFO.seasons[c.season], 'a season')}, day ${c.dayOfSeason} of 7, ${String(soft(() => X.PART_NAME[c.part], c.part)).toLowerCase()}, weather ${c.weather === 'sunny' ? (c.part === 'night' ? 'clear' : 'sunny') : c.weather}${low == null ? '' : ', tide ' + (low ? 'low' : 'high')}.`; });
+    add(() => { const l = String(G.ev && G.ev.label || '').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim(); return l ? `Events today: ${l}.` : ''; });
+    add(() => { if (G.area && G.area !== 'island') { const r = X.rooms && X.rooms[G.area]; return r && r.status ? `The player is ${r.status}.` : 'The player is indoors.'; }
+      if (G.interior) return 'The player is indoors.'; const D = NNWorld.DISTRICTS || (window.NN_WORLDDATA || {}).DISTRICTS || []; let best = null, bd = 1e9;
+      for (const d of D) { const k = Math.hypot(d.x - G.px, d.z - G.pz); if (k < bd) { bd = k; best = d; } } return best ? `The player is in or near ${best.label}.` : ''; });
+    add(() => { const R = X.RODS, own = (s.rods || [0]).map(i => R[i] && R[i].name).filter(Boolean); return `Rod in use: ${R[s.rod | 0].name}. Rods owned: ${own.join(', ') || R[0].name}.`; });
+    add(() => `Kinds of fish caught: ${Object.keys(s.journal || {}).length} of ${X.FISH.length}. Kinds of finds (bugs, shells, sea creatures, treasures) found: ${Object.keys(s.finds || {}).length} of ${Object.keys(X.FINDS).length}. Given to the museum: ${(s.museum || []).length + (s.museumF || []).length}. Fish caught in all: ${num(soft(() => s.stats.caught, 0))}.`);
+    add(() => `In the bag: ${(s.bag || []).length} of ${X.BAG_MAX} fish, ${num(s.bait)} bait.`);
+    add(() => { const owe = soft(() => NNBank.loan(), 0) || 0; return `Shells in pocket: ${num(soft(() => X.wallet.pocket(), s.shells))}. Savings at the bank: ${num(soft(() => X.wallet.savings(), 0))}. ${owe > 0 ? 'Still owed in the home book: ' + num(owe) + ' shells.' : 'Nothing is owed in the home book.'}`; });
+    add(() => { const h = NNHome.next(); return h ? `Next step for the home: ${h.name}, ${num(h.price)} shells${h.ready ? '' : ' (it opens once the home book is clear)'}.` : 'Every step of the home is built.'; });
+    add(() => { const p = NNProjects.current(); if (!p) return ''; const ls = (p.lines || []).map(l => `${num(l.have)} of ${num(l.n)} ${l.name}`);
+      return `Family project open now: ${p.row.name}, ${num(p.shells)} of ${num(p.pot)} shells given${ls.length ? '; gathered so far: ' + ls.join(', ') : ''}${p.planned ? ' (its building is still being planned)' : ''}.`; });
+    add(() => { const v = NNVisitors.today(); return v && v.length ? `Visiting the island today: ${v.map(o => o.v.name + (o.v.animal ? ' the ' + o.v.animal : '')).join(' and ')}.` : 'No visitor is on the island today.'; });
+    add(() => { const h = X.hotToday().map(id => X.thingName(id)).filter(Boolean); return h.length ? `Barnaby\u2019s wanted list today (pays double): ${h.join(', ')}.` : ''; });
+    return L.join('\n').slice(0, S_MAX); }
+
+  /* ---------------- asking ---------------- */
+  const LEAD = ['Let me check my little book.', 'Squeak! Let me see.', 'Right, here is what I have.', 'I had a good think about that one.', 'Whiskers on, thinking cap on.'];
+  const LEAD_HINT = ['Just a nudge for that one, mind.', 'Ooh, I mustn\u2019t spoil that one. A nudge:'];
+  const SRC = { ai: 'Dot thought this one over with the island\u2019s AI helper.', notes: 'Dot answered this one from her own notes.', slow: 'The AI helper was slow just now, so Dot answered from her own notes.' };
+  /* the server's own sentences that are worth showing as they are: daily limits, signing in, set-up and credit */
+  const SAID_DAY = /asked plenty|a lot of questions today|try again tomorrow/i, SAID_SHUT = /sign in|isn.t set up|out of credit|key checked/i;
+  let lastSent = null;
+  /* NNBooth.ask(question, opts?) -> Promise<{ text, pages, mode, note? }>. mode is 'ai' or 'wiki'; note is the small line
+     under the answer. opts.signal (an AbortSignal) gives up the wait (the hub's own call cannot be called back). */
   function ask(q, opts) { const L = soft(() => local(q), null) || { text: pickOf(NOPE), pages: [], send: null };
-    const wikiAns = { text: L.text, pages: L.pages, mode: 'wiki', off: !!L.off, search: L.search || null };
-    if (!L.send || !aiCan()) return Promise.resolve(wikiAns);
+    const kind = aiKind(), qq = String(q == null ? '' : q).replace(/\s+/g, ' ').trim().slice(0, Q_MAX);
+    const wikiAns = (note, more) => Object.assign({ text: L.text, pages: L.pages, mode: 'wiki', off: !!L.off, search: L.search || null, note: note || '' }, more || null);
+    if (!kind || L.chat || qq.length < 2) return Promise.resolve(wikiAns());
+    if (aiUsed() >= AI_DAY) return Promise.resolve(wikiAns(SRC.notes));
+    let gd = null; if (kind === 'guide') { gd = soft(() => guideFor(qq, L.pages), null); if (!gd || gd.guide.length < 200) return Promise.resolve(wikiAns(SRC.notes)); } else if (!L.send) return Promise.resolve(wikiAns());
     return new Promise(done => { let over = false, timer = 0; const ac = typeof AbortController === 'function' ? new AbortController() : null;
       const end = ans => { if (over) return; over = true; clearTimeout(timer); if (opts && opts.signal) opts.signal.removeEventListener('abort', stop); done(ans); };
-      const stop = () => { if (ac) try { ac.abort(); } catch (e) {} end(Object.assign({ cancelled: true }, wikiAns)); };
+      const stop = () => { if (ac) try { ac.abort(); } catch (e) {} end(wikiAns('', { cancelled: true })); };
       if (opts && opts.signal) { if (opts.signal.aborted) return stop(); opts.signal.addEventListener('abort', stop); }
-      timer = setTimeout(() => { if (ac) try { ac.abort(); } catch (e) {} end(wikiAns); }, AI_WAIT);
+      timer = setTimeout(() => { if (ac) try { ac.abort(); } catch (e) {} end(wikiAns(SRC.slow)); }, AI_WAIT);
       aiCount();
-      let p; try { p = Hub.ai.ask(GAME, { question: String(q).replace(/\s+/g, ' ').trim().slice(0, Q_MAX), pages: L.send, player: player() }, { signal: ac ? ac.signal : undefined }); } catch (e) { return end(wikiAns); }
-      Promise.resolve(p).then(r => { const t = r && !r.refused && typeof r.text === 'string' ? tidy(r.text) : ''; end(t ? { text: t, pages: L.pages, mode: 'ai' } : wikiAns); }, () => end(wikiAns)); }); }
+      const fail = err => { const m = String((err && err.message) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (SAID_DAY.test(m)) { aiSet(AI_DAY); return end(wikiAns(m)); }
+        if (SAID_SHUT.test(m)) { aiShut = m; return end(wikiAns(m)); }
+        end(wikiAns(SRC.notes)); };
+      let p;
+      try { if (kind === 'hub') p = Hub.ai.ask(GAME, { question: qq, pages: L.send, player: player() }, { signal: ac ? ac.signal : undefined });
+        else { const state = soft(facts, ''); lastSent = { q: qq, guide: gd.guide, state, titles: gd.titles, core: gd.core, hint: gd.hint }; p = Hub.askGuide({ game: GAME_NAME, q: qq, guide: gd.guide, state }); } } catch (e) { return fail(e); }
+      Promise.resolve(p).then(r => {
+        if (kind === 'hub') { const t = r && !r.refused && typeof r.text === 'string' ? tidy(r.text) : ''; return t ? end({ text: t, pages: L.pages, mode: 'ai', note: SRC.ai }) : end(wikiAns(SRC.notes)); }
+        const t = typeof r === 'string' ? tidy(r, true) : ''; if (!t) return end(wikiAns(SRC.notes));
+        const pages = L.off ? [] : [...new Set((L.pages || []).concat(gd.ids))].slice(0, 3);
+        end({ text: pickOf(gd.hint ? LEAD_HINT : LEAD) + (t.includes('\n') ? '\n' : ' ') + t, pages, mode: 'ai', note: SRC.ai }); }, fail); }); }
 
   /* ---------------- questions to start from, by where the player is in the game ---------------- */
   function suggestions() { const s = soft(() => X.save, {}) || {}, R = soft(() => X.RODS, []) || [], out = [], own = (s.rods || [0]).reduce((a, b) => Math.max(a, b), 0);
@@ -291,26 +412,33 @@
   /* ---------------- the panel ---------------- */
   const HELLO = ['Hello! I\u2019m Dot, and I know everything. Probably! What would you like to know?', 'Squeak! Welcome to the Info Booth. Ask me anything about the island.', 'Ask away! If it is on the island, it is in my little book.'];
   const DOOR = ['Hello hello! This is the Info Booth! Ask me anything at all about the island, and I will know. Probably!', 'Squeak! Questions? I love questions. Ask me one!', 'Welcome to the Info Booth! I have a very small book with a very great deal in it.'];
-  function html() { return `<div class="bth"><div class="bth-top"><img class="bth-dot" alt="Dot" src="${dotFace()}"><div class="bth-bub" aria-live="polite"><p class="bth-say"></p><div class="bth-think" hidden><span></span><span></span><span></span><button type="button" class="btn bth-stop">Never mind</button></div></div></div>` +
+  function html() { return `<div class="bth"><div class="bth-top"><img class="bth-dot" alt="Dot" src="${dotFace()}"><div class="bth-bub" aria-live="polite"><p class="bth-say" style="white-space:pre-line;max-height:min(42vh,300px);overflow-y:auto;-webkit-overflow-scrolling:touch"></p><small class="bth-src" hidden style="display:none;margin-top:6px;font-size:13px;line-height:1.3;opacity:.7"></small><div class="bth-think" hidden><span></span><span></span><span></span><button type="button" class="btn bth-stop">Never mind</button></div></div></div>` +
     `<div class="bth-more" hidden></div><form class="bth-ask" autocomplete="off"><input class="bth-q" type="text" inputmode="text" enterkeyhint="send" maxlength="${Q_MAX}" placeholder="Ask Dot about the island\u2026" aria-label="Your question for Dot" autocomplete="off" autocorrect="on" spellcheck="true"><button type="submit" class="btn p bth-go">Ask</button></form>` +
     `<div class="bth-sug"></div><small class="bth-fine"></small></div>`; }
   function fine(root) { const f = root.querySelector('.bth-fine'); if (!f) return;
-    f.textContent = aiOn() ? (aiUsed() < AI_DAY ? 'Dot answers with help from an AI service: your question and some wiki pages are sent to it. Your name and save are not. Nothing is kept.' : 'Dot has had a busy day, so she is answering from the wiki for now. Nothing is kept.') : 'Dot answers from the island wiki. Nothing you ask is kept or sent anywhere.'; }
+    if (!aiOn()) { f.textContent = 'Dot answers from her own notes, the island wiki. Nothing you ask is kept or sent anywhere.'; return; }
+    const left = AI_DAY - aiUsed();
+    f.textContent = left <= 0 ? 'The island\u2019s AI helper has had a busy day, so Dot is answering from her own notes until tomorrow.'
+      : 'Dot thinks questions over with the island\u2019s AI helper. Your question, some wiki pages and a few plain facts about your game are sent to it. Your name is not, and nothing is kept.' + (left <= AI_NEAR ? ` The helper has ${left} more answer${left === 1 ? '' : 's'} in it today; after that Dot uses her notes.` : ''); }
+  /* the small line under Dot's words: who answered (the AI helper or her notes), or the hub's own sentence about a limit */
+  function source(root, text) { const el = root.querySelector('.bth-src'); if (!el) return; el.textContent = text || ''; el.hidden = !text; el.style.display = text ? 'block' : 'none'; }
   function chips(root, ans) { const m = root.querySelector('.bth-more'); if (!m) return; const parts = [];
     for (const id of ans.pages || []) { if (String(id).startsWith('b:')) continue; const pg = page(id); if (pg && pg.title) parts.push(`<button type="button" class="bth-chip" data-wiki="${esc(id)}">${esc(pg.title)}</button>`); }
     if (ans.search && wiki('openSearch')) parts.push(`<button type="button" class="bth-chip" data-find="${esc(ans.search)}">Search the wiki</button>`);
     m.innerHTML = parts.length ? `<b>${ans.search ? 'Try' : 'Read more'}</b>` + parts.join('') : ''; m.hidden = !parts.length; }
   function sugs(root) { const s = root.querySelector('.bth-sug'); if (s) s.innerHTML = '<b>You could ask</b>' + suggestions().map(t => `<button type="button" class="bth-chip q" data-q="${esc(t)}">${esc(t)}</button>`).join(''); }
   function say(root, text) { const p = root.querySelector('.bth-say'), b = root.querySelector('.bth-bub'); if (!p) return; p.textContent = text; p.hidden = !text; if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } }
-  function thinking(root, on) { const t = root.querySelector('.bth-think'), d = root.querySelector('.bth-dot'), go = root.querySelector('.bth-go'); if (t) t.hidden = !on; if (d) d.classList.toggle('busy', !!on); if (go) go.disabled = !!on; if (on) { const p = root.querySelector('.bth-say'); if (p) { p.textContent = 'Let me think\u2026'; p.hidden = false; } } }
+  function thinking(root, on) { const t = root.querySelector('.bth-think'), d = root.querySelector('.bth-dot'), go = root.querySelector('.bth-go'); if (t) t.hidden = !on; if (d) d.classList.toggle('busy', !!on); if (go) go.disabled = false; if (on) { const p = root.querySelector('.bth-say'); if (p) { p.textContent = 'Let me think\u2026'; p.hidden = false; } source(root, 'Dot is thinking it over with the island\u2019s AI helper\u2026'); } }
 
   function submit(root, q) { q = String(q || '').replace(/\s+/g, ' ').trim(); if (!q || !root.isConnected) return; if (live) live.abort();
     const mine = ++seq, inp = root.querySelector('.bth-q'), ac = typeof AbortController === 'function' ? new AbortController() : null; live = ac;
     const more = root.querySelector('.bth-more'); if (more) more.hidden = true;
-    const slow = aiCan(); if (slow) thinking(root, true);
-    ask(q, { signal: ac ? ac.signal : undefined }).then(ans => { if (live === ac) live = null; if (mine !== seq || !root.isConnected) return; thinking(root, false); fine(root);
-      if (ans.cancelled) { say(root, 'Never mind! Ask me another way if you like.'); return; }
-      say(root, ans.text); chips(root, ans); if (inp) { inp.value = ''; }
+    const slow = aiCan(); source(root, ''); if (slow) thinking(root, true);
+    /* the panel closing while she thinks gives up the wait */
+    const watch = slow && ac ? setInterval(() => { const ov = root.closest('.ov'); if (!root.isConnected || (ov && !ov.classList.contains('on'))) { clearInterval(watch); ac.abort(); } }, 400) : 0;
+    ask(q, { signal: ac ? ac.signal : undefined }).then(ans => { clearInterval(watch); if (live === ac) live = null; if (mine !== seq || !root.isConnected) return; thinking(root, false); fine(root);
+      if (ans.cancelled) { source(root, ''); say(root, 'Never mind! Ask me another way if you like.'); return; }
+      say(root, ans.text); source(root, ans.note); chips(root, ans); if (inp && inp.value.replace(/\s+/g, ' ').trim() === q) { inp.value = ''; }
       const body = root.closest('.pbody'); if (body) body.scrollTop = 0;
       soft(() => X.AU.sfx('ui'), 0); }); }
 
@@ -344,6 +472,6 @@
     init(x) { X = x; ENT = null; BK = null;
       if (window.NNBuildings && typeof NNBuildings.setTalk === 'function') NNBuildings.setTalk('booth', () => (soft(() => X.welcomed(), true) ? { line: pickOf(DOOR), buttons: [{ t: 'Ask Dot', p: true, go: () => open() }] } : null)); },
     open, ask,
-    dbg: () => ({ units, compose: (q, id) => { const pg = page(id); pg.id = id; const t = compose(q, pg, intent(q)); return { t, strong: compose.strong }; }, wiki: hasWiki(), ai: aiOn(), aiUsed: aiUsed(), aiDay: AI_DAY, local, hint: id => { const e = ents().find(x => x.id === id); return e ? hint(e) : null; }, suggestions })
+    dbg: () => ({ units, compose: (q, id) => { const pg = page(id); pg.id = id; const t = compose(q, pg, intent(q)); return { t, strong: compose.strong }; }, wiki: hasWiki(), ai: aiOn(), aiKind: aiKind(), aiUsed: aiUsed(), aiDay: AI_DAY, aiSet, local, guide: guideFor, facts, core: coreText, last: () => lastSent, reset: () => { aiShut = ''; }, hint: id => { const e = ents().find(x => x.id === id); return e ? hint(e) : null; }, suggestions })
   };
 })();

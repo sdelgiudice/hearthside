@@ -12,7 +12,9 @@
      - a rare piece has a longer cycle of its own (12, 16 or 21 days): never more than 23, 31 or 41 days;
      - a seasonal piece stands in the seasonal corner while its island season is on, in turns, at least once every
        three island years (about 20 real days); a festival piece only on a festival day.
-   The three walk-in rooms are built here too (see "the shop rooms"): 'shop:tackle', 'shop:tailor', 'shop:workshop'.
+   The three walk-in rooms are built here too (see "the shop rooms"): 'shop:tackle', 'shop:tailor', 'shop:workshop',
+   and a fourth on the same scaffolding, 'shop:general': Barnaby's General Store (his prices and his Sell and Buy
+   screens stay in game.js: the room only calls X.openShop, X.storeInfo and X.talkBarnaby).
    Outside a shop room nothing here runs every frame except one small check (is a try-on still wanted?). */
 (function () {
   let X = null, G = null, T = null;
@@ -535,7 +537,7 @@
   function shell(shopId, c) {
     const t = tools(), { Bx } = t, scene = new T.Scene(); scene.background = new T.Color(c.bg || '#1c130d');
     scene.add(new T.HemisphereLight(c.sky || '#fff2dc', c.gnd || '#8a6a50', 2.3)); const sun = new T.DirectionalLight('#fff4e0', 1.4); sun.position.set(-5, 12, 9); scene.add(sun);
-    const w = c.w, d = c.d, h = c.h, x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2, shop = E().SHOPS[shopId];
+    const w = c.w, d = c.d, h = c.h, x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2, shop = E().SHOPS[shopId] || c.shop;
     c.floor.repeat.set(w / c.fr, d / c.fr); const floor = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshLambertMaterial({ map: c.floor })); floor.rotation.x = -PI / 2; scene.add(floor);
     const wk = t.kit(), wp = (len, y0, y1, x, z, ry) => { const g = new T.PlaneGeometry(len, y1 - y0), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * len / c.wr, (y0 + u.getY(i) * (y1 - y0)) / c.wr); wk(g, null, x, (y0 + y1) / 2, z, { ry }); };
     if (c.hole) { const o = c.hole; wp(o.x0 - x0, 0, h, (x0 + o.x0) / 2, z0, 0); wp(x1 - o.x1, 0, h, (x1 + o.x1) / 2, z0, 0); wp(o.x1 - o.x0, o.y1, h, (o.x0 + o.x1) / 2, z0, 0); if (o.y0 > 0) wp(o.x1 - o.x0, 0, o.y0, (o.x0 + o.x1) / 2, z0, 0); } else wp(w, 0, h, 0, z0, 0);
@@ -555,17 +557,17 @@
     for (let i = 0; i < 4; i++) A(Bx(.5 - (i % 2) * .14, .05, .02), '#fffaf0', sx - (i % 2) * .06, .96 - i * .17, sz + .178 + i * .0527, { rx: -.3 });
     box(sx, sz, .5, .4);
     const lb = (text, x, y, z, o) => { const l = X.A.label(text, Object.assign({ h: .42, bg: '#f6e6b4', fg: '#4a3526', border: '#4a3526' }, o || {})); l.position.set(x, y, z); scene.add(l); return l; };
-    lb(shopId === 'tackle' ? 'The whole wall' : 'Everything today', sx, 1.62, sz, { h: .3 });
-    pts.push({ x: sx, z: sz + .5, r: 1.2, label: 'Read', tap: [sx, .9, sz], go: () => { X.AU.sfx('ui'); openShelf(shopId); },
-      card: () => `<b>${shopId === 'tackle' ? 'Everything on the wall' : 'Everything on show today'}</b><small>${R.S && R.S.more ? `with ${R.S.more} more piece${R.S.more > 1 ? 's' : ''} than there was room to set out` : 'the whole list, with prices'}</small>` });
+    lb(c.signName || (shopId === 'tackle' ? 'The whole wall' : 'Everything today'), sx, 1.62, sz, { h: .3 });
+    pts.push({ x: sx, z: sz + .5, r: 1.2, label: 'Read', tap: [sx, .9, sz], go: () => { X.AU.sfx('ui'); if (c.signGo) c.signGo(); else openShelf(shopId); },
+      card: c.signCard || (() => `<b>${shopId === 'tackle' ? 'Everything on the wall' : 'Everything on show today'}</b><small>${R.S && R.S.more ? `with ${R.S.more} more piece${R.S.more > 1 ? 's' : ''} than there was room to set out` : 'the whole list, with prices'}</small>`) });
     /* the keeper at the counter, and the catalogue beside them */
-    const B = window.NNBuildings, kp = c.keeper, kg = B && B.keeper ? B.keeper(shop.keeper) : null;
-    if (kg) { kg.position.set(kp[0], 0, kp[1]); scene.add(kg); const tag = X.A.label(shop.who, { h: .36 }); tag.position.y = kg.userData.top; kg.add(tag); R.kg = kg; fixed.push({ x0: kp[0] - .5, x1: kp[0] + .5, z0: kp[1] - .5, z1: kp[1] + .5 });
-      pts.push({ x: kp[0], z: kp[2], r: 1.35, label: 'Talk', tap: [kp[0], 1.3, kp[1]], tr: 60, go: () => B.talkInside(shop.keeper, kg, scene) }); }
-    const bk = c.book; A(Bx(.36, .05, .5), '#c8443a', bk[0] - .18, bk[1] + .03, bk[2], { rz: .14 })(Bx(.36, .05, .5), '#c8443a', bk[0] + .18, bk[1] + .03, bk[2], { rz: -.14 })(Bx(.31, .04, .44), '#fffaf0', bk[0] - .17, bk[1] + .07, bk[2], { rz: .14 })(Bx(.31, .04, .44), '#fffaf0', bk[0] + .17, bk[1] + .07, bk[2], { rz: -.14 })(Bx(.05, .02, .3), '#f0c040', bk[0] + .02, bk[1] + .06, bk[2] + .1);
+    const B = window.NNBuildings, kp = c.keeper, kg = c.keeperModel ? c.keeperModel() : B && B.keeper ? B.keeper(shop.keeper) : null;
+    if (kg) { kg.position.set(kp[0], 0, kp[1]); scene.add(kg); const tag = X.A.label(shop.who, { h: .36 }); tag.position.y = kg.userData.top || c.keeperTop || 2; kg.add(tag); R.kg = kg; fixed.push({ x0: kp[0] - .5, x1: kp[0] + .5, z0: kp[1] - .5, z1: kp[1] + .5 });
+      pts.push({ x: kp[0], z: kp[2], r: 1.35, label: 'Talk', tap: [kp[0], 1.3, kp[1]], tr: 60, go: () => { if (c.keeperTalk) c.keeperTalk(kg, scene); else B.talkInside(shop.keeper, kg, scene); } }); }
+    const bk = c.book; if (bk) { A(Bx(.36, .05, .5), '#c8443a', bk[0] - .18, bk[1] + .03, bk[2], { rz: .14 })(Bx(.36, .05, .5), '#c8443a', bk[0] + .18, bk[1] + .03, bk[2], { rz: -.14 })(Bx(.31, .04, .44), '#fffaf0', bk[0] - .17, bk[1] + .07, bk[2], { rz: .14 })(Bx(.31, .04, .44), '#fffaf0', bk[0] + .17, bk[1] + .07, bk[2], { rz: -.14 })(Bx(.05, .02, .3), '#f0c040', bk[0] + .02, bk[1] + .06, bk[2] + .1);
     lb('Catalogue', bk[0], bk[1] + .58, bk[2], { h: .3 });
     pts.push({ x: bk[0], z: bk[3], r: 1.0, label: 'Open', tap: [bk[0], bk[1] + .1, bk[2]], go: () => { X.AU.sfx('ui'); openCatalogue(shopId); },
-      card: () => { const ct = catalogue(shopId); return `<b>${esc(shop.who)}\u2019s catalogue</b><small>${ct.owned} of ${ct.total} yours \u00b7 everything this shop ever sells</small>`; } });
+      card: () => { const ct = catalogue(shopId); return `<b>${esc(shop.who)}\u2019s catalogue</b><small>${ct.owned} of ${ct.total} yours \u00b7 everything this shop ever sells</small>`; } }); }
     const extra = c.dress(A, GL, R, t, box, lb) || {};
     scene.add(new T.Mesh(A.geo(), t.lamV)); if (GL.ps.length) { const gm = new T.Mesh(GL.geo(), t.basV); scene.add(gm); R.glow = gm; }
     /* the window's view follows the island's time of day */
@@ -584,7 +586,7 @@
     const UP = { top: h + .22, lipY: -.7, lipZ: z1 + .3, ty: 1.1 };
     const camUp = () => { const ta = Math.tan(X.cam.fov * PI / 360), ih = innerHeight, asp = innerWidth / ih, p = c.pu, sp = Math.sin(p), cp = Math.cos(p);
       const kt = 1 / Math.tan(p - Math.atan((1 - 2 * Math.min(.08, 38 / ih)) * ta)), kb = 1 / Math.tan(p + Math.atan((1 - 2 * Math.min(.05, 40 / ih)) * ta));
-      const dFit = ((UP.lipZ - z0 + UP.top * kt - UP.lipY * kb) / (kt - kb) - UP.ty) / sp, dd = Math.max(dFit * c.near, Math.max(c.see || 0, Math.min(w + .3, 15)) / (2 * ta * asp)), hc = UP.ty + sp * dd, back = cp * dd;
+      const dFit = ((UP.lipZ - z0 + UP.top * kt - UP.lipY * kb) / (kt - kb) - UP.ty) / sp, dd = Math.max(dFit * c.near, Math.max(c.see || 0, Math.min(w * .8, 13)) / (2 * ta * asp)), hc = UP.ty + sp * dd, back = cp * dd;
       const tzMax = UP.lipZ + (hc - UP.lipY) * kb - back, tzTop = z0 + (hc - UP.top) * kt - back, tzMin = Math.min(tzMax, tzTop), half = ta * dd * asp, lim = Math.max(0, w / 2 + .45 - half);
       q.yaw = 0; q.pitch = p; q.d = dd; q.tx = clamp(G.px, -lim, lim); q.ty = UP.ty; q.tz = tzTop > tzMax ? tzMax + (tzTop - tzMax) * .36 : clamp(G.pz - c.lead, tzMin, tzMax);   /* the whole depth fits: the room rests above the middle of the screen */
       /* the way out stays in sight: when the door has slid off the bottom of the screen its label waits at the bottom edge, and when it is off to one side an arrow points that way */
@@ -614,7 +616,7 @@
     R.c = c; return R;
   }
   /* everything that changes what stands in a room: the shelf, what you own, a price, your colours */
-  const roomSig = shopId => { const L = X.save.look || {}; return todayIdx() + '|' + NNShops.stock(shopId).map(it => it.key + ':' + it.owned + ':' + it.price + (it.meets ? '' : 'x')).join() + '|' + [L.shirt, L.overalls, L.hat].join(); };
+  const roomSig = shopId => { if (shopId === 'general') return genSig(); const L = X.save.look || {}; return todayIdx() + '|' + NNShops.stock(shopId).map(it => it.key + ':' + it.owned + ':' + it.price + (it.meets ? '' : 'x')).join() + '|' + [L.shirt, L.overalls, L.hat].join(); };
   function clearStock(R) { const S = R.S; if (!S) return; S.dead = true; S.jobs.length = 0; for (const o of S.objs) { R.scene.remove(o); if (o.geometry) o.geometry.dispose(); if (o.userData.ownMat) o.material.dispose(); } R.S = null; R.colliders = R.fixed; R.tags.set([]); if (R.pics) R.pics.set([]); }
   function restock(R) {
     clearStock(R); const shopId = R.shop; visit(shopId); R.sig = roomSig(shopId); R.day = todayIdx();
@@ -866,6 +868,170 @@
       } };
   }
 
+  /* ---------- Barnaby's General Store: a warm, cluttered harbour shop ----------
+     Not one of NN_ECON.SHOPS (it has no shelf that changes): Barnaby buys your catch at the long counter, and sells bait
+     from the barrel, crab pots from the stack by the door and the Hourglass Spell from under its glass dome. Every price,
+     every purchase and the Sell screen are game.js's own (X.storeInfo, X.openShop, X.talkBarnaby): nothing is worked out
+     here. What changes while you are inside (prices you can pay, pots owned, the wanted list, family arriving) is only
+     the price cards and the chalkboard, repainted by the room's usual twelve-second check. */
+  const genInfo = () => { try { return X.storeInfo ? X.storeInfo() : null; } catch (e) { return null; } };
+  const genHot = () => { try { return X.hotToday ? X.hotToday() : []; } catch (e) { return []; } };
+  const genSig = () => { const I = genInfo() || {}; return [todayIdx(), genHot().join(), I.bait, I.bait5, I.spell, I.have, I.alone ? 1 : 0, I.next, I.potN, I.potMax, I.potCost, I.potNeed ? 1 : 0, X.wallet.canPay(I.bait || 0) ? 1 : 0, X.wallet.canPay(I.spell || 0) ? 1 : 0, X.wallet.canPay(I.potCost || 0) ? 1 : 0].join('|'); };
+  const genThing = id => (X.BYID && X.BYID[id]) || (X.FINDS && X.FINDS[id]) || null;
+  const genHave = id => X.BYID && X.BYID[id] ? (X.save.bag || []).filter(it => it.f === id).length : ((X.save.pack || {})[id] || 0);
+  /* the "Wanted today" chalkboard: one small picture painted when the list changes */
+  function paintWanted(R) {
+    const wv = R.wanted; if (!wv) return; const g = wv.g, Wc = wv.cv.width, Hc = wv.cv.height, ids = genHot().filter(genThing);
+    g.fillStyle = '#263a31'; g.fillRect(0, 0, Wc, Hc);
+    for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,255,${.018 + (i % 4) * .008})`; g.beginPath(); g.ellipse(((i * 61) % 97) / 97 * Wc, ((i * 37) % 53) / 53 * Hc, 50 + (i % 5) * 22, 12 + (i % 3) * 8, (i % 7) * .4, 0, 7); g.fill(); }
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff6dc'; g.font = `700 46px ${FONT}`; g.fillText('Wanted today', Wc / 2, 40);
+    g.strokeStyle = 'rgba(255,246,220,.75)'; g.lineWidth = 3; g.setLineDash([16, 7]); g.beginPath(); g.moveTo(Wc / 2 - 150, 68); g.lineTo(Wc / 2 + 150, 68); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#ffd98a'; g.font = `600 23px ${FONT}`; g.fillText('Barnaby pays double', Wc / 2, 90);
+    if (!ids.length) { g.fillStyle = '#fff6dc'; g.font = `600 26px ${FONT}`; g.fillText('Nothing chalked up yet', Wc / 2, Hc / 2 + 20); }
+    ids.slice(0, 3).forEach((id, i, a) => { const f = genThing(id), cw = Wc / a.length, cx = cw * (i + .5), bw = Math.min(150, cw - 24), by = 112;
+      g.fillStyle = 'rgba(255,246,220,.92)'; g.strokeStyle = '#fff6dc'; g.lineWidth = 3; g.beginPath(); g.roundRect(cx - bw / 2, by, bw, 112, 12); g.fill();
+      try { if (X.BYID[id] && window.NNFishArt) { const p = NNFishArt.portrait(f, 200), k = Math.min((bw - 12) / p.width, 100 / p.height); g.drawImage(p, cx - p.width * k / 2, by + 56 - p.height * k / 2, p.width * k, p.height * k); }
+        else if (window.NNFindArt) { const p = NNFindArt.portrait(f, 200), k = 100 / p.height; g.drawImage(p, cx - p.width * k / 2, by + 6, p.width * k, p.height * k); } } catch (e) {}
+      g.fillStyle = '#fff6dc'; const words = String(f.name).split(' '), lines = ['']; g.font = `600 ${a.length > 2 ? 21 : 24}px ${FONT}`;
+      for (const wd of words) { const cur = lines[lines.length - 1], nx = cur ? cur + ' ' + wd : wd; if (cur && g.measureText(nx).width > cw - 14) lines.push(wd); else lines[lines.length - 1] = nx; }
+      lines.slice(0, 2).forEach((ln, k) => g.fillText(ln, cx, by + 134 + k * 25)); });
+    g.fillStyle = 'rgba(255,246,220,.7)'; g.font = `500 18px ${FONT}`; g.fillText('the same for all the family \u00b7 new each island day', Wc / 2, Hc - 18);
+    wv.tex.needsUpdate = true;
+  }
+  /* reading the chalkboard: the same list with what he pays, where each one lives once you know, and how many you carry */
+  function openWanted() {
+    X.AU.sfx('ui');
+    X.openPanel('Wanted today', null, 'wanted', () => { const ids = genHot().filter(genThing), hot = (E().SELL || {}).hot || 2;
+      if (!ids.length) return '<p>Nothing is chalked up today.</p>';
+      return `<p class="small">\ud83d\udd25 Barnaby pays <b>${hot === 2 ? 'double' : hot + ' times'}</b> for these until the island day turns. The list is the same for the whole family.</p>` + ids.map(id => { const f = genThing(id), fish = !!X.BYID[id], n = genHave(id);
+        let pay = 0, home = ''; try { pay = fish ? Math.round(E().sellFish(f) * hot) : X.findPrice(id); } catch (e) {} try { home = fish && X.homeLine ? X.homeLine(id) : ''; } catch (e) {}
+        return `<div class="row gs-want">${fish ? X.portraitTag(id, 84) : X.findTag(id, 60)}<div class="grow"><b>${esc(f.name)}</b><small>${pay ? `${fish ? 'About ' : ''}\ud83d\udc1a ${pay.toLocaleString()} today${fish ? ', more for a big one' : ''}` : 'Double price today'}${home ? ' \u00b7 ' + esc(home) : ''}${n ? `<br><b class="gs-have">You are carrying ${n}.</b>` : ''}</small></div>${X.wikiBtn ? X.wikiBtn(fish ? 'fish' : 'find', id) : ''}</div>`; }).join('') +
+        (ids.some(genHave) ? '<div class="btns"><button class="btn p" data-gssell>Sell at the counter</button></div>' : ''); },
+      e => { const b = e.target.closest('button'); if (b && b.dataset.gssell !== undefined) X.openShop('sell'); });
+  }
+  function generalDef() {
+    const t = tools(), W = 12, D = 9, H = 4.4, z0 = -D / 2;
+    const CT = { x: 2.9, z: -2.55, w: 5.5, d: .85, h: 1.0 }, CB = { x: -3.6, y: 2.45, w: 3.3, h: 2.06 }, BR = { x: -.95, z: -3.6 }, SP = { x: -3.5, z: .3 }, PT = { x: 3.1, z: 3.45 }, ST = { x: -5.05, z: 2.75 }, TB = { x: 4.0, z: .75 };
+    const BIN = { name: 'Barnaby', inside: true };
+    return { w: W, d: D, h: H, shop: { who: 'Barnaby', keeper: 'general', name: 'Barnaby\u2019s General Store' }, bg: '#1a120b', sky: '#fff0d8', gnd: '#8a6a50', trim: '#fff6e4', beam: '#8a4a2a', mat: '#3f7a6a', mat2: '#f6e6b4',
+      floor: t.ctex(256, 256, boards('#a87848', 'rgba(60,32,14,.5)', 6, true), true), fr: 4.5, wall: t.ctex(256, 256, boards('#f2dfb4', 'rgba(140,96,50,.32)', 8, false), true), wr: 4,
+      dl: 16.5, pl: .5, tz: -.9, pu: .8, near: .96, see: 7.8, lead: 1.2, sign: [-2.2, 3.6], keeper: [3.3, -3.55, -1.5], keeperTop: 2.45,
+      keeperModel: () => X.A.npc('otter'),
+      keeperTalk: (kg, scene) => { if (!X.talkBarnaby) return; BIN.g = kg; BIN.scene = scene; BIN.x = kg.position.x; BIN.z = kg.position.z; X.talkBarnaby(BIN); },
+      signName: 'Notices',
+      signGo: () => { const I = genInfo(); X.say('Pinned by the door', `${I ? I.where : ''}\nHere at the General Store: Barnaby buys your fish and finds at the counter, and keeps bait, crab pots and the Hourglass Spell.`); },
+      signCard: () => '<b>Notices</b><small>where rods, clothes and furniture are sold now</small>',
+      dress(A, GL, R, t, box, lb) { const { Bx, Cy, Sp, Co, To } = t, GS = t.kit(), pts = R.pts, ty = CT.h + .1;
+        /* the long selling counter: scales at one end, the till at the other, sweets and a ship in a bottle between */
+        A(Bx(CT.w, CT.h, CT.d), '#3f7a6a', CT.x, CT.h / 2, CT.z)(Bx(CT.w + .2, .1, CT.d + .2), '#c89a64', CT.x, CT.h + .05, CT.z)(Bx(CT.w + .04, .14, CT.d + .04), '#2f5a4e', CT.x, .07, CT.z);
+        for (let i = 0; i < 8; i++) A(Bx(.06, .8, .03), '#5a9a88', CT.x - CT.w / 2 + .35 + i * (CT.w - .7) / 7, .52, CT.z + CT.d / 2 + .01);
+        for (let i = 0; i < 7; i++) A(Sp(.07, 7, 5), i % 2 ? '#ffd8c8' : '#fff6e4', CT.x - CT.w / 2 + .75 + i * (CT.w - 1.5) / 6, .93, CT.z + CT.d / 2 + .03, { sy: .8, sz: .4 });
+        { const x = CT.x - CT.w / 2 + .85, z = CT.z;
+          A(Bx(.56, .08, .32), '#3a3a42', x, ty + .04, z)(Cy(.035, .05, .66, 6), '#c8a35a', x, ty + .4, z)(Sp(.05, 6, 5), '#c8a35a', x, ty + .76, z)(Bx(.92, .04, .05), '#c8a35a', x, ty + .7, z, { rz: .09 });
+          A(Cy(.21, .13, .07, 10), '#d8dde6', x - .43, ty + .4, z)(Cy(.21, .13, .07, 10), '#d8dde6', x + .43, ty + .48, z)(Bx(.014, .28, .014), '#c8a35a', x - .43, ty + .54, z)(Bx(.014, .26, .014), '#c8a35a', x + .43, ty + .62, z);
+          A(Sp(.12, 8, 6), '#6fa8c8', x - .43, ty + .5, z, { sx: 1.5, sy: .6, sz: .5 })(Co(.08, .14, 4), '#6fa8c8', x - .66, ty + .5, z, { rz: -PI / 2, sz: .3 })(Cy(.05, .06, .1, 6), '#c8a35a', x + .38, ty + .57, z)(Cy(.035, .045, .07, 6), '#e8b040', x + .5, ty + .555, z + .05); }
+        { const x = CT.x + CT.w / 2 - .95, z = CT.z;
+          A(Bx(.66, .3, .52), '#8a4a2a', x, ty + .15, z)(Bx(.54, .28, .3), '#a85a32', x, ty + .42, z - .06, { rx: -.32 })(Bx(.6, .07, .06), '#e8b040', x, ty + .08, z + .28)(Sp(.035, 6, 5), '#fff6e4', x, ty + .08, z + .32)(Bx(.24, .16, .02), '#fffaf0', x, ty + .7, z - .14)(Bx(.03, .14, .03), '#3a3a42', x, ty + .58, z - .14);
+          for (let i = 0; i < 6; i++) A(Cy(.038, .038, .03, 6), i === 5 ? '#e8604c' : '#fff6e4', x - .16 + (i % 3) * .16, ty + .4 + Math.floor(i / 3) * .1, z + .12 - Math.floor(i / 3) * .035, { rx: PI / 2 - .32 });
+          A(Sp(.1, 8, 6), '#e8b040', x - .62, ty + .07, z + .16, { sy: .8 })(Sp(.03, 5, 4), '#3a3a42', x - .62, ty + .17, z + .16); }
+        for (const [jx, c] of [[CT.x - .55, '#c8443a'], [CT.x - .1, '#3f6fb0']]) { GS(Cy(.17, .17, .36, 10), null, jx, ty + .18, CT.z - .05); A(Cy(.14, .14, .05, 10), c, jx, ty + .39, CT.z - .05)(Sp(.04, 5, 4), c, jx, ty + .44, CT.z - .05);
+          for (let i = 0; i < 9; i++) A(Sp(.05, 6, 5), CLOTH[(i * 5 + (jx > CT.x - .3 ? 2 : 0)) % 12], jx + Math.cos(i * 2.4) * .08, ty + .06 + (i % 4) * .075, CT.z - .05 + Math.sin(i * 2.4) * .08); }
+        { const x = CT.x + .75, y = ty + .2, z = CT.z - .08;   /* the ship in a bottle */
+          GS(Cy(.17, .17, .52, 10), null, x, y, z, { rz: PI / 2 })(Cy(.06, .1, .2, 8), null, x + .36, y, z, { rz: -PI / 2 }); A(Cy(.065, .065, .06, 8), '#b08a5a', x + .48, y, z, { rz: PI / 2 })(Bx(.12, .06, .3), '#8a5a34', x - .16, ty + .03, z)(Bx(.12, .06, .3), '#8a5a34', x + .16, ty + .03, z);
+          A(Bx(.26, .05, .08), '#7a4a28', x - .02, y - .08, z)(Cy(.008, .008, .2, 4), '#3a2416', x - .02, y + .03, z)(Co(.07, .16, 3), '#fffaf0', x + .02, y + .03, z, { sz: .3 })(Co(.05, .1, 3), '#fffaf0', x - .09, y + .01, z, { sz: .3 })(Bx(.3, .02, .14), '#5a9ad0', x - .02, y - .12, z); }
+        box(CT.x, CT.z - .45, CT.w / 2 + .1, .92);
+        pts.push({ x: CT.x - 1.35, z: CT.z + 1.05, r: 1.45, label: 'Sell', tap: [CT.x - 1.7, 1.25, CT.z], tr: 70, go: () => { X.AU.sfx('ui'); X.openShop('sell'); },
+          card: () => { const s = X.save, n = (s.bag || []).length + Object.values(s.pack || {}).reduce((a, b) => a + b, 0); return `<b>The selling counter</b><small>${n ? `${n} thing${n > 1 ? 's' : ''} in your bag and pockets to weigh` : 'nothing in your bag or pockets just now'}</small>`; } });
+        /* shelves behind the counter: tins, boxes, jars, a lantern or two */
+        for (const y of [2.1, 3.0]) { A(Bx(5.2, .08, .44), '#8a5a34', CT.x, y, z0 + .25); for (const ex of [-2.55, 0, 2.55]) A(Bx(.08, .3, .36), '#6a4428', CT.x + ex, y - .18, z0 + .22);
+          for (let i = 0; i < 11; i++) { const c = CLOTH[(i * 5 + (y > 2.5 ? 3 : 0)) % 12], x = CT.x - 2.3 + i * .46, k = (i + (y > 2.5 ? 1 : 0)) % 4;
+            if (k === 0) A(Cy(.13, .13, .3, 8), c, x, y + .19, z0 + .27)(Cy(.135, .135, .05, 8), '#fffaf0', x, y + .19, z0 + .27);
+            else if (k === 1) A(Bx(.3, .24 + (i % 2) * .14, .26), c, x, y + .16 + (i % 2) * .07, z0 + .27);
+            else if (k === 2) { A(Cy(.1, .12, .06, 6), '#3a3a42', x, y + .07, z0 + .27)(Co(.13, .1, 6), '#3a3a42', x, y + .4, z0 + .27); GL(Cy(.09, .09, .26, 6), '#ffe2a0', x, y + .23, z0 + .27); }
+            else A(To(.11, .045, 10), '#e8dcc0', x, y + .09, z0 + .27, { rx: PI / 2 })(To(.09, .045, 10), '#e8dcc0', x, y + .17, z0 + .27, { rx: PI / 2 }); } }
+        /* the "Wanted today" chalkboard */
+        A(Bx(CB.w + .3, CB.h + .3, .08), '#7a5234', CB.x, CB.y, z0 + .05)(Bx(CB.w + .24, .07, .2), '#8a5a34', CB.x, CB.y - CB.h / 2 - .14, z0 + .14);
+        for (const [dx, c] of [[-.9, '#fffaf0'], [-.7, '#ffd0e0'], [.8, '#ffe070']]) A(Bx(.16, .04, .04), c, CB.x + dx, CB.y - CB.h / 2 - .09, z0 + .18, { ry: dx });
+        A(Bx(.2, .08, .12), '#d8c8a8', CB.x + 1.2, CB.y - CB.h / 2 - .07, z0 + .18);
+        { const cv = document.createElement('canvas'); cv.width = 512; cv.height = 320; const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
+          const m = new T.Mesh(new T.PlaneGeometry(CB.w, CB.h), new T.MeshBasicMaterial({ map: tex })); m.position.set(CB.x, CB.y, z0 + .1); R.scene.add(m); R.wanted = { cv, g: cv.getContext('2d'), tex }; }
+        pts.push({ x: CB.x, z: z0 + 1.55, r: 1.5, label: 'Read', tap: [CB.x, CB.y, z0 + .1], tr: 90, go: openWanted,
+          card: () => { const ids = genHot().filter(genThing); return `<b>Wanted today</b><small>${ids.length ? ids.map(id => esc(genThing(id).name)).join(', ') + ' \u00b7 double price' : 'nothing chalked up yet'}</small>`; } });
+        /* a small window on the harbour, and the bait barrel under it */
+        const wx = BR.x, wy = 2.95, ww = 1.5, wh = 1.2; for (const s of [-1, 1]) A(Bx(ww + .34, .16, .18), '#fff6e4', wx, wy + s * (wh / 2 + .08), z0 + .09)(Bx(.16, wh + .3, .18), '#fff6e4', wx + s * (ww / 2 + .08), wy, z0 + .09);
+        A(Bx(.07, wh, .1), '#fff6e4', wx, wy, z0 + .08)(Bx(ww + .5, .1, .36), '#c89a64', wx, wy - wh / 2 - .2, z0 + .18)(Cy(.1, .13, .2, 8), '#b0704a', wx + .5, wy - wh / 2 - .05, z0 + .22)(Sp(.15, 7, 5), '#5a9a3a', wx + .5, wy - wh / 2 + .14, z0 + .22);
+        A(Cy(.46, .4, .9, 12), '#a8784a', BR.x, .45, BR.z)(To(.43, .035, 14), '#4a4a54', BR.x, .25, BR.z, { rx: PI / 2 })(To(.46, .035, 14), '#4a4a54', BR.x, .7, BR.z, { rx: PI / 2 })(Cy(.42, .42, .04, 12), '#4a3020', BR.x, .89, BR.z);
+        for (let i = 0; i < 8; i++) { const a = i * 2.4, r = .1 + (i % 3) * .1; A(To(.07, .024, 8, PI * 1.3), i % 2 ? '#f08a9a' : '#e0708a', BR.x + Math.cos(a) * r, .93, BR.z + Math.sin(a) * r, { rx: PI / 2, ry: a * 1.7 }); }
+        A(Cy(.09, .06, .16, 8), '#d8dde6', BR.x + .3, 1.0, BR.z + .12, { rz: -.7 })(Cy(.022, .022, .34, 5), '#8a5a34', BR.x + .5, 1.13, BR.z + .12, { rz: -1.0 });
+        box(BR.x, BR.z, .52, .52); lb('Bait', BR.x, 1.62, BR.z, { h: .28 });
+        pts.push({ x: BR.x, z: BR.z + 1.1, r: 1.1, label: 'Buy', tap: [BR.x, .8, BR.z], go: () => { X.AU.sfx('ui'); X.openShop('buy', 'bait'); },
+          card: () => { const I = genInfo(); return I ? `<b>Wriggly bait</b><span class="sc-price${X.wallet.canPay(I.bait) ? '' : ' short'}">\ud83d\udc1a ${I.bait.toLocaleString()}</span><i class="sc-own">you have ${I.have}</i><small>five for \ud83d\udc1a ${I.bait5.toLocaleString()} \u00b7 draws fish, and raises rare odds for a minute</small>` : ''; } });
+        /* the Hourglass Spell: on velvet, under a glass dome, glowing */
+        A(Cy(.3, .4, .86, 10), '#6a4a2a', SP.x, .43, SP.z)(Cy(.5, .6, .42, 14), '#6a3a9a', SP.x, .74, SP.z)(To(.6, .028, 16), '#f0c040', SP.x, .54, SP.z, { rx: PI / 2 })(Cy(.5, .5, .05, 14), '#7a44ae', SP.x, .96, SP.z)(Sp(.3, 10, 6), '#8a4ac0', SP.x, .99, SP.z, { sy: .22 })(To(.45, .03, 16), '#f0c040', SP.x, .99, SP.z, { rx: PI / 2 });
+        A(Cy(.2, .2, .05, 10), '#e8b040', SP.x, 1.09, SP.z)(Cy(.2, .2, .05, 10), '#e8b040', SP.x, 1.75, SP.z)(Sp(.05, 6, 5), '#e8b040', SP.x, 1.81, SP.z); for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; A(Cy(.018, .018, .62, 5), '#e8b040', SP.x + Math.cos(a) * .17, 1.42, SP.z + Math.sin(a) * .17); }
+        A(Co(.15, .3, 10), '#bfe8f4', SP.x, 1.27, SP.z)(Co(.15, .3, 10), '#bfe8f4', SP.x, 1.57, SP.z, { rx: PI });
+        GS(new T.SphereGeometry(.47, 14, 7, 0, PI * 2, 0, PI / 2), null, SP.x, .99, SP.z, { sy: 2.1 });
+        GL(Co(.125, .12, 8), '#ffd060', SP.x, 1.18, SP.z)(Cy(.135, .09, .08, 8), '#ffd060', SP.x, 1.66, SP.z)(Cy(.012, .012, .3, 4), '#fff0b0', SP.x, 1.4, SP.z);
+        { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, 'rgba(255,236,170,.95)'); r.addColorStop(.35, 'rgba(240,190,255,.42)'); r.addColorStop(1, 'rgba(160,110,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+          const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); sp.position.set(SP.x, 1.42, SP.z); sp.scale.setScalar(1.75); sp.renderOrder = 6; R.scene.add(sp); R.spellGlow = sp; }
+        box(SP.x, SP.z, .58, .58); lb('Hourglass Spell', SP.x, 2.42, SP.z, { h: .28 });
+        pts.push({ x: SP.x, z: SP.z + 1.05, r: 1.2, label: 'Look', tap: [SP.x, 1.4, SP.z], tr: 60, go: () => { X.AU.sfx('ui'); X.openShop('buy', 'spell'); },
+          card: () => { const I = genInfo(); return I ? `<b>Hourglass Spell</b><span class="sc-price${I.alone && X.wallet.canPay(I.spell) ? '' : ' short'}">\ud83d\udc1a ${I.spell.toLocaleString()}</span><small>${I.alone ? `skips ahead to ${esc(I.next)} \u00b7 only when you are alone on the island` : 'it will not take while family are on the island'}</small>` : ''; } });
+        /* crab pots stacked by the door */
+        for (const [dx, y, dz] of [[-.43, .27, 0], [.43, .27, .05], [0, .8, .02]]) { const x = PT.x + dx, z = PT.z + dz; A(Cy(.38, .38, .5, 10), '#b08a5a', x, y, z, { rx: PI / 2 })(Cy(.13, .13, .52, 8), '#3a2a1a', x, y, z, { rx: PI / 2 }); for (const e of [-.2, 0, .2]) A(To(.385, .028, 12), '#4a4a54', x, y, z + e); }
+        A(To(.2, .055, 10), '#e8dcc0', PT.x + .05, 1.21, PT.z, { rx: PI / 2 })(Sp(.13, 8, 6), '#e8483a', PT.x + .78, .13, PT.z + .3)(Sp(.131, 8, 6), '#fffaf0', PT.x + .78, .1, PT.z + .3, { sy: .5 });
+        box(PT.x, PT.z, .88, .42); lb('Crab pots', PT.x, 1.72, PT.z, { h: .28 });
+        pts.push({ x: PT.x, z: PT.z - 1.0, r: 1.2, label: 'Buy', tap: [PT.x, .7, PT.z], tr: 56, go: () => { X.AU.sfx('ui'); X.openShop('buy', 'pot'); },
+          card: () => { const I = genInfo(); if (!I) return ''; return `<b>Crab pots</b>${I.potCost != null ? `<span class="sc-price${X.wallet.canPay(I.potCost) ? '' : ' short'}">\ud83d\udc1a ${I.potCost.toLocaleString()}</span>` : ''}<i class="sc-own">you own ${I.potN} of ${I.potMax}</i>${I.potNeed ? `<small>More pots need ${I.potNeed}.</small>` : I.potCost != null ? '<small>drop one in any water and see what crawls in</small>' : ''}`; } });
+        /* the sleepy stove with its kettle, and a basket of logs */
+        A(Cy(.48, .54, 1.0, 12), '#3a3a42', ST.x, .78, ST.z)(Cy(.56, .56, .08, 12), '#2a2a30', ST.x, 1.32, ST.z)(Cy(.4, .5, .12, 12), '#2a2a30', ST.x, .26, ST.z)(Cy(.13, .13, 3.0, 8), '#2a2a30', ST.x, 2.85, ST.z)(Sp(.17, 8, 6), '#c8603e', ST.x + .1, 1.49, ST.z + .08, { sy: .8 })(Co(.04, .2, 5), '#c8603e', ST.x + .3, 1.53, ST.z + .08, { rz: -1.1 })(To(.1, .015, 8, PI), '#3a3a42', ST.x + .1, 1.6, ST.z + .08);
+        for (let i = 0; i < 3; i++) { const a = i * 2.1 + .5; A(Cy(.05, .06, .26, 5), '#2a2a30', ST.x + Math.cos(a) * .4, .13, ST.z + Math.sin(a) * .4); }
+        GL(Bx(.4, .3, .05), '#ff9a3a', ST.x + .1, .74, ST.z + .5, { ry: .2 })(Bx(.26, .16, .06), '#ffd070', ST.x + .1, .7, ST.z + .51, { ry: .2 }); for (let i = 0; i < 3; i++) A(Bx(.035, .32, .07), '#2a2a30', ST.x - .02 + i * .13, .74, ST.z + .52, { ry: .2 });
+        A(Cy(.36, .28, .42, 10), '#b88858', ST.x + .25, .21, ST.z - 1.2); for (let i = 0; i < 4; i++) A(Cy(.1, .1, .62, 7), i % 2 ? '#8a6240' : '#a8784a', ST.x + .13 + i * .09, .48 + (i % 2) * .08, ST.z - 1.2, { rz: PI / 2 - .3 + i * .2, ry: i * .7 });
+        box(ST.x, ST.z, .62, .62); box(ST.x + .25, ST.z - 1.2, .4, .4);
+        /* the left wall: a cupboard with shelves of rope, tins and lanterns over it */
+        A(Bx(.8, .95, 3.4), '#c89a64', -5.58, .475, -2.1)(Bx(.9, .07, 3.5), '#8a5a34', -5.56, .98, -2.1); for (let i = 0; i < 4; i++) A(Bx(.03, .7, .74), '#a87a4a', -5.17, .48, -3.38 + i * .85)(Sp(.035, 6, 5), '#e8b040', -5.14, .55, -3.1 + i * .85);
+        for (const y of [1.75, 2.6, 3.45]) { A(Bx(.44, .08, 3.4), '#8a5a34', -5.76, y, -2.1); for (let i = 0; i < 7; i++) { const z = -3.55 + i * .48, c = CLOTH[(i * 7 + Math.round(y * 3)) % 12], k = (i + Math.round(y * 2)) % 4;
+          if (k === 0) A(To(.15, .05, 10), '#e8dcc0', -5.74, y + .21, z, { ry: PI / 2 });
+          else if (k === 1) A(Cy(.12, .12, .28, 8), c, -5.74, y + .18, z);
+          else if (k === 2) { A(Cy(.1, .12, .06, 6), '#3a3a42', -5.74, y + .07, z)(Co(.13, .1, 6), '#3a3a42', -5.74, y + .4, z); GL(Cy(.09, .09, .26, 6), '#ffe2a0', -5.74, y + .23, z); }
+          else A(Bx(.26, .2 + (i % 2) * .12, .3), c, -5.74, y + .14 + (i % 2) * .06, z); } }
+        A(Sp(.2, 8, 6), '#6fb89a', -5.55, 1.2, -3.3)(Sp(.16, 8, 6), '#5a9ad0', -5.5, 1.16, -2.85)(Cy(.16, .2, .3, 8), '#b0704a', -5.55, 1.16, -.9)(Sp(.2, 7, 5), '#5a9a3a', -5.55, 1.42, -.9);
+        box(-5.58, -2.1, .46, 1.78);
+        /* the right wall: a tall shelf of sweet jars and tins, a life ring, an oar, sacks and a crate */
+        A(Bx(.1, 2.7, 2.4), '#7a5234', 5.9, 1.35, .3)(Bx(.5, .1, 2.5), '#8a5a34', 5.72, 2.72, .3)(Bx(.5, .5, 2.4), '#c89a64', 5.72, .25, .3); for (const sz of [-1, 1]) A(Bx(.46, 2.7, .08), '#8a5a34', 5.74, 1.35, .3 + sz * 1.2);
+        for (const y of [.5, 1.25, 2.0]) { A(Bx(.46, .07, 2.36), '#8a5a34', 5.74, y, .3); for (let i = 0; i < 5; i++) { const z = -.62 + i * .46, c = CLOTH[(i * 5 + Math.round(y * 4)) % 12];
+          if ((i + Math.round(y * 4)) % 2) { GS(Cy(.15, .15, .32, 8), null, 5.72, y + .2, z); A(Cy(.12, .12, .05, 8), c, 5.72, y + .39, z); for (let k = 0; k < 5; k++) A(Sp(.05, 5, 4), CLOTH[(k * 3 + i) % 12], 5.72 + Math.cos(k * 2.2) * .06, y + .1 + k * .05, z + Math.sin(k * 2.2) * .06); }
+          else A(Cy(.13, .13, .3, 8), c, 5.72, y + .19, z)(Cy(.135, .135, .06, 8), '#fffaf0', 5.72, y + .19, z); } }
+        box(5.72, .3, .36, 1.3);
+        A(To(.36, .11, 14), '#fffaf0', 5.88, 3.3, -2.0, { ry: PI / 2 }); for (let i = 0; i < 4; i++) A(To(.36, .115, 4, .5), '#e8483a', 5.88, 3.3, -2.0, { ry: PI / 2, rz: i * PI / 2 + .55 });
+        A(Bx(.08, 3.0, .12), '#c89a64', 5.88, 2.3, 2.3, { rx: .35 })(Bx(.06, .8, .3), '#e8604c', 5.88, 3.55, 2.8, { rx: .35 });
+        A(Sp(.44, 9, 7), '#e8dcc0', 5.2, .36, 2.5, { sy: .85 })(Sp(.4, 9, 7), '#dccfae', 5.3, .34, 3.3, { sy: .85 })(Co(.12, .2, 6), '#e8dcc0', 5.2, .78, 2.5)(Co(.11, .18, 6), '#dccfae', 5.3, .72, 3.3)(Bx(.6, .6, .6), '#c89a64', 4.55, .3, 3.75, { ry: .2 })(Bx(.64, .07, .64), '#8a6240', 4.55, .6, 3.75, { ry: .2 });
+        box(5.15, 2.95, .6, .85);
+        /* a round table of odds and ends in the middle of the floor */
+        A(Cy(.78, .78, .08, 14), '#c89a64', TB.x, .74, TB.z)(Cy(.14, .34, .72, 8), '#8a6240', TB.x, .36, TB.z)(Cy(.5, .5, .04, 12), '#c8443a', TB.x, .79, TB.z);
+        for (let i = 0; i < 6; i++) { const r = i < 3 ? 0 : 1, k = i < 3 ? i : i - 3; A(Cy(.1, .1, .2, 8), CLOTH[(i * 5 + 1) % 12], TB.x - .42 + k * .21 + r * .105, .91 + r * .2, TB.z + .2)(Cy(.105, .105, .05, 8), '#fffaf0', TB.x - .42 + k * .21 + r * .105, .91 + r * .2, TB.z + .2); }
+        A(Sp(.16, 8, 6), '#d8b078', TB.x + .4, .96, TB.z - .2)(Cy(.12, .15, .06, 6), '#3a3a42', TB.x - .2, .84, TB.z - .3)(Co(.16, .12, 6), '#3a3a42', TB.x - .2, 1.24, TB.z - .3)(To(.08, .012, 8), '#3a3a42', TB.x - .2, 1.34, TB.z - .3); GL(Cy(.11, .11, .32, 6), '#ffe2a0', TB.x - .2, 1.03, TB.z - .3);
+        box(TB.x, TB.z, .72, .72);
+        /* nets and glass floats slung along the back wall, a rug */
+        for (let i = 0; i < 6; i++) { const cx = -5 + i * 2; for (const [r, dy] of [[1.0, 0], [.72, .02], [.42, .04]]) A(To(r, .018, 12, PI), '#d8cfae', cx, 4.3 + dy, z0 + .3 + dy * 2, { rz: PI }); for (let k = 1; k < 5; k++) { const a = PI + k * PI / 5; A(Bx(.016, .62, .016), '#d8cfae', cx + Math.cos(a) * .72, 4.3 + Math.sin(a) * .72, z0 + .32, { rz: a + PI / 2 }); }
+          A(Sp(.13, 8, 6), ['#6fb89a', '#5a9ad0', '#e8b040'][i % 3], cx - 1, 4.22, z0 + .34); }
+        A(Bx(4.6, .03, 2.6), '#c8443a', .2, .015, 1.45)(Bx(4.2, .035, 2.2), '#f6e6b4', .2, .017, 1.45)(Bx(3.6, .04, 1.6), '#3f7a6a', .2, .02, 1.45)(Bx(2.6, .045, .7), '#f6e6b4', .2, .022, 1.45);
+        /* everything of glass in one see-through mesh: the dome, the hourglass, the sweet jars, the bottle */
+        { const gm = new T.Mesh(GS.geo(), new T.MeshBasicMaterial({ color: '#e4f8ff', transparent: true, opacity: .2, depthWrite: false })); gm.renderOrder = 7; R.scene.add(gm); }
+        let was = false;
+        return { windows: [[wx, wy, z0 + .03, ww, wh, 'harbour']], tick(dt, tt) {
+          if (R.glow) R.glow.material.color.setScalar(.88 + Math.sin(tt * 2.1) * .06 + Math.sin(tt * 7.3) * .03);   /* a slow, sleepy flicker */
+          const sg = R.spellGlow; if (sg) { const k = 1 + Math.sin(tt * 1.7) * .12; sg.scale.setScalar(1.75 * k); sg.material.opacity = .62 + Math.sin(tt * 2.9) * .16; }
+          const ui = X.uiOpen(); if (was && !ui) { R.checkAt = 0; R.near = 0; } was = ui; } };   /* a sheet has closed: the name card and the price cards are read afresh */
+      },
+      layout(R, S, items, t) { const I = genInfo(); paintWanted(R); if (!I) return;
+        S.tags.push({ it: { price: I.bait, meets: true }, st: 'price', x: BR.x, y: .42, z: BR.z + .5, s: .9, rx: -.12 });
+        S.tags.push({ it: { price: I.spell, meets: I.alone }, st: 'price', x: SP.x, y: .3, z: SP.z + .63, s: .9, rx: -.2 });
+        S.tags.push(I.potCost != null ? { it: { price: I.potCost, meets: true, owned: I.potN }, st: 'price', x: PT.x, y: .3, z: PT.z + .5, s: .95, rx: -.2 } : { st: 'yours', x: PT.x, y: .3, z: PT.z + .5, s: .95, rx: -.2 });
+      } };
+  }
+
   const WS_TRI = 40000;   /* the most triangles the Workshop's stood pieces may add up to (the room stays under about 55,000 in all) */
   const ROOM_DEF = { tackle: tackleDef, tailor: tailorDef, workshop: workshopDef };
   const ROOM_SAY = { tackle: 'in the Tackle Shop', tailor: 'at the Tailor', workshop: 'in the Workshop' };
@@ -873,6 +1039,7 @@
     if (!X.addRoom || !T) return;
     for (const id in E().SHOPS) { if (!ROOM_DEF[id]) continue;
       X.addRoom(RID(id), { place: 'shop', area: RID(id), status: ROOM_SAY[id], out: () => { const B = window.NNBuildings, d = B && B.doors && B.doors[id], p = X.Wd.place(E().SHOPS[id].place); return d || (p && (p.door || p)) || X.Wd.SPOTS.plaza; }, build: () => (ROOMS[id] = shell(id, ROOM_DEF[id]())) }); }
+    X.addRoom(RID('general'), { place: 'shop', area: RID('general'), status: 'in Barnaby\u2019s General Store', out: () => { const B = window.NNBuildings, d = B && B.doors && B.doors.general, p = X.Wd.SPOTS.shop; return d || (p && (p.door || p)) || X.Wd.SPOTS.plaza; }, build: () => (ROOMS.general = shell('general', generalDef())) });
     X.on('roomtap', (cx, cy) => { const R = G.interior; if (!R || R.kind !== 'shop' || !R.pick || G.view) return; const p = R.pick(cx, cy); if (p) p.go(); });
     X.on('shop', (what, key) => { if (what !== 'bought') return; const it = item(key); if (it && (it.type !== 'decor' || it.once)) markSold(key); const R = G.interior; if (R && R.kind === 'shop') R.checkAt = 0; });
     X.on('room', id => { if (!id || String(id).indexOf('shop:') !== 0) card('', ''); });

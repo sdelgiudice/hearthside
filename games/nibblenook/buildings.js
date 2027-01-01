@@ -180,6 +180,8 @@
   function lumber(P, dx, dz, ry = .3) { for (let i = 0; i < 4; i++) P('wood', Bx(2.0, .1, .32), dx + (i % 2) * .08, .1 + i * .11, dz + ((i * 7) % 3 - 1) * .05, i % 2 ? '#e0c08a' : '#d0a870', ry + (i % 2) * .06); P('flat', Bx(.5, .34, .04), dx, .76, dz, '#e8604c'); P('trunk', Cy(.03, .03, .9, 4), dx - .22, .5, dz); }
   const landNear = (x, z, tries) => { for (const [dx, dz] of tries) { const px = x + dx, pz = z + dz; if (!W.waterAt(px, pz) && !W.blocked(px, pz) && W.H(px, pz) > .25) return [dx, dz]; } return null; };
 
+  /* Barnaby's General Store ('general', room 'shop:general'): where the store stands beside his old stall (offsets from SPOTS.shop), its size, and its door */
+  const GEN = { ax: 5.3, az: -.2, w: 6.6, d: 4.8, door: -.9 };
   function extras() {
     if (extrasDone) return; extrasDone = true; const S = W.SPOTS, k = KIT;
     TXP = boardTex(['A family project', 'coming later'], '#ffe9a8', '#7a5a1a'); TXG = boardTex(['Room to grow', 'one day…'], '#e8e4ff', '#4a3a7a');
@@ -196,6 +198,25 @@
       P('stone', Bx(1.5, .16, .8), 0, .06, 3.0, '#e4dccb'); P('stone', Bx(1.5, .3, .5), 0, .14, 2.7, '#e4dccb');
       P('wood', Bx(.05, 1.1, .05), .9, top + .75, -.6, DARK); P('wood', Bx(.5, .36, .04), .9, top + 1.3, -.58, '#fff8ea', 0, 1, 1, 1, -.2); P('wood', Cy(.34, .34, .5, 10), -.9, top + .45, -.5, '#c89a64'); P('flat', Cy(.36, .36, .04, 10), -.9, top + .72, -.5, '#fff6e4');   // a music stand and a drum
       for (const sx of [-1, 1]) for (let j = 0; j < 2; j++) { const x = sx * (4.4 + j * 0), z = 2.2 + j * 2.4; P('wood', Bx(1.6, .1, .44), x, .46, z, '#c89a64', sx * -.5); for (const e of [-.6, .6]) P('wood', Bx(.1, .44, .4), x + Math.cos(sx * .5) * e, .22, z + Math.sin(sx * .5) * e, '#8a6240', sx * -.5); P.hit(x, z, .7); }   // benches for the audience
+    } catch (e) { console.error(e); }
+
+    /* Barnaby's General Store: the world draws his old round stall (the selling hatch under the straw roof); the store
+       proper is built on to its east side here, with the door you walk in by. Everything is placed from SPOTS.shop. */
+    try { const s = S.shop, g = GEN, P = frame(s.x + g.ax, s.z + g.az), b = shell(P, g, { h: 3.0, rh: 1.7, roof: 'side', wall: '#ecd2a4', roofCol: '#c8603e', trim: '#7a4a28', skirt: '#8a5a3a', over: .5 }), zf = b.zf, w = g.w;
+      doorAt(P, g.door, zf, 1.25, 2.15, '#3f7a6a', { pane: 1 }); awning(P, g.door, 2.6, zf, 2.0, 1.0, '#e0704a', '#fff6e4', 5);
+      windowAt(P, 1.55, 1.6, zf, 1.9, 1.25, { box: 2, bar: '#7a4a28' }); windowAt(P, w / 2, 1.55, -.2, 1.3, 1.0, { ry: PI / 2, shut: '#3f7a6a' });
+      for (const [x, y, c] of [[.95, 1.22, '#e8604c'], [1.35, 1.18, '#4a7ac8'], [1.75, 1.24, '#f0c040'], [2.15, 1.19, '#8cbf7a']]) P('flat', Cy(.11, .11, .3, 7), x, y, zf + .1, c);   // tins in the window
+      /* outside: a barrel of brooms and nets, stacked crab pots, crates, a sack, a hanging lantern */
+      barrel(P, 3.0, zf + .55, 1.05); for (let i = 0; i < 3; i++) P('wood', Cy(.025, .03, 1.5, 5), 2.95 + i * .1, 1.15, zf + .5 + (i % 2) * .08, i % 2 ? '#c89a64' : '#e0c08a', 0, 1, 1, 1, .12 - i * .1, (i - 1) * .1); P('flat', To(.2, .025, 10), 3.05, 1.9, zf + .55, '#d8e8e0', 0, 1, 1, 1, .3);
+      for (const [x, y, z] of [[-2.85, .28, zf + .5], [-2.45, .28, zf + 1.0], [-2.7, .82, zf + .72]]) { P('wood', Cy(.34, .34, .5, 10), x, y, z, '#b08a5a'); for (const e of [-.22, .22]) P('flat', To(.345, .03, 10), x, y + e, z, '#4a4a54', 0, 1, 1, 1, PI / 2); P('flat', Cy(.12, .12, .52, 8), x, y, z, '#3a2a1a'); }
+      P('flat', To(.18, .05, 10), -2.7, 1.12, zf + .72, '#e8dcc0', 0, 1, 1, 1, PI / 2);
+      crate(P, w / 2 + .75, zf - .4, .75, .25); crate(P, w / 2 + .8, zf - .35, .5, -.3, .75, '#d8b070'); P('flat', Sp(.36, 8, 6), w / 2 + .7, .3, zf + .55, '#e8dcc0', 0, 1, .85, .9); P('flat', Co(.12, .2, 6), w / 2 + .7, .66, zf + .55, '#e8dcc0');
+      P.hit(3.0, zf + .55, .45); P.hit(-2.65, zf + .72, .7); P.hit(w / 2 + .75, zf - .3, .6); P.hit(w / 2 + .7, zf + .55, .4);
+      P('wood', Bx(.08, .08, .5), g.door - 1.25, 2.35, zf + .25, DARK); P('lamp', Bx(.22, .3, .22), g.door - 1.25, 2.08, zf + .45); P('flat', Co(.2, .14, 4), g.door - 1.25, 2.3, zf + .45, '#4a3020', PI / 4);
+      chimney(P, 1.6, b.top + .55, -.8, 1.3, '#b8a898');
+      /* a wooden fish over the door, and the name */
+      P('flat', Sp(.3, 10, 7), g.door, 3.02, zf + .72, '#f0a040', 0, 1.7, .7, .3); P('flat', Co(.24, .4, 4), g.door - .66, 3.02, zf + .72, '#f0a040', 0, 1, 1, .3, 0, -PI / 2); P('flat', Sp(.05, 6, 5), g.door + .3, 3.07, zf + .82, '#2a1a14');
+      nameBoard(P, 'General Store', 1.55, 2.75, zf + .2, 2.7, '#f6e6b4', '#7a4a28');
     } catch (e) { console.error(e); }
 
     /* the Project Board by the Town Hall: a little roof and pinned plans on the world's board */
@@ -399,7 +420,8 @@
   const SHOP_DOOR = { tackle: 0, tailor: -1.7, workshop: -1.2 };   // where each shop's door is along its front wall (see BUILD above)
   const doors = {}, INSIDE = {};
   const roomOf = key => 'shop:' + key;
-  function placeDoors() { for (const key in SHOP_DOOR) { const s = W.SPOTS[key]; if (s) doors[key] = { x: s.x + SHOP_DOOR[key], z: s.z + s.d / 2 + .25 }; } }
+  function placeDoors() { for (const key in SHOP_DOOR) { const s = W.SPOTS[key]; if (s) doors[key] = { x: s.x + SHOP_DOOR[key], z: s.z + s.d / 2 + .25 }; }
+    const s = W.SPOTS.shop; if (s && extrasDone) doors.general = { x: s.x + GEN.ax + GEN.door, z: s.z + GEN.az + GEN.d / 2 + .25 }; }
   const canEnter = key => !!(doors[key] && X.rooms && X.rooms[roomOf(key)] && X.goRoom && (!X.welcomed || X.welcomed()));
   function goIn(key) { if (canEnter(key)) X.goRoom(roomOf(key)); }
   /* a fresh model of a greeter for a shop room (the room owns it), and talking to it there */

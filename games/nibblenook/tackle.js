@@ -191,7 +191,7 @@
     h += '<div class="sec">🎣 Lure</div>';
     h += s.lures.length ? '<div class="tkgrid">' + LURES.filter(l => s.lures.includes(l.id)).map(l => card(l, s.lure === l.id, 'tklure')).join('') + '</div>'
       + '<p class="small dim">A lure leans the odds toward some fish and a little away from the rest. It never brings a fish that is not out.</p>'
-      : '<p class="small dim">No lures yet. Barnaby keeps a few under the counter: look for Lures in his shop.</p>';
+      : '<p class="small dim">No lures yet. Bramble keeps them in a drawer at the Tackle Shop.</p>';
     h += `<div class="sec">🎐 Charm <small class="tkcount">${s.charms.length} of ${CHARMS.length} found</small></div>`;
     h += '<div class="tkgrid">' + CHARMS.filter(c => s.charms.includes(c.id)).map(c => card(c, s.charm === c.id, 'tkcharm')).join('') + '</div>';
     if (s.charms.length < CHARMS.length) h += '<p class="small dim">Charms are never sold. They turn up as prizes all over the island, and for catching lots of fish.</p>';

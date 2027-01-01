@@ -68,6 +68,9 @@
   const NNNet = window.NNNet = {
     status: 'off', onChat: null,
     openChat() { if (hub && hub.openChat) { hub.openChat(); return true; } return false; },
+    /* the laptop chat dock types straight into the hub's chat */
+    canSay() { return !!(hub && typeof hub.say === 'function'); },
+    say(text) { if (hub && typeof hub.say === 'function') { try { hub.say(String(text).slice(0, 90)); return true; } catch (e) {} } return false; },
     start(info) { me = info; return startHub() || startLocal(); },
     /* call every frame with where you are */
     send(state) {

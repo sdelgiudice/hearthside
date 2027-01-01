@@ -141,7 +141,7 @@
   function places() {
     if (placeList) return placeList; const S = NNWorld.SPOTS, ST = DATA().STANDINS || {}, L = [];
     const add = (k, i, n, pr, at) => { const s = at || S[k]; if (s && typeof s.x === 'number') L.push({ x: s.x, z: s.z, i, n: (ST[k] && ST[k].label) || n, pr }); };
-    add('shop', '🐚', 'Shop', 1); add('museum', '🏛️', 'Museum', 1); add('nook', '🏠', 'Your nook', 1); add('point', '🗼', 'Lighthouse', 1);
+    add('shop', '🐚', 'General Store', 1); add('museum', '🏛️', 'Museum', 1); add('nook', '🏠', 'Your nook', 1); add('point', '🗼', 'Lighthouse', 1);
     if (S.aqua) add('aqua', '🐟', 'Family Aquarium', 1, { x: S.aqua.door ? S.aqua.door.x : S.aqua.x, z: S.aqua.z });
     add('hall', '🏤', 'Town Hall', 1.2); add('board', '📌', 'Notices', 2); add('tackle', '🎣', 'Tackle Shop', 2); add('bank', '🏦', 'Bank', 2); add('inn', '☕', 'Inn & Café', 2); add('booth', 'ℹ️', 'Info Booth', 2);
     add('tailor', '🧵', 'Tailor', 2); add('workshop', '🪑', 'Workshop', 2); add('ferry', '⛴️', 'Ferry Dock', 2); add('teaHut', '🍵', 'Tea Hut', 3); add('projectBoard', '📋', 'Project Board', 3.4);

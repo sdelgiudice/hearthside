@@ -1073,7 +1073,7 @@
       capParts.push({ geo: new THREE.ConeGeometry(3.6 * .72, 2.4 * .72, 10), m: M4(s.x, y + 3.6 + 1.2 * .28 + .07, s.z, .2) }, { geo: new THREE.BoxGeometry(3.7, .1, 1.5), m: M4(s.x, y + 2.42, s.z + 3.0, 0, 1, 1, 1, .25) });
       add(new THREE.BoxGeometry(3.4, 1.0, .9), woodM, s.x, y + .5, s.z + 2.9);
       const aw = add(new THREE.BoxGeometry(3.8, .1, 1.6), lam({ color: '#e0704a' }), s.x, y + 2.35, s.z + 3.0); aw.rotation.x = .25;
-      sign(s.x, y + 2.9, s.z + 2.65, 'Shells & Lines', '#f6e6b4', '#7a4a28');
+      sign(s.x, y + 2.9, s.z + 2.65, 'Sell here', '#f6e6b4', '#7a4a28');
       for (const [dx, c] of [[-1.1, '#f2a35e'], [-.4, '#9fd6f0'], [.5, '#8cbf7a'], [1.2, '#e8604c']]) add(new THREE.BoxGeometry(.4, .3, .4), lam({ color: c }), s.x + dx, y + 1.15, s.z + 2.9);
       COLLIDERS.push({ x: s.x, z: s.z, r: 2.8 }, { x: s.x - 1.2, z: s.z + 2.9, r: .6 }, { x: s.x + 1.2, z: s.z + 2.9, r: .6 }, { x: s.x, z: s.z + 2.9, r: .6 }); }
     // --- museum: a stone hall with columns and a pediment, a red roof, and a glass dome over the Rotunda with a fish weathervane
