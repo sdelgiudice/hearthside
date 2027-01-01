@@ -576,16 +576,17 @@
     R.outTag = X.A.label('Way out \u25bc', { h: .34 }); scene.add(R.outTag);
     R.tags = tagSheet(); scene.add(R.tags.mesh); R.tags.mesh.renderOrder = 4;
     const q = {};
-    /* An upright phone: the room's depth runs down the screen's height. The camera comes closer than a view of the whole room
-       (c.near of that distance; pinching out goes as far as the whole room, never further), keeps the top of the back wall
-       under the clock and the front edge of the floor at the bottom of the screen, and between those two stops follows you
-       along the room's depth and across its width. Nothing is ever shown beyond the floor's front edge. */
+    /* An upright phone (retuned in the nineteenth pass: the owner found the close keyhole view much too tight). The camera
+       stands far enough back to show c.see metres of the room's width (most of a small shop, well over half of the Workshop),
+       so the whole depth of the room is in the picture with room to spare; the room sits in the upper middle of the screen,
+       above the thumbs, and the view slides across the width as you walk. Turning, tilting and zooming in or out from here
+       are the game's shared look controls (game.js G.lk), which ride on top of this shot. */
     const UP = { top: h + .22, lipY: -.7, lipZ: z1 + .3, ty: 1.1 };
     const camUp = () => { const ta = Math.tan(X.cam.fov * PI / 360), ih = innerHeight, asp = innerWidth / ih, p = c.pu, sp = Math.sin(p), cp = Math.cos(p);
       const kt = 1 / Math.tan(p - Math.atan((1 - 2 * Math.min(.08, 38 / ih)) * ta)), kb = 1 / Math.tan(p + Math.atan((1 - 2 * Math.min(.05, 40 / ih)) * ta));
-      const dFit = ((UP.lipZ - z0 + UP.top * kt - UP.lipY * kb) / (kt - kb) - UP.ty) / sp, dd = dFit * Math.min(1, c.near * clamp(G.camD / 24, .72, 2)), hc = UP.ty + sp * dd, back = cp * dd;
-      const tzMax = UP.lipZ + (hc - UP.lipY) * kb - back, tzMin = Math.min(tzMax, z0 + (hc - UP.top) * kt - back), half = ta * dd * asp, lim = Math.max(0, w / 2 + .45 - half);
-      q.yaw = 0; q.pitch = p; q.d = dd; q.tx = clamp(G.px, -lim, lim); q.ty = UP.ty; q.tz = clamp(G.pz - c.lead, tzMin, tzMax);
+      const dFit = ((UP.lipZ - z0 + UP.top * kt - UP.lipY * kb) / (kt - kb) - UP.ty) / sp, dd = Math.max(dFit * c.near, Math.max(c.see || 0, Math.min(w + .3, 15)) / (2 * ta * asp)), hc = UP.ty + sp * dd, back = cp * dd;
+      const tzMax = UP.lipZ + (hc - UP.lipY) * kb - back, tzTop = z0 + (hc - UP.top) * kt - back, tzMin = Math.min(tzMax, tzTop), half = ta * dd * asp, lim = Math.max(0, w / 2 + .45 - half);
+      q.yaw = 0; q.pitch = p; q.d = dd; q.tx = clamp(G.px, -lim, lim); q.ty = UP.ty; q.tz = tzTop > tzMax ? tzMax + (tzTop - tzMax) * .36 : clamp(G.pz - c.lead, tzMin, tzMax);   /* the whole depth fits: the room rests above the middle of the screen */
       /* the way out stays in sight: when the door has slid off the bottom of the screen its label waits at the bottom edge, and when it is off to one side an arrow points that way */
       const tg = R.outTag; if (tg && R.exit) { const zc = q.tz + back, zv = zc - (hc - .3) / Math.tan(p + Math.atan((1 - 2 * Math.min(.3, 150 / ih)) * ta)), hw = Math.max(.4, ta * asp * Math.hypot(hc, zc - zv) - 1.25);
         const hz = R.exit.z + 1.1, dx = R.exit.x - q.tx, side = dx < -hw - 1.6 ? -1 : dx > hw + 1.6 ? 1 : 0, low = q.tz > tzMax - .9, tz2 = low && !side ? hz : Math.min(hz - (side ? 1.5 : 0), zv), tx2 = clamp(R.exit.x, q.tx - hw, q.tx + hw);
@@ -594,7 +595,7 @@
         use.position.x += (tx2 - use.position.x) * k; use.position.z += (tz2 - use.position.z) * k; }
       return q; };
     R.cam = port => { if (port) return camUp(); if (R.outUse) { const tg = R.outTag; tg.position.x = R.exit.x; tg.position.z = R.outHome; tg.visible = true; if (R.outSide) R.outSide[0].visible = R.outSide[1].visible = false; R.outUse = null; }
-      const fov = X.cam.fov * PI / 360, zk = clamp(G.camD / 24, .78, 1.3), dd = c.dl * zk, half = Math.tan(fov) * dd * (innerWidth / innerHeight), lim = Math.max(0, w / 2 + .8 - half);
+      const fov = X.cam.fov * PI / 360, dd = c.dl, half = Math.tan(fov) * dd * (innerWidth / innerHeight), lim = Math.max(0, w / 2 + .8 - half);
       q.yaw = 0; q.pitch = c.pl; q.d = dd; q.tx = clamp(G.px, -lim, lim); q.ty = 1.1; q.tz = clamp(c.tz + G.pz * .6, z0 * .6, z1 * .6); return q; };
     const all = () => R.S ? pts.concat(R.S.pts) : pts;
     const nearest = (px, pz) => { let best = null, bd = 1e9; for (const p of all()) { const dd = Math.hypot(px - p.x, pz - p.z); if (dd < p.r && dd - (p.pri || 0) < bd) { bd = dd - (p.pri || 0); best = p; } } return best; };
@@ -643,7 +644,7 @@
     const CAB = { x: -3.1, z: .1, w: 3.5, d: 1.0, h: .95 }, TB = { x: 3.3, z: 1.0, w: 3.0, d: 1.1, h: .82 }, RK = { x: -3.6, w: 3.9 }, ST = { x: -5.05, z: 2.5 };
     return { w: W, d: D, h: H, bg: '#17110c', sky: '#fff0d8', gnd: '#7a6a5a', trim: '#f4f8fa', beam: '#3f6fb0', mat: '#3f6fb0', mat2: '#f4f8fa',
       floor: t.ctex(256, 256, boards('#b98a58', 'rgba(70,40,18,.5)', 6, true), true), fr: 4.5, wall: t.ctex(256, 256, boards('#cfe6ee', 'rgba(60,100,130,.34)', 8, false), true), wr: 4,
-      dl: 16.5, pl: .5, tz: -.9, pu: .8, near: .96, lead: 1.2, sign: [-2.9, 3.55], keeper: [3.9, -3.75, -1.55], book: [2.45, 1.1, -2.6, -1.55],
+      dl: 16.5, pl: .5, tz: -.9, pu: .8, near: .96, see: 7.8, lead: 1.2, sign: [-2.9, 3.55], keeper: [3.9, -3.75, -1.55], book: [2.45, 1.1, -2.6, -1.55],
       dress(A, GL, R, t, box) { const { Bx, Cy, Sp, Co, To } = t;
         /* the rod rack */
         A(Bx(RK.w, 3.5, .1), '#7a5234', RK.x, 2.2, z0 + .06)(Bx(RK.w + .2, .14, .26), '#5a3a22', RK.x, 1.0, z0 + .17)(Bx(RK.w + .2, .14, .22), '#5a3a22', RK.x, 3.5, z0 + .15)(Bx(RK.w + .3, .16, .16), '#5a3a22', RK.x, 4.0, z0 + .1);
@@ -722,7 +723,7 @@
       floor: t.ctex(256, 256, boards('#d9a865', 'rgba(110,60,20,.42)', 8, true), true), fr: 4,
       wall: t.ctex(256, 256, (g, s) => { g.fillStyle = '#f6d6e2'; g.fillRect(0, 0, s, s); for (let i = 0; i < 8; i++) { g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(i * 32 + 12, 0, 8, s); }
         for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const px = x * 32 + (y % 2 ? 16 : 0), py = y * 32 + 16; g.fillStyle = (x + y) % 3 ? '#e79ab8' : '#fffaf0'; g.beginPath(); g.arc(px, py, 3.2, 0, 7); g.fill(); g.fillStyle = 'rgba(138,90,184,.5)'; g.fillRect(px - 1, py - 9, 2, 5); } }, true), wr: 4,
-      hole: { x0: MX - 1.1, x1: MX + 1.1, y0: .3, y1: 3.4 }, dl: 16.5, pl: .52, tz: -.5, pu: .8, near: .9, lead: 1.2, sign: [-2.5, 3.9], keeper: [4.4, -4.15, -1.95], book: [2.95, 1.1, -3.0, -1.95],
+      hole: { x0: MX - 1.1, x1: MX + 1.1, y0: .3, y1: 3.4 }, dl: 16.5, pl: .52, tz: -.5, pu: .8, near: .9, see: 8.6, lead: 1.2, sign: [-2.5, 3.9], keeper: [4.4, -4.15, -1.95], book: [2.95, 1.1, -3.0, -1.95],
       dress(A, GL, R, t, box) { const { Bx, Cy, Sp, Co, To } = t, GOLD = '#e0b84a';
         /* the mirror corner: a gilt frame round a hole in the wall, and a small room behind it for your reflection */
         A(Bx(2.52, .18, .22), GOLD, MX, 3.49, z0 + .05)(Bx(2.52, .18, .22), GOLD, MX, .21, z0 + .05)(Sp(.24, 10, 7), GOLD, MX, 3.72, z0 + .05, { sz: .4 }); for (const s of [-1, 1]) A(Bx(.18, 3.4, .22), GOLD, MX + s * 1.18, 1.85, z0 + .05)(Sp(.12, 8, 6), GOLD, MX + s * 1.18, 3.6, z0 + .08);
@@ -789,7 +790,7 @@
     return { w: W, d: D, h: H, bg: '#18110b', sky: '#fff4dc', gnd: '#8a7050', trim: '#8a6240', beam: '#4a8a5a', mat: '#4a8a5a', mat2: '#f6e6b4',
       floor: t.ctex(256, 256, (g, s) => { boards('#e2c08c', 'rgba(110,70,30,.4)', 5, true)(g, s); for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(255,240,200,.5)'; g.fillRect(((i * 61) % 97) / 97 * s, ((i * 37) % 89) / 89 * s, 2, 2); } }, true), fr: 5,
       wall: t.ctex(256, 256, boards('#d8b584', 'rgba(90,55,25,.45)', 6, true), true), wr: 4.8,
-      dl: 19, pl: .6, tz: -.6, pu: .82, near: .88, lead: 1.2, sign: [-2.6, 5.5], keeper: [DESK.x, -5.35, -2.85], book: [7.0, 1.05, -3.95, -2.85],
+      dl: 19, pl: .6, tz: -.6, pu: .82, near: .88, see: 12, lead: 1.2, sign: [-2.6, 5.5], keeper: [DESK.x, -5.35, -2.85], book: [7.0, 1.05, -3.95, -2.85],
       dress(A, GL, R, t, box) { const { Bx, Cy, Sp, Co, To } = t;
         A(Bx(15.8, .06, 2.9), '#6a8a5a', -3.9, .03, z0 + 1.5)(Bx(15.4, .07, 2.5), '#8aa878', -3.9, .032, z0 + 1.5);
         /* Oakley's drawing desk and the tool board */

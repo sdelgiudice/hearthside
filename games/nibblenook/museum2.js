@@ -241,7 +241,8 @@
       scene, faded: true, doors: R.doors, spawn: sp1, spawns: { tunnel: sp1, shells: sp2 },
       bounds: { x0: -hw + .7, x1: hw - .7, z0: -hd + .8, z1: hd - .5 },
       colliders: [{ x0: POOL.x - 2.25, x1: POOL.x + 2.25, z0: POOL.z - 2.25, z1: POOL.z + 2.25 }, { x0: POOL.x - .4, x1: POOL.x + .8, z0: POOL.z - 3.2, z1: POOL.z - 2.2 }, { x0: POOL.x + 2.2, x1: 8.4, z0: POOL.z - 2.2, z1: POOL.z + 2 }],
-      cam: galCam({ W, tz: -.6, ty: 2.1, p: .2, d: 12.5, pp: .22, dp: 12.5, typ: 1.9 }),
+      look: { yaw: 1, zoomOut: 2.8 },
+      cam: galCam({ W, tz: -.6, ty: 2.1, p: .2, d: 12.5, pp: .22, dp: 21.5, typ: 1.9 }),
       stops: () => stops,
       refresh() {
         const s = S(), k = s.museum.join(); if (k === key) return; key = k;
@@ -365,7 +366,8 @@
       scene, faded: true, doors: R.doors, spawn: sp1, spawns: { deep: sp1, records: sp2 },
       bounds: { x0: -hw + .7, x1: hw - .7, z0: -hd + .8, z1: hd - .5 },
       colliders: [{ x0: -9.2, x1: -1.6, z0: -hd, z1: -2.95 }, { x0: TP.x - 1.8, x1: TP.x + 1.8, z0: TP.z - 1.8, z1: TP.z + 1.8 }],
-      cam: galCam({ W, tz: -.6, ty: 2.2, p: .24, d: 12.5, pp: .24, dp: 12.5, typ: 1.9 }),
+      look: { yaw: 1, zoomOut: 2.8 },
+      cam: galCam({ W, tz: -.6, ty: 2.2, p: .24, d: 12.5, pp: .24, dp: 21.5, typ: 1.9 }),
       stops: () => stops,
       refresh() {
         const s = S(), k = s.museumF.join() + '|' + Object.keys(s.finds).length; if (k === key) return; key = k;
@@ -504,7 +506,8 @@
       scene, faded: true, doors: R.doors, spawn: sp1, spawns: { shells: sp1, rotunda: sp2 },
       bounds: { x0: -hw + .7, x1: hw - .7, z0: -hd + .8, z1: hd - .5 },
       colliders: [{ x0: CX - 1.95, x1: CX + 1.95, z0: CZ - .7, z1: CZ + .7 }, { x0: 6.6, x1: 18.9, z0: -hd, z1: -hd + 1.7 }, { x0: -10.7, x1: -8.1, z0: 2.2, z1: 3 }, { x0: 8.1, x1: 10.7, z0: 2.2, z1: 3 }],
-      cam: galCam({ W, tz: -.4, ty: 2.5, p: .2, d: 12.5, pp: .22, dp: 12.5, typ: 2.0 }),
+      look: { yaw: 1, zoomOut: 5 },
+      cam: galCam({ W, tz: -.4, ty: 2.5, p: .2, d: 12.5, pp: .22, dp: 21.5, typ: 2.0 }),
       stops: () => stops,
       refresh() {
         const s = S(), jr = s.journal, caught = X.FISH.filter(f => jr[f.id] && jr[f.id].best > 0), dec = s.decor || {};
@@ -646,7 +649,8 @@
       scene, faded: true, doors: R.doors, spawn: sp1, spawns: { rotunda: sp1 },
       bounds: { x0: -hw + .7, x1: hw - .7, z0: -hd + .8, z1: hd - .5 },
       colliders: [{ x0: CX0 - .3, x1: CX0 + 14.3, z0: -hd, z1: -hd + .95 }, { x0: TR.x - 1.65, x1: TR.x + 1.65, z0: TR.z - 1.65, z1: TR.z + 1.65 }, { x0: PD.x - 1.45, x1: PD.x + 1.45, z0: PD.z - 1.45, z1: PD.z + 1.45 }, { x0: LOG.x - 1.2, x1: LOG.x + 1.2, z0: LOG.z - .55, z1: LOG.z + .55 }, { x0: 1.3, x1: 1.9, z0: -1.15, z1: -.65 }],
-      cam: galCam({ W, tz: -.2, ty: 2.5, p: .22, d: 13, pp: .1, dp: 12.5, typ: 2.9 }),
+      look: { yaw: 1, zoomOut: 2.8 },
+      cam: galCam({ W, tz: -.2, ty: 2.5, p: .22, d: 13, pp: .1, dp: 21.5, typ: 2.9 }),
       stops: () => stops,
       refresh() {
         const k = S().museumF.join(); if (k === key) return; key = k; paintCases();

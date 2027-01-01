@@ -468,7 +468,7 @@
       if (mom.k === 'bench' && X.me) { X.me.position.y -= .42; X.me.position.z -= .42; const L = X.me.userData.legs; if (L) for (const l of L) l.rotation.x = -1.45; }
       if (mom.t > 9 && cap && cap.classList.contains('on')) cap.classList.remove('on'); } }
 
-  window.NNBuildings = { WHO, greeters, POINTS, setTalk, setPlot, doors, keeper, talkInside, goIn, canEnter,
+  window.NNBuildings = { WHO, greeters, POINTS, setTalk, setPlot, doors, keeper, talkInside, goIn, canEnter, moment: () => !!mom,
     init(x) { X = x; G = X.G; if (!W || !KIT) return; try { placeGreeters(); placeDoors(); } catch (e) { console.error(e); if (window.NNSafe && NNSafe.oops) NNSafe.oops(e, 'buildings'); }
       try { plotProps(); } catch (e) { console.error(e); if (window.NNSafe && NNSafe.oops) NNSafe.oops(e, 'buildings: plots'); }
       X.hooks.interact.push(interact); X.hooks.update.push(update); X.on('room', () => { if (mom) endMoment(); }); X.on('proj', () => { syncT = 0; }); },

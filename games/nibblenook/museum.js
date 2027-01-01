@@ -515,7 +515,9 @@
       spawn: { x: X0 + 3.8, z: .4, ry: PI / 2 }, spawns: { rotunda: { x: X0 + 3.8, z: .4, ry: PI / 2 }, coral: { x: X1 - 3.8, z: .4, ry: -PI / 2 } },
       doors: [{ x: X0 + 1.2, z: .6, r: 1.7, to: 'museum', at: 'river', label: 'Rotunda' }, { x: X1 - 1.2, z: .6, r: 1.7, to: 'museum:coral', at: 'river', label: 'Coral Cove' }],
       /* sideways: side-on to the long window. Upright: looking down the gallery, the window running away on your left */
-      cam(port) { if (port) { q.yaw = -1.0; q.tx = G.px + 2.6; q.ty = 2.9; q.tz = -2.6; q.pitch = .15; q.d = 12.5; } else { q.yaw = 0; q.tx = clamp(G.px, -10.5, 10.5) * .95; q.ty = 3.25; q.tz = -2.6; q.pitch = .1; q.d = 15.5; } return q; },
+      look: { yaw: 1, zoomOut: 3.4 },
+      cam(port) { const lk = this.look; if (lk) { lk.yawMin = port ? -.3 : -1; lk.yawMax = port ? 1.9 : 1; }   /* upright the shot already looks along the gallery from one side: turning stays on the walkway's side of the glass */
+        if (port) { q.yaw = -1.0; q.tx = G.px + 2.6; q.ty = 2.9; q.tz = -2.6; q.pitch = .15; q.d = 17.5; } else { q.yaw = 0; q.tx = clamp(G.px, -10.5, 10.5) * .95; q.ty = 3.25; q.tz = -2.6; q.pitch = .1; q.d = 15.5; } return q; },
       stops() { return stops; },
       onEnter() { refresh(); lens(44, 60, true); }, onLeave() { lensOff(); },
       update(dt, t) { pump(); lens(44, 60); uT.value = t; shoal.update(t); fallT.offset.y = t * .9 % 1; surfT.offset.x = t * .02; caus.offset.set(t * .012, t * .02); }
@@ -650,7 +652,8 @@
       spawn: S(236), spawns: { river: S(236), tunnel: S(124) },
       doors: [{ x: pol(6.0, DW)[0], z: pol(6.0, DW)[1], r: 1.5, to: 'museum:river', at: 'coral', label: 'River & Pond' }, { x: pol(6.0, DE)[0], z: pol(6.0, DE)[1], r: 1.5, to: 'museum:tunnel', at: 'coral', label: 'Ocean Tunnel' }],
       /* the camera hangs over the middle and looks out past you, so the reef is always right in front of you */
-      cam(port) { const r = Math.hypot(G.px, G.pz) || 1, ux = G.px / r, uz = G.pz / r; q.yaw = Math.atan2(-ux, -uz); const rt = r + (port ? 2.2 : 1.6); q.tx = ux * rt; q.tz = uz * rt; q.ty = port ? 3.5 : 2.9; q.pitch = port ? .13 : .17; q.d = port ? 12.2 : 11.4; return q; },
+      look: { yaw: .55, zoomOut: 2 },
+      cam(port) { const r = Math.hypot(G.px, G.pz) || 1, ux = G.px / r, uz = G.pz / r; q.yaw = Math.atan2(-ux, -uz); const rt = r + (port ? 2.2 : 1.6); q.tx = ux * rt; q.tz = uz * rt; q.ty = port ? 3.5 : 2.9; q.pitch = port ? .13 : .17; q.d = port ? 15.5 : 11.4; return q; },
       stops() { return stops; },
       onEnter() { refresh(); lens(54, 74, true); }, onLeave() { lensOff(); },
       update(dt, t) { pump(); lens(54, 74); uT.value = t; shoal.update(t); caus.offset.set(t * .012, t * .017); caus2.offset.set(t * .01, t * .014); shafts.material.opacity = .17 + Math.sin(t * .6) * .04;

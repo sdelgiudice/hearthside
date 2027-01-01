@@ -416,7 +416,7 @@
 
   /* ---------------- build ---------------- */
   const W = { flowerSpots: [], lanterns: [], trees: [], TX, H, walkH, waterAt, blocked, slope, deckAt, islandInland, riverDist, SPOTS, POND, LAKE, POINT, REEF, CAVE, OPEN, COLLIDERS, merge, M4, canvasTex, lam, clamp, lerp, sstep };
-  let sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, clouds = [], seaMat, riverMat, pondMat, homePondMat, lakeMat, reefMat, caveMat, caveGlows = [], boats = [], beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat;
+  let sun, fill, moon, hemi, skyMat, sunSpr, moonSpr, stars, stars2, clouds = [], seaMat, riverMat, pondMat, homePondMat, lakeMat, reefMat, caveMat, caveGlows = [], boats = [], beam, meteors = [], fallMat, terrainMat, leafMat, tuftMat;
   let rain, snow, lanternGlows = [], lanternLights = [], fireflies, foam = [];
   const FROND = new THREE.Color('#5fa046'), FROST = new THREE.Color('#bcd8d0');
   let snowMat = null, pineMat, frostMat, capGeos = {}; const snowCaps = [], capParts = [], winMats = [];
@@ -657,7 +657,7 @@
     if (c.flowerM) { c.flowerM.visible = s !== 3; c.flowerM.count = Math.max(1, Math.round(c.flowers.length * (low ? (lite > 1 ? .4 : .6) : 1))); }
     if (c.capL) c.capL.visible = caps; if (c.capP) c.capP.visible = caps; if (c.capF) c.capF.visible = caps;
   }
-  const viewR = () => SC.fog.far + 26, CAP = () => quality === 'high' ? 84 : lite > 1 ? 46 : lite ? 50 : 60;   // most squares of ground alive at once (high: the whole island fits; low: about what the shorter view needs)
+  const viewR = () => SC.fog.far + 26 - (env.low || 0) * 22,   /* tilted to the horizon the lens stands well behind you, so ground this far out is already lost in the haze */ CAP = () => quality === 'high' ? 84 : lite > 1 ? 46 : lite ? 50 : 60;   // most squares of ground alive at once (high: the whole island fits; low: about what the shorter view needs)
   const todo = [];
   /* called every frame: show the squares in view distance, build the next few ahead (inside the time allowed), let go of far ones */
   function stream(fx, fz, ms) {
@@ -1055,6 +1055,9 @@
     for (let i = 0; i < 700; i++) { const a = rnd() * Math.PI * 2, y = .1 + rnd() * .9, r = Math.sqrt(1 - y * y); sp.push(Math.cos(a) * r * 380, y * 380, Math.sin(a) * r * 380); }
     sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
     stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); SC.add(stars);
+    { const g2 = new THREE.BufferGeometry(), p2 = []; let sd = 90210; const r2 = () => (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;   // the faint stars, only drawn while the player looks up at the sky (game.js G.sky): a fuller field, thicker along one band
+      for (let i = 0; i < 1100; i++) { const a = rnd() * Math.PI * 2, band = i % 3 === 0, y = band ? clamp(.55 + Math.sin(a * 1 + .6) * .38 + (rnd() - .5) * .22, .06, .99) : .05 + rnd() * .95, r = Math.sqrt(1 - y * y); p2.push(Math.cos(a) * r * 385, y * 385, Math.sin(a) * r * 385); }
+      g2.setAttribute('position', new THREE.Float32BufferAttribute(p2, 3)); stars2 = new THREE.Points(g2, new THREE.PointsMaterial({ color: '#cfdcff', size: 1.5, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); stars2.visible = false; SC.add(stars2); }
     for (let i = 0; i < 14; i++) { const m = new THREE.SpriteMaterial({ map: TX.cloud, transparent: true, opacity: .7, fog: false, depthWrite: false });
       const s = new THREE.Sprite(m); const a = rnd() * Math.PI * 2, r = 140 + rnd() * 160; s.position.set(Math.cos(a) * r, 55 + rnd() * 50, Math.sin(a) * r); s.scale.set(90 + rnd() * 70, 40 + rnd() * 20, 1); s.userData.a = a; s.userData.r = r; SC.add(s); clouds.push(s); }
   }
@@ -1435,10 +1438,54 @@
       for (let i = 0; i < 3; i++) { const fg = new THREE.BufferGeometry(), n = 60, pp = new Float32Array(n * 3), dir = []; for (let k = 0; k < n; k++) { const a = rnd() * 6.283, b = Math.acos(2 * rnd() - 1); dir.push(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)); }
         fg.setAttribute('position', new THREE.BufferAttribute(pp, 3)); const pts = new THREE.Points(fg, new THREE.PointsMaterial({ map: TX.dot, color: fc[i], size: 1.1, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); pts.frustumCulled = false; pts.userData = { dir, t: 9, wait: 1 + i * 1.3 }; g6.add(pts); W.fireworks.push(pts); } }
     // --- shooting stars for meteor nights
-    for (let i = 0; i < 4; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.glow, color: '#fff6d0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); m.userData = { t: 9, wait: rnd() * 3 }; SC.add(m); meteors.push(m); }
+    /* one mesh for all of them: each shooting star is a tapering tail and a soft head, written into the same arrays every frame
+       it shows (no sprites, nothing made per frame). On a meteor night a few cross the sky wherever you stand; while the player
+       looks up (env.sky, from game.js) they come thicker and on the side of the sky in view, all streaming away from one point
+       of the sky as a real shower does, and now and then a bright one comes down where a fallen star lies (env.starAt). */
+    for (let i = 0; i < 4; i++) rnd();   // the four sprites this replaces each drew one number here: keep the island's seeded build exactly as it was
+    { const g = new THREE.BufferGeometry(), n = MET_N * 8, uv = new Float32Array(n * 2), ix = [];
+      for (let i = 0; i < MET_N; i++) { const o = i * 8; uv.set([0, .5, 1, .5, .5, .5, .5, .5, 0, 0, 1, 0, 0, 1, 1, 1], o * 2); ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3, o + 4, o + 5, o + 6, o + 6, o + 5, o + 7); meteors.push({ on: false, t: 0, life: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, len: 30, w: 1, br: 1, r: 1, g: 1, b: 1 }); }
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(ix);
+      metMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: TX.glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide })); metMesh.frustumCulled = false; metMesh.visible = false; metMesh.renderOrder = 2; SC.add(metMesh); }
   }
   /* how far the family's shared plaza has grown (0..12; 7 to 12 are built in buildGrand), and whether today is a festival (bunting out) */
   function setTown(level, festival) { town.forEach((g, i) => { const on = i < level || (i === 4 && festival) || (i === 1 && festival); if (on && !g.visible && g.userData.col && !g.userData.done) { g.userData.done = true; COLLIDERS.push(g.userData.col); } g.visible = on; }); W.townLevel = level; if (GR.vane) GR.vane.material = level >= 11 ? GR.gold : GR.iron; }
+  const MET_N = 14, MET_R = 250; let metMesh = null, metWait = 1, metBig = 6, skyK = 0;
+  function meteorSpawn(m, cam, big) {
+    const k = skyK, rad = env.hour * .9 + 1.3, rx = Math.cos(rad) * .5, ry = .82, rz = Math.sin(rad) * .5;   // where the shower seems to come from: high up, drifting round through the night
+    let az, el; if (k > .5) { const e = cam.matrixWorld.elements, vh = cam.fov * Math.PI / 360, hh = Math.atan(Math.tan(vh) * cam.aspect), up = Math.asin(Math.max(-1, Math.min(1, -e[9])));   // the part of the sky in view, and a little round it
+      az = Math.atan2(-e[8], -e[10]) + (Math.random() - .5) * 2 * (hh + .22); el = Math.max(.07, up - vh * .75) + Math.random() * Math.min(1.25, vh * 1.75 + .12); } else { az = Math.random() * 6.2832; el = .3 + Math.random() * .9; }
+    let px = Math.sin(az) * Math.cos(el), py = Math.sin(el), pz = Math.cos(az) * Math.cos(el);
+    const dt0 = px * rx + py * ry + pz * rz; let dx = px - rx * dt0 + (Math.random() - .5) * .16, dy = py - ry * dt0 + (Math.random() - .5) * .1 - .12, dz = pz - rz * dt0 + (Math.random() - .5) * .16; let dl = Math.hypot(dx, dy, dz);
+    if (dl < .15) { dx = Math.random() - .5; dy = -.5; dz = Math.random() - .5; dl = Math.hypot(dx, dy, dz); } dx /= dl; dy /= dl; dz /= dl;
+    const sp = 70 + Math.random() * 120; m.on = true; m.t = 0; m.life = .55 + Math.random() * .6; m.br = .38 + Math.random() * Math.random() * .75; m.w = 1 + m.br * 1.1; m.len = sp * (.22 + Math.random() * .4);
+    m.x = cam.position.x + px * MET_R; m.y = cam.position.y + py * MET_R; m.z = cam.position.z + pz * MET_R; m.vx = dx * sp; m.vy = dy * sp; m.vz = dz * sp;
+    const tint = Math.random(); m.r = 1; m.g = tint < .2 ? 1 : .95; m.b = tint < .2 ? .85 : tint < .4 ? 1 : .78; if (tint > .85) { m.r = .8; m.g = 1; }
+    if (big) { m.br = 1.7; m.w = 2.6; m.life = 1.5; const s = env.starAt;
+      if (s && k > .5) { const ex = s.x, ey = s.y + .4, ez = s.z, sx = ex + dx * -120 + (Math.random() - .5) * 40, sy = ey + 150, sz = ez + dz * -120 + (Math.random() - .5) * 40; m.x = sx; m.y = sy; m.z = sz; m.vx = (ex - sx) / m.life; m.vy = (ey - sy) / m.life; m.vz = (ez - sz) / m.life; m.len = 46; m.w = 1.5; }
+      else { m.len *= 1.8; m.vx *= .8; m.vy *= .8; m.vz *= .8; } }
+  }
+  function meteorStep(dt, cam, night, oc) {
+    skyK += ((env.sky || 0) - skyK) * Math.min(1, dt * 2.5); if (skyK < .002) skyK = 0;
+    const can = !!env.meteor && night > .7 && oc < .4, cap = lite > 1 ? 7 : MET_N; let live = 0;
+    for (const m of meteors) if (m.on) live++;
+    if (can && (metWait -= dt) < 0 && live < cap) { metBig -= 1; const big = metBig <= 0; if (big) metBig = 7 + Math.floor(Math.random() * 9);
+      for (const m of meteors) if (!m.on) { meteorSpawn(m, cam, big); live++; break; } metWait = skyK > .5 ? .12 + Math.random() * .75 : .5 + Math.random() * 1.6; }
+    if (!live) { if (metMesh.visible) metMesh.visible = false; return; }
+    metMesh.visible = true; const P = metMesh.geometry.attributes.position, Cc = metMesh.geometry.attributes.color, pa = P.array, ca = Cc.array, cx = cam.position.x, cy = cam.position.y, cz = cam.position.z;
+    for (let i = 0; i < MET_N; i++) { const m = meteors[i], o = i * 24; if (m.on) { m.t += dt; if (m.t >= m.life) m.on = false; }
+      if (!m.on) { for (let j = 0; j < 24; j++) ca[o + j] = 0; continue; }
+      const u = m.t / m.life, a = Math.pow(Math.sin(u * Math.PI), .7) * m.br, hx = m.x + m.vx * m.t, hy = m.y + m.vy * m.t, hz = m.z + m.vz * m.t, sp = Math.hypot(m.vx, m.vy, m.vz) || 1, dx = m.vx / sp, dy = m.vy / sp, dz = m.vz / sp, len = Math.min(m.len, sp * m.t + 2);
+      let ex = hx - cx, ey = hy - cy, ez = hz - cz; const el = Math.hypot(ex, ey, ez) || 1, sc = el / MET_R; ex /= el; ey /= el; ez /= el;
+      let wx = dy * ez - dz * ey, wy = dz * ex - dx * ez, wz = dx * ey - dy * ex; const wl = Math.hypot(wx, wy, wz) || 1, w = m.w * sc / wl; wx *= w; wy *= w; wz *= w;
+      pa[o] = hx - wx; pa[o + 1] = hy - wy; pa[o + 2] = hz - wz; pa[o + 3] = hx + wx; pa[o + 4] = hy + wy; pa[o + 5] = hz + wz;
+      const tx = hx - dx * len * sc, ty = hy - dy * len * sc, tz = hz - dz * len * sc; pa[o + 6] = tx - wx * .1; pa[o + 7] = ty - wy * .1; pa[o + 8] = tz - wz * .1; pa[o + 9] = tx + wx * .1; pa[o + 10] = ty + wy * .1; pa[o + 11] = tz + wz * .1;
+      const hs = (2.2 + m.br * 1.6), ux = dx * m.w * sc * hs, uy = dy * m.w * sc * hs, uz = dz * m.w * sc * hs, vx = wx * hs, vy = wy * hs, vz = wz * hs;
+      pa[o + 12] = hx - ux - vx; pa[o + 13] = hy - uy - vy; pa[o + 14] = hz - uz - vz; pa[o + 15] = hx + ux - vx; pa[o + 16] = hy + uy - vy; pa[o + 17] = hz + uz - vz; pa[o + 18] = hx - ux + vx; pa[o + 19] = hy - uy + vy; pa[o + 20] = hz - uz + vz; pa[o + 21] = hx + ux + vx; pa[o + 22] = hy + uy + vy; pa[o + 23] = hz + uz + vz;
+      const r = m.r * a, g = m.g * a, b = m.b * a; ca[o] = r; ca[o + 1] = g; ca[o + 2] = b; ca[o + 3] = r; ca[o + 4] = g; ca[o + 5] = b; for (let j = 6; j < 12; j++) ca[o + j] = 0;
+      const h = Math.min(1, a * .8); for (let j = 12; j < 24; j += 3) { ca[o + j] = m.r * h; ca[o + j + 1] = m.g * h; ca[o + j + 2] = m.b * h; } }
+    P.needsUpdate = true; Cc.needsUpdate = true;
+  }
   function updatePlaces(dt, cam, night, oc) {
     const lit = clamp(night * 1.3, 0, 1); beam.rotation.y += dt * .5; beam.userData.mat.opacity = lit * .13 * (beam.userData.k || 1); beam.userData.lamp.emissiveIntensity = .3 + lit * 1.6;
     if (town[1].visible) W.bulbMat.color.setScalar(.72 + clamp(night * 1.3 + oc * .4, 0, 1) * .5);
@@ -1446,9 +1493,7 @@
     if (town[5].visible) for (const p of W.fireworks) { const u = p.userData; u.t += dt;
       if (u.t > 2.2 && night > .8 && oc < .3 && (u.wait -= dt) < 0) { u.t = 0; u.wait = 2 + Math.random() * 5; p.position.set(SPOTS.plaza.x + (Math.random() - .5) * 40, 26 + Math.random() * 10, SPOTS.plaza.z - 20 - Math.random() * 20); p.material.color.setHSL(Math.random(), .9, .65); }
       const pa = p.geometry.attributes.position, r = Math.min(1, u.t / 1.1) * 9, drop = u.t * u.t * .8; for (let k = 0; k < pa.count; k++) pa.setXYZ(k, u.dir[k * 3] * r, u.dir[k * 3 + 1] * r - drop, u.dir[k * 3 + 2] * r); pa.needsUpdate = true; p.material.opacity = u.t < 2.2 ? Math.max(0, 1 - u.t / 2.2) : 0; }
-    for (const m of meteors) { const u = m.userData; u.t += dt;
-      if (u.t > 1 && env.meteor && night > .7 && oc < .4 && (u.wait -= dt) < 0) { u.t = 0; u.wait = .6 + Math.random() * 3.5; const a = Math.random() * 6.283; u.x = Math.cos(a) * 170; u.z = Math.sin(a) * 170; u.y = 110 + Math.random() * 70; u.vx = (Math.random() - .5) * 190; u.vz = (Math.random() - .5) * 190; }
-      if (u.t < 1) { m.position.set(cam.position.x + u.x + u.vx * u.t, u.y - u.t * 60, cam.position.z + u.z + u.vz * u.t); m.material.opacity = Math.sin(u.t * Math.PI); m.scale.set(9, 9, 1); } else m.material.opacity = 0; }
+    meteorStep(dt, cam, night, oc);
   }
 
   function buildWeather() {
@@ -1518,7 +1563,7 @@
     if (wx === 'storm' && Math.random() < dt * .08) { env.flash = 1; if (W.onThunder) W.onThunder(); }
     env.flash = Math.max(0, env.flash - dt * 3);
     SC.fog.color.copy(hor).multiplyScalar(1 + env.flash * .8);
-    const vk = vistaStep(dt, focus), qv = quality === 'high' ? 1 : lite > 1 ? .7 : .8, far = Math.max(0, (env.camD || 9) - 9) + (W.seaView || 0), fogNear = (wx === 'fog' ? 6 : 30 - oc * 12) * qv + far + vk * 60, fogFar = (wx === 'fog' ? 42 : 95 - oc * 30) * qv + far * 1.3 + vk * 170 * qv;   // a far-off camera shouldn't drown the player in haze
+    const vk = vistaStep(dt, focus), qv = quality === 'high' ? 1 : lite > 1 ? .7 : .8, far = Math.max(0, (env.camD || 9) - 9) + (W.seaView || 0), fogNear = (wx === 'fog' ? 6 : 30 - oc * 12) * qv + far + vk * 60, fogFar = (wx === 'fog' ? 42 : 95 - oc * 30) * qv + far * 1.3 + vk * 170 * qv - (env.low || 0) * (1 - vk) * (wx === 'fog' ? 0 : 30) * qv;   // env.low (game.js): the camera is tilted toward the horizon, so far more ground is in the picture: the haze comes in a little to keep the frame's cost near a normal one   // a far-off camera shouldn't drown the player in haze
     SC.fog.near += (fogNear - SC.fog.near) * Math.min(1, dt); SC.fog.far += (fogFar - SC.fog.far) * Math.min(1, dt);
     // sun & moon
     const ang = (h - 6) / 12 * Math.PI, sx = Math.cos(ang), sy = Math.sin(ang);
@@ -1538,9 +1583,10 @@
     const cp = cam.position; fill.position.set(cp.x, cp.y + 2, cp.z); fill.target.position.set(f.x, 1.5, f.z); fill.intensity = lerp(.75, .5, night);   // soft light from the viewer keeps faces readable
     sunSpr.position.set(cp.x - sx * 300, sy * 300 + 20, cp.z - 150); sunSpr.material.opacity = clamp(sy * 3, 0, 1) * (1 - oc);
     moonSpr.position.set(cp.x + sx * 300, Math.max(30, -sy * 300 + 40), cp.z - 150); moonSpr.material.opacity = night * (1 - oc * .7);
-    stars.position.copy(cp); stars.material.opacity = night * (1 - oc) * .9; W.sky.position.copy(cp);
+    stars.position.copy(cp); stars.material.opacity = night * (1 - oc) * (.9 + skyK * .1); stars.material.size = 2.2 + skyK * .9; W.sky.position.copy(cp);
+    { const o2 = night * (1 - oc) * skyK * .8; stars2.visible = o2 > .02; if (stars2.visible) { stars2.position.copy(cp); stars2.material.opacity = o2; } }
     for (const c of clouds) { c.userData.a += dt * .004; c.position.x = cp.x + Math.cos(c.userData.a) * c.userData.r; c.position.z = cp.z + Math.sin(c.userData.a) * c.userData.r;
-      c.material.opacity = .45 + oc * .5; c.material.color.copy(hor).lerp(new THREE.Color(1, 1, 1), .5 - night * .4).lerp(grey, oc * .5); }
+      c.material.opacity = (.45 + oc * .5) * (1 - skyK * night * (1 - oc) * .55); c.material.color.copy(hor).lerp(new THREE.Color(1, 1, 1), .5 - night * .4).lerp(grey, oc * .5); }
     // seasons
     const s = env.season, snowTarget = s === 3 ? (wx === 'snow' ? 1 : .92) : 0;
     if (!env.ready) { env.ready = true; env.snowCover = snowTarget; }

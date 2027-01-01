@@ -274,7 +274,8 @@
     R.exit = { x: 0, z: 1.8, r: 1.25 };
     R.doors = [{ x: 13.6, z: -.6, r: 1.6, to: 'aqua:top', at: 'stairs', label: 'Upstairs' }, { x: -14.2, z: -.4, r: 1.7, to: 'aqua:gallery', at: 'hall', label: 'Gallery' }];
     /* low and level, so the tank towers; it eases back as you step away from the glass, so you never walk out of the picture */
-    R.cam = port => { const k = Math.max(0, G.pz + 3.2); return port ? { yaw: 0, pitch: .03, d: 16 + k * 1.3, tx: clamp(G.px, -9.6, 9.6), ty: 5.0 - k * .2, tz: H.GZ } : { yaw: 0, pitch: .02, d: fitD(11.7, 17, 30) + k * 1.1, tx: clamp(G.px * .62, -7, 7), ty: 4.65 - k * .25, tz: H.GZ }; };
+    R.look = { yaw: 1, zoomOut: 3.4 };
+    R.cam = port => { const k = Math.max(0, G.pz + 3.2); return port ? { yaw: 0, pitch: .03, d: 26 + k * 1.3, tx: clamp(G.px, -9.6, 9.6), ty: 5.0 - k * .2, tz: H.GZ } : { yaw: 0, pitch: .02, d: fitD(11.7, 17, 30) + k * 1.1, tx: clamp(G.px * .62, -7, 7), ty: 4.65 - k * .25, tz: H.GZ }; };
     R.interact = (px, pz) => Math.hypot(px - GP.x, pz - GP.z) < 2.6 ? { label: 'Give', go: () => T.openTank() } : null;
     R.stops = () => { if (stops) return stops; const d = fam(), ids = [...d.ids].filter(id => X.BYID[id]), by = id => (d.by[id] || []).join(', '), jl = ids.filter(id => X.BYID[id].art.body === 'jelly');
       stops = [{ title: 'The Great Tank', things: ids.map(id => ({ id, on: true, by: by(id) })), objs: R.objs, tk: { bring: R.bring }, tap: sheen, near: { x: 0, z: -3.6, r: 2.2 },
@@ -394,7 +395,8 @@
     };
     R.bounds = { x0: -15.6, x1: 15.6, z0: -3.9, z1: 1.7 }; R.spawn = { x: 13.6, z: -.6, ry: -Math.PI / 2 }; R.spawns = { hall: R.spawn, wall: { x: 0, z: -2.6, ry: Math.PI }, pool: { x: TP.x, z: .9, ry: Math.PI } };
     R.doors = [{ x: 15.0, z: -.6, r: 1.7, to: 'aqua', at: 'gallery', label: 'Great Tank' }];
-    R.cam = port => { const k = Math.max(0, G.pz + 3.9); return port ? { yaw: 0, pitch: .1, d: 14 + k * 1.2, tx: clamp(G.px, -12.6, 12.6), ty: 3.6 - k * .25, tz: NZ } : { yaw: 0, pitch: .15, d: fitD(9.6, 17, 27) + k * 1.2, tx: clamp(G.px, -8.5, 8.5), ty: 3.5 - k * .3, tz: NZ }; };
+    R.look = { yaw: 1, zoomOut: 4.4 };
+    R.cam = port => { const k = Math.max(0, G.pz + 3.9); return port ? { yaw: 0, pitch: .1, d: 23.5 + k * 1.2, tx: clamp(G.px, -12.6, 12.6), ty: 3.6 - k * .25, tz: NZ } : { yaw: 0, pitch: .15, d: fitD(9.6, 17, 27) + k * 1.2, tx: clamp(G.px, -8.5, 8.5), ty: 3.5 - k * .3, tz: NZ }; };
     R.interact = (px, pz) => Math.abs(px) < 5.6 && pz < -.6 ? { label: 'Explore', go: () => openWall() } : null;
     R.wallId = uv => { const px = uv.x * WL.W, py = (1 - uv.y) * WL.H, c = Math.floor((px - WL.x0) / WL.tw), r = Math.floor((py - WL.y0) / WL.th); return c >= 0 && c < WL.cols && r >= 0 ? order[r * WL.cols + c] || null : null; };
     R.stops = () => { if (stops) return stops; const d = fam(), by = id => (d.by[id] || []).join(', '), fresh2 = river.list, cr = crits.map(c => c.id);
@@ -414,7 +416,7 @@
   function buildTop() {
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#0c1424');
     const hemi = new THREE.HemisphereLight('#ffffff', '#806a50', 2.3); scene.add(hemi); const sun = new THREE.DirectionalLight('#fff0d8', 1.3); sun.position.set(-5, 14, 6); scene.add(sun);
-    const R = { scene, faded: true, kind: 'aqua', colliders: [], camMax: 21, pitch: .82 }, PW = 10, PD = 4.5, BW = 1.2, DEEP = 4.6;
+    const R = { scene, faded: true, kind: 'aqua', colliders: [], camMax: 30, pitch: .82 }, PW = 10, PD = 4.5, BW = 1.2, DEEP = 4.6;
     const dk = X.Wd.TX.wood.clone(); dk.wrapS = dk.wrapT = THREE.RepeatWrapping; dk.repeat.set(.28, .28); dk.needsUpdate = true;
     const ds = new THREE.Shape(); ds.absarc(0, 0, 16.2, 0, TAU, false); const dh = new THREE.Path(); dh.moveTo(-PW, -PD); dh.lineTo(-PW, PD); dh.lineTo(PW, PD); dh.lineTo(PW, -PD); dh.lineTo(-PW, -PD); ds.holes.push(dh);
     const deck = new THREE.Mesh(new THREE.ShapeGeometry(ds, 40), lam({ map: dk, color: '#f0d8b8' })); deck.rotation.x = -Math.PI / 2; scene.add(deck);

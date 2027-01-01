@@ -713,6 +713,7 @@
       if (SIDLES.test(sh)) { if ((o.runs || 0) < C_RUNS && !o.pool) sidle(o); }
       else if (TUCKS.test(sh) && !(o.tuck > 0)) { o.tuck = C_TUCK; X.AU.sfx('pop'); tell('tuck', 'It tucked itself into its shell! Keep still a moment and it will peek out again.'); }
     }
+    if (rush && d < near) { o.rushT = G.t; if (G.running) o.ranT = G.t; }   // remembered: a calm arrival helps in the little catching games, a run-up does the opposite
     if (o.tuck > 0) { if (rush && d < near) o.tuck = C_TUCK; else if (G.speed < .2) o.tuck -= dt; }
     const k = o.tuck > 0 ? .6 : 1; o.sk = (o.sk || 1) + (k - (o.sk || 1)) * Math.min(1, dt * 10); const z = .78 * o.sk; o.s.scale.set(z, z, 1);
   }
@@ -723,11 +724,13 @@
     for (const o of crits) { const t = G.t + o.t0; if (o.q) continue;
       if (o.pile) { if (o.nud != null && o.nud < 1) { o.nud = Math.min(1, o.nud + dt * 2.6); slide(o); } else if (o.nud == null && !hint && Math.hypot(o.x - G.px, o.z - G.pz) < 4) hint = 'Seaweed washed up by the rain. Give it a nudge and see who is hiding.'; if (!o.shown) continue; }
       if (o.taken || !o.s) continue;
+      if (o.hideT) { tpFade(o, dt); if (o.halo) o.halo.material.opacity = o.s.material.opacity * .4; if (o.hideT > G.t) { if (!hint && Math.hypot(o.x - G.px, o.z - G.pz) < C_NEAR) hint = 'It is hiding. It will creep out again in a little while.'; continue; } }
+      if (!tpSaid && Math.hypot(o.x - G.px, o.z - G.pz) < C_NEAR) tpTell();
       live(o, dt, rush, near); o.s.position.set(o.x, o.y + (o.run ? Math.abs(Math.sin(o.run.t * o.run.d * 5)) * .1 : o.tuck > 0 ? -.08 : Math.sin(t * 2) * .05), o.z);
       if (o.tuck > 0 && !hint && Math.hypot(o.x - G.px, o.z - G.pz) < C_NEAR) hint = 'Shh… keep still and it will peek out.';
-      if (o.halo) { o.halo.position.set(o.x, o.s.position.y, o.z); o.halo.material.opacity = .42 + Math.sin(t * 1.7) * .16; }
+      if (o.halo) { o.halo.position.set(o.x, o.s.position.y, o.z); o.halo.material.opacity = (.42 + Math.sin(t * 1.7) * .16) * o.s.material.opacity; }
     }
-    for (const it of items) if (it.f.kind === 'creature' && !it.q) { live(it, dt, rush, near); it.s.position.x = it.x; it.s.position.z = it.z; if (it.tuck > 0 && !hint && Math.hypot(it.x - G.px, it.z - G.pz) < C_NEAR) hint = 'Shh… keep still and it will peek out.'; }
+    for (const it of items) if (it.f.kind === 'creature' && !it.q) { if (it.hideT) { tpFade(it, dt); if (it.hideT > G.t) { if (!hint && Math.hypot(it.x - G.px, it.z - G.pz) < C_NEAR) hint = 'It is hiding. It will creep out again in a little while.'; continue; } } live(it, dt, rush, near); it.s.position.x = it.x; it.s.position.z = it.z; if (it.tuck > 0 && !hint && Math.hypot(it.x - G.px, it.z - G.pz) < C_NEAR) hint = 'Shh… keep still and it will peek out.'; }
     if (hint && !G.bugHint && !G.fish && !X.uiOpen()) G.bugHint = hint;
   }
   const cDead = o => o.taken || (o.pile && o.nud != null && !o.shown);
@@ -738,15 +741,20 @@
   }
   function pickC(o) { o.taken = true; for (const k of ['s', 'halo']) if (o[k]) { X.island.remove(o[k]); o[k].material.dispose(); o[k] = null; } if (o.pile) o.shown = false; else crits = crits.filter(q => q !== o); save.picked.ids.push(o.id); got(o.f); }
   function pickItem(it) { free(it.s); items = items.filter(o => o !== it); save.picked.ids.push(it.id); got(it.f); }
-  function actC(o) {
+  /* what the button does for a creature. Since pass 19 a sea creature is not simply picked up: the lively ones take a
+     hand line and the still ones gentle hands (tpStart). Until the welcome is over it is still a plain pick-up. */
+  function actC(o, isItem) {
     if (o.pile && o.nud == null) return { label: 'Nudge', go: () => nudge(o) };
+    if (o.hideT > G.t) return { label: 'Hiding…', go: () => X.toast('It is hiding. Give it a little while and it will creep out again.', 2800) };
     if (o.tuck > 0) return { label: 'Wait…', go: () => X.toast('It is hiding in its shell. Keep still a moment and it will peek out.', 2600) };
-    return { label: 'Pick up', go: () => pickC(o) };
+    if (o.run) return { label: 'Wait…', go() {} };
+    if (!tpOn()) return { label: 'Pick up', go: () => isItem ? pickItem(o) : pickC(o) };
+    return { label: tpKind(o.f) === 'line' ? 'Drop a line' : 'Cup your hands', go: () => tpStart(o, isItem) };
   }
   function critAct() {
-    let best = null, bd = C_REACH; for (const o of crits) { if (cDead(o) || o.q) continue; const d = Math.hypot(o.x - G.px, o.z - G.pz); if (d < bd) { bd = d; best = o; } } if (best) return actC(best);
-    for (const it of items) if (!it.q && it.tuck > 0 && Math.hypot(it.x - G.px, it.z - G.pz) < 1.7) return actC(it);
-    return null;
+    let best = null, bd = C_REACH, hid = null; for (const o of crits) { if (cDead(o) || o.q) continue; const d = Math.hypot(o.x - G.px, o.z - G.pz); if (d >= C_REACH) continue; if (o.hideT > G.t) { hid = hid || [o, false]; continue; } if (d < bd) { bd = d; best = o; } } if (best) return actC(best);   // one that is hiding never stands in the way of its neighbour
+    for (const it of items) if (!it.q && it.f.kind === 'creature' && Math.hypot(it.x - G.px, it.z - G.pz) < 1.7) { if (it.hideT > G.t) hid = hid || [it, true]; else return actC(it, true); }
+    return hid ? actC(hid[0], hid[1]) : null;
   }
   /* tapping a creature, a heap or anything else lying on the sand picks it up (or says to come closer) */
   function tapC(cx, cy) {
@@ -756,23 +764,389 @@
     for (const it of items) if (!it.q) see(it, it.s, true);
     if (!best) return false;
     if (Math.hypot(best.x - G.px, best.z - G.pz) > C_REACH + .4) { X.toast('Walk a little closer to reach it.', 2200); return true; }
-    if (item && !(best.tuck > 0)) pickItem(best); else actC(best).go(); return true;
+    if (item && best.f.kind !== 'creature') pickItem(best); else actC(best, item).go(); return true;
   }
+
+  /* TP-MODEL-START */
+  /* ================= catching sea creatures by hand: the hand line and gentle hands =================
+     (owner: "There should be some kind of fishing style mini game for getting the tidepool creatures. Just picking
+     them up feels strange." Chosen: mix by creature.) Movers take a HAND LINE: lower a morsel, let it tug (do nothing),
+     lift when it grabs, then lift slowly with the mark in the green and let go when it yanks. Still ones take GENTLE
+     HANDS: hold to fill the calm bar, ease off for the moment the creature stirs, hold again.
+     Everything that decides how often a creature gets away is in TP (one column per rarity: common .. legendary) and
+     the two small character tables. The step functions below are pure (no drawing, no game state), so the robot at the
+     end of this block plays exactly what a person plays: NNFinds.tpBot({ n: 400 }) gives loss rates. Tuned so an
+     ordinary player loses about one creature in six overall (15% of the common ones, 23 / 28 / 35% of the rarer) and about a third
+     of the rarest. A creature that gets away only hides for TP.hide seconds. The first three creatures ever cannot be lost. */
+  const TP = {
+    mercy: .2, mercyMax: 3,                   // after each creature lost in a row the next one gives 20% longer warnings and leeway (up to three); a catch ends it
+    hide: [18, 24, 30, 38, 46],               // seconds a creature that got away stays hidden before you can try again
+    line: {
+      notice: [[.5, 1.3], [.6, 1.6], [.8, 2.1], [1.1, 2.7], [1.4, 3.2]],   // seconds before it first touches the morsel (bait: x .55; after running up: x 1.5)
+      tease: [.18, .27, .27, .16, .12],       // chance of 0, 1, 2, 3 or 4 tugs before the grab: sometimes at once, sometimes a long tease
+      teaseRare: .12,                         // rarer ones lean toward the longer teases
+      gap: [.35, 1.6], dip: .26,              // a pause between tugs lasts .35 to 1.6 s (uneven, mostly short); a tug lasts .26 s
+      win: [1.5, 1.3, 1.15, 1.0, .9],         // seconds you have to start lifting once it has grabbed, before it eats the morsel and backs off
+      pat: [3, 3, 3, 2, 2],                   // how many times it will back off and come again before it hides (one more with bait)
+      lo: .30, band: [.40, .36, .32, .28, .25],   // the green band on the meter: its bottom, and how wide it is
+      up: .42, down: .55,                     // the mark climbs this much a second while you lift, and falls this much when you let go
+      len: [2.6, 2.8, 3.0, 3.1, 3.2],         // seconds of steady lifting to bring it out
+      jerk: [.36, .35, .34, .34, .34],          // seconds above the green before it lets go
+      bore: [1.7, 1.5, 1.3, 1.15, 1.0],       // seconds below the green before it loses interest and has to be coaxed again
+      rest: [.8, 1.2],                        // between its wriggles while you lift: .8 to 2 s
+      yankP: [.58, .62, .62, .60, .60],       // chance a wriggle is a hard yank (you must let go for it) and not a harmless one
+      tell: [.42, .41, .40, .39, .38], tellVar: 1.8,   // warning before a yank; it lasts 10% to 190% of this, so a few come almost unannounced
+      yank: [2.4, 2.45, 2.5, 2.55, 2.6], yankT: [.45, .35]   // how fast a yank runs the mark up if you are still lifting; it lasts .45 to .8 s
+    },
+    hands: {
+      fill: [4.0, 4.5, 5.0, 5.5, 6.0],        // seconds of holding to fill the calm bar
+      gap: [[1.0, 3.5], [.95, 3.0], [1.0, 3.0], [1.1, 3.2], [1.1, 3.1]],   // seconds of calm holding before it next stirs: sometimes never, sometimes three times
+      tell: [.42, .41, .40, .39, .38], tellVar: 1.8,   // warning (ripples, the bar trembles) before a stir
+      stir: [.7, .4],                         // a stir lasts .7 to 1.1 s
+      grace: [.22, .21, .20, .19, .18],       // seconds you may still be holding once it is really stirring
+      idle: [1.6, 1.4, 1.2, 1.05, .9],        // seconds you may leave your hands slack (outside a stir) before it slips away
+      z0: .78, uz: [.42, .38, .34, .31, .28]  // prickly ones: the bar's lifting zone starts here and lasts this many seconds; past the end, ow
+    }
+  };
+  /* which game each kind of creature is (by its painted shape; TP_ID overrides by find id) and its own character.
+     line: yank = how often it yanks, quick = how lively the mark is, len = how long the lift is, beat = seconds it tucks in
+     after grabbing (lift only when it peeks out), tease = leans toward more (+) or fewer (-) tugs, win = grab window.
+     hands: gap = calm stretches longer (>1) or shorter, stir / tell = lengths, len = how long to fill, closes = times it
+     may close up and be waited for instead of slipping away, zone = lifted by letting go inside the zone. */
+  const TP_LINE = {
+    crab: { yank: 1.35, say: 'Crabs tug hard. Let go the moment it yanks.' }, spidercrab: { yank: 1.15, len: 1.15, say: 'Long legs, a long lift. Keep it steady.' },
+    hermit: { beat: .8, yank: 1, tease: 1, say: 'A hermit grabs, then tucks in. Wait until it peeks out, then lift.' },
+    shrimp: { quick: 1.5, len: .8, yank: 1.1, tease: -1, win: .8, say: 'Quick and light: small touches.' }, prawn: { quick: 1.4, len: .85, yank: 1.1, tease: -1, win: .85, say: 'Quick and light: small touches.' },
+    lobster: { quick: .85, len: 1.25, yank: 1.3, say: 'Heavy and strong. Let go when it yanks.' }, crayfish: { quick: .9, len: 1.15, yank: 1.2, say: 'Strong claws. Let go when it yanks.' },
+    tadpole: { quick: 1.35, len: .8, yank: .95, tease: -1, say: 'A wriggler: small, quick touches.' }, newt: { quick: 1.15, yank: 1.1, tease: 1, say: 'Newts dither before they bite. Wait for the real grab.' },
+    brittlestar: { yank: 1, tease: 1, len: 1.05, say: 'It feels the morsel over with every arm first. Wait for the grab.' }, octopus: { yank: 1.1, tease: 1 }, squidlet: { quick: 1.3, len: .85, yank: 1 }
+  };
+  const TP_HANDS = {
+    starfish: { say: 'Ease off when the water ripples, then hold again.' }, brittlestar: {},
+    anemone: { closes: 1, gap: .75, grace: .55, say: 'It closes up if it is hurried, and opens again when you wait.' },
+    urchin: { zone: 1, gap: .9, len: 1.1, say: 'Prickly! Let go inside the green to lift it. Too late and you get prickled.' },
+    seaslug: { tell: .9, say: 'Soft and slippery. Ease off whenever it squirms.' }, cucumber: { gap: 1.25, stir: 1.35, len: 1.1, say: 'Sleepy, but when it rolls over it takes its time.' },
+    seasnail: { gap: 1.2, len: 1.15, say: 'It clings on. Slow and patient does it.' }, limpet: { gap: 1.25, len: 1.25, say: 'Limpets cling hard. Slow and patient does it.' }, barnacle: { gap: 1.25, len: 1.2, say: 'Stuck fast. Slow and patient does it.' },
+    ramshorn: { gap: 1.15, len: 1.1, say: 'It pulls into its shell now and then. Ease off, then hold again.' }, mussel: { gap: 1.25, len: 1.2 }, nautilus: { gap: .8 },
+    jelly: { gap: .85, stir: .7, tell: .9, len: .95, say: 'It pulses as it drifts. Ease off with each pulse.' }
+  };
+  const TP_ID = {}, TP_WHERE = { tidepool: 1, rockpool: 1, wrack: 1, bank: 1, glow: 1 };
+  const tpKind = f => TP_ID[f.id] || (TP_LINE[f.art.shape] ? 'line' : 'hands');
+  let tpRnd = Math.random;
+  const tpR = f => Math.min(5, Math.max(1, f.rarity || 1)) - 1;
+  function lineNew(f, o) {
+    o = o || {}; const K = TP.line, r = tpR(f), ch = Object.assign({ yank: 1, quick: 1, len: 1, beat: 0, tease: 0, win: 1 }, TP_LINE[f.art.shape]);
+    return { kind: 'line', r, ch, ease: 1 + TP.mercy * Math.min(TP.mercyMax, o.mercy || 0), easy: !!o.easy, bait: !!o.bait, calm: !!o.calm, rushed: !!o.rushed, st: 'lower', t: .7, pat: K.pat[r] + (o.bait ? 1 : 0), coax: 0, v: 0, p: 0, jerkT: 0, boreT: 0, heldT: 0, was: true, ev: null, why: '',
+      lo: K.lo, hi: Math.min(.92, K.lo + K.band[r] + (o.bait ? .04 : 0) + (o.calm ? .03 : 0)) };
+  }
+  /* how this try will go: a grab straight away, or one to four tugs first, after a wait of its own */
+  function linePlan(S) {
+    const K = TP.line, r = S.r, tz = S.ch.tease; let n = 1;
+    if (!S.easy) { const w = K.tease.map((x, i) => x * (1 + K.teaseRare * r * i) * (tz > 0 ? 1 + tz * i * .35 : tz < 0 ? 1 / (1 - tz * i * .35) : 1)); let tot = 0; for (const x of w) tot += x; let u = tpRnd() * tot; n = w.length - 1; for (let i = 0; i < w.length; i++) { u -= w[i]; if (u <= 0) { n = i; break; } } }
+    const N = K.notice[r]; S.tugs = n; S.st = 'notice'; S.heldT = 0; S.ev = 'notice';
+    S.t = S.easy ? 1 : (N[0] + tpRnd() * (N[1] - N[0])) * (S.bait ? .55 : 1) * (S.rushed ? 1.5 : 1) * (1 + Math.min(2, S.coax) * .2);
+  }
+  /* one step of the hand line. hold = the button is down. Returns 'win', 'lose' (S.why: early | slow | shook | bored | jerk) or null.
+     S.ev is set for one step when something happens: notice, tug, grab, peek, lift, notyet, tell, yank, wig, rest, and the
+     reasons above when it only backs off to be coaxed again. */
+  function lineStep(S, dt, hold) {
+    const K = TP.line, r = S.r, ch = S.ch, press = hold && !S.was; S.was = hold; S.ev = null; S.t -= dt;
+    const back = why => { S.coax++; if (!S.easy && --S.pat <= 0) { S.why = why; return 'lose'; } S.st = 'back'; S.t = 1.1; S.ev = why; S.v = 0; S.p = 0; S.jerkT = S.boreT = 0; return null; };
+    if (S.st === 'lower' || S.st === 'back') { if (S.t <= 0) linePlan(S); return null; }
+    if (S.st === 'notice' || S.st === 'gap' || S.st === 'tug') {
+      S.heldT = hold ? S.heldT + dt : 0;
+      if (press || S.heldT > .3) { S.heldT = 0; if (S.easy) S.ev = 'notyet'; else return back('early'); }
+      if (S.t <= 0) {
+        if (S.st === 'tug') { S.st = 'gap'; const u = tpRnd(); S.t = S.easy ? .9 : K.gap[0] + (K.gap[1] - K.gap[0]) * u * Math.sqrt(u); }
+        else if (S.tugs > 0) { S.tugs--; S.st = 'tug'; S.t = K.dip; S.ev = 'tug'; }
+        else { S.ev = 'grab'; S.v = S.lo + .08; S.heldT = 0; if (ch.beat) { S.st = 'tuck'; S.t = ch.beat * (.7 + tpRnd() * .8); } else { S.st = 'grab'; S.t = S.easy ? 1e9 : K.win[r] * ch.win; } }
+      }
+      return null;
+    }
+    if (S.st === 'tuck') {   // a hermit holds on from inside its shell for a beat: lifting now shakes it off
+      if (hold && !S.easy) { S.heldT += dt; if (S.heldT > .2) return back('shook'); } else if (hold && S.easy) S.ev = 'notyet';
+      if (S.t <= 0) { S.st = 'grab'; S.t = S.easy ? 1e9 : K.win[r] * ch.win; S.ev = 'peek'; }
+      return null;
+    }
+    if (S.st === 'grab') { if (hold) { S.st = 'lift'; S.ph = 'rest'; S.phT = .7 + tpRnd() * .8; S.ev = 'lift'; } else if (S.t <= 0) return back('slow'); return null; }
+    /* lifting */
+    S.phT -= dt;
+    if (S.phT <= 0) {
+      if (S.ph === 'tell') { S.ph = 'yank'; S.phT = K.yankT[0] + tpRnd() * K.yankT[1]; S.ev = 'yank'; }
+      else if (S.ph !== 'rest') { S.ph = 'rest'; S.phT = (K.rest[0] + tpRnd() * K.rest[1]) / Math.sqrt(ch.quick); S.ev = 'rest'; }
+      else if (!S.easy && tpRnd() < Math.min(.9, K.yankP[r] * ch.yank)) { S.ph = 'tell'; S.phT = K.tell[r] * S.ease * (S.calm ? 1.1 : 1) * (1 - K.tellVar / 2 + tpRnd() * K.tellVar); S.ev = 'tell'; }
+      else { S.ph = 'wig'; S.phT = .35 + tpRnd() * .4; S.ev = 'wig'; }
+    }
+    S.v = Math.min(1, Math.max(0, S.v + (hold ? (S.ph === 'yank' ? K.yank[r] : K.up * ch.quick) : -K.down * ch.quick) * dt));
+    const over = S.v > S.hi, under = S.v < S.lo;
+    S.jerkT = over ? S.jerkT + dt * (S.v >= 1 ? 3 : 1) : Math.max(0, S.jerkT - dt * .5);
+    S.boreT = under && S.ph !== 'yank' && S.ph !== 'tell' ? S.boreT + dt : under ? S.boreT : Math.max(0, S.boreT - dt);
+    S.p += dt / (K.len[r] * ch.len) * (over ? .5 : under ? 0 : 1);
+    if (S.easy) { S.jerkT = S.boreT = 0; if (over) S.v = Math.min(S.v, S.hi + .06); }
+    if (S.jerkT > K.jerk[r] * S.ease) { S.why = 'jerk'; return 'lose'; }
+    if (S.boreT > K.bore[r]) return back('bored');
+    return S.p >= 1 ? 'win' : null;
+  }
+  function handsNew(f, o) {
+    o = o || {}; const K = TP.hands, r = tpR(f), ch = Object.assign({ gap: 1, stir: 1, tell: 1, len: 1, grace: 1, closes: 0, zone: 0 }, TP_HANDS[f.art.shape]);
+    const S = { kind: 'hands', r, ch, ease: 1 + TP.mercy * Math.min(TP.mercyMax, o.mercy || 0), easy: !!o.easy, calm: !!o.calm, rushed: !!o.rushed, st: 'reach', t: .6, c: 0, T: K.fill[r] * ch.len, idleT: 0, roughT: 0, began: false, closes: ch.closes, lock: ch.closes && o.rushed ? 1.2 : 0, ph: 'calm', n: 0, ev: null, why: '' };
+    if (ch.zone) { S.z0 = K.z0; S.z1 = Math.min(.985, K.z0 + K.uz[r] * (o.calm ? 1.1 : 1) * (S.easy ? 1.6 : 1) / S.T); }
+    handsGap(S); return S;
+  }
+  /* how much calm holding until it next stirs (a new player's first three: once, near the middle) */
+  function handsGap(S) { const g = TP.hands.gap[S.r]; S.phT = S.easy ? (S.n ? 1e9 : S.T * .45) : (g[0] + tpRnd() * (g[1] - g[0])) * S.ch.gap; }
+  /* one step of gentle hands. hold = the button is down. Returns 'win', 'lose' (S.why: rough | idle | prick) or null.
+     S.ev for one step: ready, tell, stir, settle, closed, open, ease, almost. */
+  function handsStep(S, dt, hold) {
+    const K = TP.hands, r = S.r, ch = S.ch; S.ev = null;
+    if (S.st === 'reach') { S.t -= dt; if (S.t <= 0) { S.st = 'hold'; S.ev = 'ready'; } return null; }
+    if (S.lock > 0) { if (!hold) { S.lock -= dt; if (S.lock <= 0) S.ev = 'open'; } return null; }   // closed up: take your hands off and it opens again
+    if (S.ph === 'calm') {
+      const top = S.z1 ? S.z0 - .14 : .9;
+      if (hold) { S.began = true; S.c += dt / S.T; S.idleT = Math.max(0, S.idleT - dt * .5); S.phT -= dt;
+        if (S.phT <= 0 && S.c < top) { S.ph = 'tell'; S.n++; S.phT = K.tell[r] * ch.tell * S.ease * (S.calm ? 1.1 : 1) * (S.easy ? 1.6 : 1 - K.tellVar / 2 + tpRnd() * K.tellVar); S.ev = 'tell'; } }
+      else if (S.began) {
+        if (S.z1 && S.c >= S.z0 && S.c <= S.z1) return 'win';   // a prickly one comes up when you let go inside the zone
+        S.c = Math.max(0, S.c - dt / S.T * .6); S.idleT += dt; if (!S.easy && S.idleT > K.idle[r]) { S.why = 'idle'; return 'lose'; } }
+      if (S.z1) { if (S.c > S.z1) { if (S.easy) { S.c = S.z0 - .16; S.ev = 'almost'; } else { S.why = 'prick'; return 'lose'; } } }
+      else if (S.c >= 1) return 'win';
+      return null;
+    }
+    S.phT -= dt;
+    if (S.ph === 'tell') { if (hold) S.c = Math.min(.99, S.c + dt / S.T * .5); if (S.phT <= 0) { S.ph = 'stir'; S.phT = (K.stir[0] + tpRnd() * K.stir[1]) * ch.stir; S.roughT = 0; S.ev = 'stir'; } return null; }
+    if (hold) { S.roughT += dt;
+      if (S.roughT > K.grace[r] * ch.grace * S.ease * (S.calm ? 1.1 : 1)) {
+        if (S.easy) { S.c = Math.max(0, S.c - dt / S.T); S.ev = 'ease'; }
+        else if (S.closes > 0) { S.closes--; S.c *= .6; S.lock = 1.2; S.ph = 'calm'; S.idleT = 0; handsGap(S); S.ev = 'closed'; return null; }
+        else { S.why = 'rough'; return 'lose'; } } }
+    if (S.phT <= 0) { S.ph = 'calm'; S.idleT = 0; handsGap(S); S.ev = 'settle'; }
+    return null;
+  }
+  /* ---- the robot: plays both games through the step functions above ----
+     careless: slow hands, often jumps at a tug, sometimes sits through a warning. ordinary: reacts in about 350 ms.
+     expert: about 240 ms and never fooled. NNFinds.tpBot({ n, skills, list }) -> rows of loss rate and seconds per catch. */
+  const TP_SKILL = { careless: { rt: .52, sd: .16, fooled: .2, miss: .3, aim: .2 }, ordinary: { rt: .35, sd: .09, fooled: .05, miss: .04, aim: .09 }, expert: { rt: .24, sd: .04, fooled: .005, miss: 0, aim: .04 } };
+  function tpPlay(f, sk, o) {
+    const g = () => { let s = 0; for (let i = 0; i < 6; i++) s += tpRnd(); return (s - 3) * 1.414; }, rt = () => Math.max(.14, sk.rt + sk.sd * g());
+    const line = tpKind(f) === 'line', S = line ? lineNew(f, o) : handsNew(f, o), dt = 1 / 60; let t = 0, hold = false, at = -1, to = false, res = null, off = 0, due = -1;
+    const set = (v, d) => { at = t + d; to = v; };
+    while (!res && t < 90) {
+      t += dt; if (at >= 0 && t >= at) { hold = to; at = -1; }
+      res = line ? lineStep(S, dt, hold) : handsStep(S, dt, hold); const ev = S.ev;
+      if (line) {
+        if (ev === 'tug' && tpRnd() < sk.fooled) set(true, rt());
+        if (ev === 'grab') { if (!S.ch.beat || tpRnd() < sk.miss) set(true, rt()); }
+        if (ev === 'peek' && !hold) set(true, rt());
+        if (ev === 'early' || ev === 'slow' || ev === 'shook' || ev === 'bored') { hold = false; at = -1; }
+        if (S.st === 'lift') {
+          if (ev === 'tell' && tpRnd() >= sk.miss) { off = 1; set(false, rt()); }
+          if (ev === 'yank' && off !== 1) { off = 1; set(false, rt()); }           // missed the warning: reacts to the yank itself
+          if (ev === 'rest' && off) { off = 0; set(true, rt() * .6); }
+          if (!off && at < 0) { const mid = (S.lo + S.hi) / 2 + sk.aim * .3 * Math.sin(t * 2.3); if (hold && S.v > mid + .03) set(false, .1); else if (!hold && S.v < mid - .03) set(true, .1); }
+        } else if (S.st === 'back' && hold) hold = false;
+      } else {
+        if ((ev === 'ready' && !S.lock) || ev === 'open' || ev === 'settle' || ev === 'almost') set(true, rt() * (ev === 'ready' ? .5 : 1));
+        if (ev === 'tell') { if (tpRnd() >= sk.miss) set(false, rt()); else off = 2; }
+        if (ev === 'stir' && off === 2) { off = 0; set(false, rt()); }
+        if (ev === 'closed' || (S.lock > 0 && hold)) { hold = false; at = -1; }
+        if (S.z1 && S.ph === 'calm' && hold && due < 0 && S.c >= S.z0 - .06) due = t + (S.z0 + (S.z1 - S.z0) * .4 - S.c) * S.T + sk.aim * g();   // aims a little before the middle of the zone
+        if (due >= 0 && t >= due) { due = -1; if (S.ph === 'calm') { hold = false; at = -1; } }
+        if (S.st === 'hold' && S.ph === 'calm' && !S.lock && !hold && at < 0 && S.began) set(true, rt());
+      }
+    }
+    return { res: res || 'lose', why: S.why || (res ? '' : 'time'), t };
+  }
+  function tpBot(o) {
+    o = o || {}; const n = o.n || 300, out = {}, shapes = o.shapes || Object.keys(TP_LINE).concat(Object.keys(TP_HANDS).filter(k => !TP_LINE[k]));
+    for (const sn of o.skills || ['careless', 'ordinary', 'expert']) for (const sh of shapes) for (const r of o.rar || [1, 2, 3, 4, 5]) {
+      const f = { id: 'bot', rarity: r, art: { shape: sh } }; let lost = 0, secs = 0; const why = {};
+      for (let i = 0; i < n; i++) { const q = tpPlay(f, TP_SKILL[sn], o.opt); secs += q.t; if (q.res !== 'win') { lost++; why[q.why] = (why[q.why] || 0) + 1; } }
+      out[`${sn} ${tpKind(f)} ${sh} r${r}`] = { lost: +(lost / n).toFixed(3), secs: +(secs / n).toFixed(1), why };
+    }
+    return out;
+  }
+  /* TP-MODEL-END */
+
+  /* ---------- the two little games, drawn and played (the rules are in the TP-MODEL block above) ----------
+     Starting one takes the camera for a close side-on look at the pool (G.view, as the museum viewer does) and gives it
+     back the moment it ends. game.js hides your character in a close view, so its body kneels in a stand-in of mine
+     meanwhile and goes back afterwards. One small kit of meshes (arms, hands, line, morsel) is made once and reused.
+     Nothing here runs unless a game is on. Hold = the action button, Space or E, or a finger on the lower right of the
+     screen; walking off, Esc or "Leave it" ends it with the creature still there. */
+  const TP_HINT = { line: ['Do nothing while it tugs. When the line goes tight, lift.', 'Lift slowly: hold and let go to keep the mark in the green.', 'Later ones yank. When the meter flashes, let go for a moment.'],
+    hands: ['Hold to fill the bar. When the water ripples, let go for a moment.', 'Ease off whenever it stirs, then hold again.', 'Rarer creatures stir more often. Watch the ripples.'] };
+  const TP_GONE = { jerk: 'Too fast! It let go and scuttled off to hide. Try again in a little while.', early: 'It has had enough of being jumped at and has gone to hide. Try again in a little while.', slow: 'It ate its fill and wandered off to hide. Try again in a little while.',
+    shook: 'Shaken off once too often: it has gone to hide. Try again in a little while.', bored: 'It lost interest and crept away to hide. Try again in a little while.',
+    rough: 'It slipped away to hide. Ease off sooner next time; it will be out again in a little while.', idle: 'It drifted out of your hands and hid. It will be out again in a little while.', prick: 'Ow! Prickly. You let go and it rolled away to hide. Try again in a little while.' };
+  const TP_BACK = { early: 'Too soon! It backed off. Keep still and it will come again.', slow: 'It nibbled the morsel and wandered off. Here it comes again\u2026', shook: 'It was still tucked in and let go. Next time wait until it peeks out.', bored: 'Too slow: it let go. Here it comes again\u2026' };
+  let tp = null, tpUI = null, kit = null, tpLost = 0, tpSaid = false;
+  /* said once per device, as you first walk up to a creature after this update (not to a brand-new player: the first three catches carry their own hints) */
+  function tpTell() { tpSaid = true; if (tpOn() && critsFound() >= 3 && X.once && !tp && !X.uiOpen()) X.once('tpool', 'Sea creatures are not simply picked up any more: the lively ones take a hand line, the still ones gentle hands.', 5200); } const tpIn = { key: false, ptr: null };
+  const critsFound = () => { let n = 0; for (const id in save.finds || {}) if (X.FINDS[id] && X.FINDS[id].kind === 'creature') n += save.finds[id].n || 1; return n; };
+  const tpOn = () => !X.welcomed || X.welcomed();
+  const tpHeld = () => !!(G.holding || tpIn.key || tpIn.ptr != null);
+  function tpDom() {
+    if (tpUI) return tpUI; const el = document.createElement('div'); el.id = 'tpool';
+    el.innerHTML = '<div class="rtitle"><span id="tpT"></span> <small id="tpS"></small></div><div class="bar"><div class="zone" id="tpZone"></div><div id="tpFill"></div><div class="mark" id="tpMark"></div></div><div class="dist" id="tpDw"><div id="tpDist"></div><span id="tpI0">🌊</span><span class="fishi">🤲</span></div><div class="tprow"><span id="tpTip"></span><button type="button" class="btn" id="tpLeave">Leave it</button></div>';
+    const hold = document.createElement('div'); hold.id = 'tpHold'; document.body.append(hold, el);
+    hold.addEventListener('pointerdown', e => { if (!tp) return; e.preventDefault(); tpIn.ptr = e.pointerId; try { hold.setPointerCapture(e.pointerId); } catch (_) {} });
+    const up = e => { if (tpIn.ptr === e.pointerId) tpIn.ptr = null; }; hold.addEventListener('pointerup', up); hold.addEventListener('pointercancel', up);
+    el.querySelector('#tpLeave').onclick = () => tpEnd('leave');
+    return (tpUI = { el, hold, T: el.querySelector('#tpT'), S: el.querySelector('#tpS'), zone: el.querySelector('#tpZone'), fill: el.querySelector('#tpFill'), mark: el.querySelector('#tpMark'), dist: el.querySelector('#tpDist'), tip: el.querySelector('#tpTip'), cls: '', msg: '' });
+  }
+  function tpListen() {
+    const WALK = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
+    addEventListener('keydown', e => { if (!tp) return; if (e.code === 'Space' || e.code === 'KeyE') { tpIn.key = true; e.preventDefault(); } else if (WALK[e.code]) tpEnd('leave'); }, true);
+    addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'KeyE') tpIn.key = false; }, true);
+    /* a thumb that starts to push the walk stick (the left half of the picture) walks you away */
+    addEventListener('pointerdown', e => { if (tp && e.pointerType !== 'mouse' && e.target && e.target.tagName === 'CANVAS' && e.clientX < innerWidth * .5) tp.joy = { id: e.pointerId, x: e.clientX, y: e.clientY }; }, true);
+    addEventListener('pointermove', e => { const j = tp && tp.joy; if (j && j.id === e.pointerId && Math.hypot(e.clientX - j.x, e.clientY - j.y) > 22) tpEnd('leave'); }, true);
+    addEventListener('blur', () => { tpIn.key = false; tpIn.ptr = null; });
+  }
+  function tpKit() {
+    if (kit) return kit; const grp = new THREE.Group(), px = new THREE.Group(); px.rotation.order = 'YXZ';
+    const ag = new THREE.CylinderGeometry(.085, .1, 1, 8); ag.translate(0, .5, 0); const lg = new THREE.CylinderGeometry(.016, .016, 1, 5); lg.translate(0, .5, 0);
+    const skin = new THREE.MeshLambertMaterial({ color: '#f0c8a0' }), sleeve = new THREE.MeshLambertMaterial({ color: '#ffffff' }), hg = new THREE.SphereGeometry(.13, 10, 8);
+    const arms = [0, 1].map(() => { const m = new THREE.Mesh(ag, sleeve); grp.add(m); return m; }), hands = [0, 1].map(() => { const m = new THREE.Mesh(hg, skin); m.scale.set(1, .8, 1.15); grp.add(m); return m; });
+    const line = new THREE.InstancedMesh(lg, new THREE.MeshBasicMaterial({ color: '#3a2a1e' }), 8); line.frustumCulled = false; grp.add(line);
+    const morsel = new THREE.Mesh(new THREE.SphereGeometry(.075, 8, 6), new THREE.MeshLambertMaterial({ color: '#f29a8e' })); grp.add(morsel);
+    grp.visible = px.visible = false; X.island.add(grp, px);
+    return (kit = { grp, px, arms, hands, line, morsel, skin, sleeve, a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), h: [new THREE.Vector3(), new THREE.Vector3()], Q: new THREE.Quaternion(), UP: new THREE.Vector3(0, 1, 0), M: new THREE.Matrix4(), S: new THREE.Vector3() });
+  }
+  /* stretch a unit rod from a to b: returns the length, leaves the turn in kit.Q */
+  function tpAim(a, b) { const K = kit, L = Math.max(.001, a.distanceTo(b)); K.d.copy(b).sub(a).divideScalar(L); K.Q.setFromUnitVectors(K.UP, K.d); return L; }
+  function tpStart(o, isItem) {
+    if (tp || G.fish || X.uiOpen() || !o || !o.s || G.area !== 'island') return;
+    const f = o.f, line = tpKind(f) === 'line', n0 = critsFound(), easy = n0 < 3, rushed = !!(o.ranT && G.t - o.ranT < 8), calm = !rushed && !(o.rushT && G.t - o.rushT < 6) && !(o.runs > 0);
+    const bait = line && save.bait > 0; if (bait) save.bait--;
+    const opt = { easy, bait, calm, rushed, mercy: tpLost }, S = line ? lineNew(f, opt) : handsNew(f, opt), me = X.me, K = tpKit(), U = tpDom();
+    const dx = G.px - o.x, dz = G.pz - o.z, dl = Math.hypot(dx, dz) || 1, a = Math.atan2(dx, dz), s1 = a + 1.57, s2 = a - 1.57, yaw = Math.abs(X.angTo(G.yaw, s1)) < Math.abs(X.angTo(G.yaw, s2)) ? s1 : s2, wy = o.y - .3, mk = Math.min(.25, dl * .25);
+    G.ry = Math.atan2(-dx, -dz); G.runTog = false;
+    tp = { o, isItem, f, S, me, body: me.userData.body, arms: me.userData.arms || [], wy, mx: o.x + dx / dl * mk, mz: o.z + dz / dl * mk, ux: dx / dl, uz: dz / dl, k: 0, app: 0, dipT: 0, ringT: 0, out: null, bait, joy: null, lab: 'Wait…',
+      step: Math.max(-.6, Math.min(.5, dl - 1.3)), view: { yaw, pitch: .56, d: 8, dp: 10.5, tx: o.x + dx * .3, ty: wy + (innerHeight < 480 ? 3.4 : 2.3), tz: o.z + dz * .3, spin: 0 } };   // aimed above the pool so it sits below the meter, lower still on a short sideways screen
+    G.view = tp.view; G.adjY = G.adjP = 0; tpIn.key = false; tpIn.ptr = null;
+    tp.ro = o.s.renderOrder; tp.dt = o.s.material.depthTest; o.s.renderOrder = 6; o.s.material.depthTest = false;   // drawn over the water while it is being lifted out of it
+    const pal = me.userData.pal || {}; try { if (pal.skin) K.skin.color.set(pal.skin); if (pal.shirt) K.sleeve.color.set(pal.shirt); } catch (e) {}
+    if (tp.body) K.px.add(tp.body); for (const m of tp.arms) m.visible = false; K.px.visible = K.grp.visible = true; K.line.visible = K.morsel.visible = line;
+    U.el.className = 'on ' + (line ? 'line' : 'hands') + (S.z1 ? ' zoned' : ''); U.cls = ''; document.body.classList.add('tpool');
+    U.S.textContent = [bait ? '🪱 baited' : '', calm ? 'a calm approach' : ''].filter(Boolean).join(' · ');
+    U.tip.textContent = easy ? TP_HINT[S.kind][Math.min(2, n0)] : (line ? TP_LINE : TP_HANDS)[f.art.shape] && (line ? TP_LINE : TP_HANDS)[f.art.shape].say || (line ? 'Wait for the grab, then lift slowly.' : 'Hold still. Ease off when it stirs.');
+    if (S.z1) { U.zone.style.left = S.z0 * 100 + '%'; U.zone.style.width = (S.z1 - S.z0) * 100 + '%'; }
+    tpSay(line ? 'Lowering the line\u2026' : 'Reaching in\u2026'); X.AU.sfx(line ? 'plop' : 'ui');
+    tpDraw(0, false);
+  }
+  function tpSay(msg) { const U = tpUI; if (U && U.msg !== msg) { U.msg = msg; U.T.textContent = msg; } }
+  function tpRing(x, z, size) { try { X.surfaceRing(x, tp.wy + .08, z, size); } catch (e) {} }
+  /* what the step just did: sounds, ripples, words */
+  function tpEvent(ev) {
+    const T = tp, S = T.S, o = T.o, B = document.body.classList;
+    if (S.kind === 'line') {
+      if (ev === 'notice') tpSay('Keep still. Let it come\u2026');
+      else if (ev === 'tug') { T.dipT = .26; X.AU.sfx('nibble'); tpRing(T.mx, T.mz, .45); tpSay('A tug\u2026 not yet!'); }
+      else if (ev === 'grab') { X.AU.sfx('bite'); X.buzz([60]); tpRing(T.mx, T.mz, 1.2); if (S.st === 'tuck') tpSay('It grabbed and tucked in. Wait\u2026'); else { B.add('tpgrab'); tpSay('It has grabbed! Lift!'); } }
+      else if (ev === 'peek') { X.AU.sfx('pop'); B.add('tpgrab'); tpSay('It is peeking out. Lift!'); }
+      else if (ev === 'lift') { B.remove('tpgrab'); tpSay('Lift slowly. Keep the mark in the green.'); }
+      else if (ev === 'notyet') { X.toast('Not yet\u2026 wait for the grab!', 1600); }
+      else if (ev === 'tell') { X.AU.sfx('zing'); tpSay('It is about to yank. Let go!'); }
+      else if (ev === 'yank') { X.AU.sfx('nibble'); tpRing(T.mx, T.mz, .7); tpSay(tpHeld() ? 'It is yanking! Let go!' : 'Let it yank\u2026'); }
+      else if (ev === 'rest') tpSay('Lift slowly. Keep the mark in the green.');
+      else if (TP_BACK[ev]) { B.remove('tpgrab'); X.AU.sfx('pop'); tpRing(T.mx, T.mz, .6); tpSay(TP_BACK[ev]); }
+    } else {
+      if (ev === 'ready') tpSay(S.lock > 0 ? 'It has closed up. Wait for it to open\u2026' : 'Hold still to cup it in your hands.');
+      else if (ev === 'tell') { X.AU.sfx('nibble'); T.ringT = 0; tpSay('It is stirring. Ease off!'); }
+      else if (ev === 'stir') { T.ringT = 0; tpSay(tpHeld() ? 'Ease off! Let go!' : 'Let it settle\u2026'); }
+      else if (ev === 'settle') { X.AU.sfx('ui'); tpSay(S.z1 ? 'Calm again. Hold, and let go in the green.' : 'Calm again. Hold.'); }
+      else if (ev === 'closed') { X.AU.sfx('pop'); tpRing(o.x, o.z, .7); tpSay('It closed up! Hands off, and wait for it to open.'); }
+      else if (ev === 'open') { X.AU.sfx('ui'); tpSay('It has opened again. Gently now\u2026'); }
+      else if (ev === 'ease') tpSay('Ease off while it stirs\u2026');
+      else if (ev === 'almost') { X.AU.sfx('pop'); tpSay('Nearly prickled! Let go inside the green.'); }
+    }
+  }
+  function tpLabel() {
+    const S = tp.S; if (tp.out) return '…';
+    if (S.kind === 'line') return S.st === 'grab' ? 'Lift!' : S.st !== 'lift' ? 'Wait…' : S.ph === 'tell' || S.ph === 'yank' ? 'Let go!' : 'Lift';
+    return S.st === 'reach' || S.lock > 0 ? 'Wait…' : S.ph !== 'calm' ? 'Ease off' : S.z1 && S.c >= S.z0 ? 'Let go!' : 'Hold';
+  }
+  function tpDraw(dt, hold) {
+    const T = tp, S = T.S, o = T.o, K = kit, U = tpUI, t = G.t, line = S.kind === 'line', fx = Math.sin(G.ry), fz = Math.cos(G.ry), sx = fz, sz = -fx, out = T.out, won = out && out.res === 'win', lost = out && out.res !== 'win', wy = T.wy, ou = out ? Math.min(1, out.t / .5) : 0;
+    T.k = Math.min(1, T.k + dt * 3); const k = T.k * (2 - T.k);
+    K.px.position.set(G.px + fx * T.step * k, G.py - .3 * k, G.pz + fz * T.step * k); K.px.rotation.set(.42 * k, G.ry, 0); K.px.updateMatrixWorld(true);   // kneeling and leaning in (the stand-in only: where you stand does not change)
+    let cx = o.x, cy = o.y, cz = o.z, rot = 0, sc = .78, al = 1; const h0 = K.h[0], h1 = K.h[1];
+    if (line) {
+      const hx = G.px + fx * (.78 + T.step), hz = G.pz + fz * (.78 + T.step), hy = G.py + .62 + (S.st === 'lift' || out ? S.p * .45 : 0) + (won ? ou * .25 : 0);
+      h0.set(hx - sx * .07, hy + .09, hz - sz * .07); h1.set(hx + sx * .07, hy, hz + sz * .07);
+      T.app += ((S.st === 'back' || S.st === 'lower' ? 0 : 1) - T.app) * Math.min(1, dt * (S.st === 'back' ? 3.5 : 1.5));
+      let my = wy + .06 + Math.sin(t * 2.2) * .015, taut = 0; const held = S.st === 'grab' || S.st === 'tuck' || S.st === 'lift' || won;
+      if (S.st === 'lower') my += (hy - .3 - my) * Math.max(0, S.t) / .7;
+      if (T.dipT > 0) { T.dipT -= dt; my -= Math.sin(Math.PI * Math.max(0, 1 - T.dipT / .26)) * .09; }
+      if (S.st === 'grab' || S.st === 'tuck') { my -= .07; taut = 1; }
+      if (S.st === 'lift' || out) { my = wy + .06 + S.p * (hy - wy - .55) + (S.ph === 'yank' && !out ? -.07 : 0) + (won ? ou * .2 : 0); taut = lost ? 0 : 1; }
+      K.morsel.position.set(T.mx, my, T.mz); K.morsel.visible = !lost && S.st !== 'back';
+      if (held && !lost) { cx = T.mx; cz = T.mz; cy = my + .24 - .16 * Math.min(1, S.p * 4); rot = S.ph === 'yank' ? Math.sin(t * 40) * .3 : S.ph === 'tell' ? Math.sin(t * 30) * .2 : S.st === 'lift' ? Math.sin(t * 5) * .12 : 0; if (S.st === 'tuck') sc = .5; }
+      else if (lost) { const q = 1 - ou; cx = o.x + (T.mx - o.x) * q * .5; cz = o.z + (T.mz - o.z) * q * .5; al = q; }
+      else { const q = T.app * .8; cx = o.x + (T.mx - o.x) * q; cz = o.z + (T.mz - o.z) * q; cy = o.y + (T.dipT > 0 ? .08 : 0) + (S.st === 'notice' || S.st === 'gap' ? Math.abs(Math.sin(t * 6)) * .03 * T.app : 0); }
+      /* the line: eight short pieces from the hands to the morsel, sagging while it is slack */
+      const sag = (1 - taut) * .16 + (taut ? 0 : Math.sin(t * 3) * .02); K.a.copy(h1);
+      for (let i = 0; i < 8; i++) { const u = (i + 1) / 8; K.b.set(h1.x + (T.mx - h1.x) * u, h1.y + (my - h1.y) * u - sag * 4 * u * (1 - u), h1.z + (T.mz - h1.z) * u); K.S.set(1, tpAim(K.a, K.b), 1); K.M.compose(K.a, K.Q, K.S); K.line.setMatrixAt(i, K.M); K.a.copy(K.b); }
+      K.line.instanceMatrix.needsUpdate = true; K.line.visible = !lost;
+      if (S.st === 'lift' && S.ph === 'yank' && (T.ringT -= dt) <= 0) { T.ringT = .3; tpRing(T.mx, T.mz, .5); }
+    } else {
+      const re = S.st === 'reach' ? 1 - Math.max(0, S.t) / .6 : 1, e = re * re * (3 - 2 * re), gap = .38 - .17 * Math.min(1, S.c) + (hold ? 0 : .08), up = won ? ou * .6 : 0, hy = wy + .22 + (hold ? 0 : .1) + up;
+      for (let i = 0; i < 2; i++) { const s = i ? 1 : -1, h = K.h[i], rx = G.px + fx * (.7 + T.step) + sx * s * .22, rz = G.pz + fz * (.7 + T.step) + sz * s * .22, ry = G.py + .7; h.set(rx + (o.x + sx * s * gap - rx) * e, ry + (hy - ry) * e, rz + (o.z + sz * s * gap - rz) * e); }
+      if (S.lock > 0) sc = .5;
+      if (S.ph === 'stir' && !out) { cx += Math.sin(t * 23) * .05; cz += Math.cos(t * 19) * .05; rot = Math.sin(t * 17) * .16; if ((T.ringT -= dt) <= 0) { T.ringT = .24; tpRing(o.x, o.z, .75); } }
+      else if (S.ph === 'tell' && !out) { rot = Math.sin(t * 15) * .1; if ((T.ringT -= dt) <= 0) { T.ringT = .3; tpRing(o.x, o.z, .42); } }
+      if (won) cy += up; else if (lost) { cx -= T.ux * ou * .9; cz -= T.uz * ou * .9; al = 1 - ou; }
+    }
+    o.s.position.set(cx, cy, cz); o.s.scale.set(sc, sc, 1); o.s.material.rotation = rot; o.s.material.opacity = al;
+    for (let i = 0; i < 2; i++) { K.a.set(i ? .37 : -.37, 1.2, .04); K.px.localToWorld(K.a); const m = K.arms[i]; m.position.copy(K.a); m.scale.set(1, tpAim(K.a, K.h[i]), 1); m.quaternion.copy(K.Q); K.hands[i].position.copy(K.h[i]); }
+    /* the meter */
+    let cls;
+    if (line) { const lift = S.st === 'lift'; U.mark.style.left = (lift ? S.v : S.lo + .08) * 100 + '%'; U.zone.style.left = S.lo * 100 + '%'; U.zone.style.width = (S.hi - S.lo) * 100 + '%'; U.dist.style.width = Math.min(1, S.p) * 100 + '%'; U.mark.classList.toggle('hot', lift && S.v > S.hi);
+      cls = lift ? (S.ph === 'tell' ? ' tell' : S.ph === 'yank' ? ' surge' : '') : S.st === 'grab' ? ' idle grab' : ' idle'; }
+    else { U.fill.style.width = Math.min(1, S.c) * 100 + '%'; cls = S.st === 'reach' || S.lock > 0 ? ' idle' : S.ph === 'tell' ? ' tell' : S.ph === 'stir' ? ' surge' : ''; }
+    if (cls !== U.cls) { U.cls = cls; U.el.className = 'on ' + (line ? 'line' : 'hands') + (S.z1 ? ' zoned' : '') + cls; }
+  }
+  function tpTick(dt) {
+    const T = tp, o = T.o, S = T.S;
+    if (!o.s || !(T.isItem ? items : crits).includes(o)) { tpEnd('cut', true); return; }   // the tide turned under us
+    if (o.q || G.view !== T.view || G.area !== 'island' || G.fish || G.showing || G.fb || G.photo || G.deco || document.hidden || document.querySelector('.ov.on') || $('dialog').classList.contains('on') || $('catch').classList.contains('on')) { tpEnd('cut'); return; }
+    if (T.out) { T.out.t += dt; tpDraw(dt, false); if (T.out.t >= .5) tpEnd(T.out.res); return; }
+    const hold = tpHeld(), res = S.kind === 'line' ? lineStep(S, dt, hold) : handsStep(S, dt, hold);
+    if (S.st === 'lift') T.used = true; if (S.ev) tpEvent(S.ev);
+    if (res) { T.out = { res, t: 0 }; document.body.classList.remove('tpgrab'); if (res === 'win') { X.AU.sfx('splash'); tpSay('Got it!'); } else { X.AU.sfx(S.why === 'prick' ? 'pop' : 'escape'); tpRing(o.x, o.z, 1); tpSay(S.why === 'prick' ? 'Ow!' : 'It got away\u2026'); } }
+    tpDraw(dt, hold);
+  }
+  /* how: win | lose | leave (walked off, Leave it) | cut (something else needs the screen). gone = the creature itself is no longer there */
+  function tpEnd(how, gone) {
+    const T = tp; if (!T) return; tp = null; tpIn.key = false; tpIn.ptr = null; const o = T.o, K = kit, U = tpUI, S = T.S;
+    if (T.body && T.me) T.me.add(T.body); for (const m of T.arms) m.visible = true; K.px.visible = K.grp.visible = false;
+    if (G.view === T.view) G.view = null; document.body.classList.remove('tpool', 'tpgrab'); U.el.className = ''; U.cls = '';
+    if (!gone && o.s) { o.s.position.set(o.x, o.y, o.z); o.s.scale.set(.78, .78, 1); o.s.material.rotation = 0; o.s.material.opacity = how === 'lose' ? 0 : 1; o.s.renderOrder = T.ro; o.s.material.depthTest = T.dt; }
+    if (how === 'win') { tpLost = 0; if (T.isItem) pickItem(o); else pickC(o); return; }
+    if (how === 'lose') { tpLost++; o.hideT = G.t + TP.hide[S.r]; o.tuck = 0; X.toast(TP_GONE[S.why] || TP_GONE.bored, 4200); if (T.bait) X.writeSave(); return; }
+    if (T.bait && !T.used) save.bait++; else if (T.bait) X.writeSave();   // the morsel comes back with the line unless it was already being lifted
+  }
+  /* a creature that got away keeps out of sight for a while, then creeps back */
+  function tpFade(o, dt) { const m = o.s.material, a = o.hideT > G.t ? 0 : 1; m.opacity += (a - m.opacity) * Math.min(1, dt * 3); if (a && m.opacity > .97) { m.opacity = 1; o.hideT = 0; } }
 
   /* ---------- panels ---------- */
   function cell(f) { const j = save.finds[f.id]; return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}" data-fj="${f.id}">${!j && f.kind !== 'treasure' && around(f, G.clock) ? '<span class="now">✨</span>' : ''}${save.museumF.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.findTag(f.id, 64)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }
   function journalHTML() {
     return `<p><b>${count()}/${LIST.length}</b> curiosities found · 🏛️ = donated · ✨ = new to you and around right now</p>` + Object.keys(INFO.kinds).map(k => `<div class="sec">${INFO.kinds[k]} · ${LIST.filter(f => f.kind === k && save.finds[f.id]).length}/${LIST.filter(f => f.kind === k).length}</div><div class="grid">${LIST.filter(f => f.kind === k).map(cell).join('')}</div>`).join('') +
-      `<p class="small dim">What to do with them: sell to Barnaby, donate one of each to Odalie, give islanders the ones they ask for, and show the rest off at home (shells and treasures on pedestals, shelves or inside tanks; bugs in terrariums; sea creatures in tanks or the family aquarium). Beach finds wash up fresh every part of the day (more after rain). Some things turn up all over the island and some have a home of their own, a wood, a marsh, a hilltop or one stretch of shore, so somewhere new means new things to find; once you have found one, its page says where it lives. Tiptoe up to bugs${X.TOUCH ? ' by pushing the stick gently' : ' by holding Shift'}. Not every bug sits still: some crawl, climb, hop, skate or hide, and each entry says how to catch it. Barnaby sells crab pots${potSay()}. A few bottles wash ashore every day; the first you open is yours.</p>`;
+      `<p class="small dim">What to do with them: sell to Barnaby, donate one of each to Odalie, give islanders the ones they ask for, and show the rest off at home (shells and treasures on pedestals, shelves or inside tanks; bugs in terrariums; sea creatures in tanks or the family aquarium). Beach finds wash up fresh every part of the day (more after rain). Some things turn up all over the island and some have a home of their own, a wood, a marsh, a hilltop or one stretch of shore, so somewhere new means new things to find; once you have found one, its page says where it lives. Sea creatures are not simply picked up: the lively ones (crabs, hermits, newts) take a hand line, where you wait for the grab and lift slowly, and the still ones (stars, anemones, snails, jellies) take gentle hands, where you hold still and ease off when they stir. One that gets away only hides for a little while. Tiptoe up to bugs${X.TOUCH ? ' by pushing the stick gently' : ' by holding Shift'}. Not every bug sits still: some crawl, climb, hop, skate or hide, and each entry says how to catch it. Barnaby sells crab pots${potSay()}. A few bottles wash ashore every day; the first you open is yours.</p>`;
   }
   function detail(id, rerender) {
     const f = X.FINDS[id], j = save.finds[id], seasons = f.seasons.length === 4 ? 'All year' : f.seasons.map(s => X.INFO.seasons[s]).join(', '), parts = f.parts === 'any' ? 'Any time' : f.parts.map(p => X.PART_NAME[p]).join(', ');
     $('pBody').innerHTML = `<button class="btn" data-back>← Back</button><div class="detail" style="margin-top:10px">${X.findTag(id, 140)}<div class="info"><b style="font-size:20px">${j ? f.name : '???'}</b><br><span class="tag2 r${f.rarity}">${X.RAR[f.rarity - 1]}</span><span class="tag2">${INFO.kinds[f.kind]}</span>
-      ${j ? `<span class="tag2">${seasons}</span><span class="tag2">${parts}</span>${f.weather ? `<span class="tag2">${f.weather.join(', ')}</span>` : ''}<br>Found: <b>${j.n}</b> · First: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${X.findPrice(id).toLocaleString()}<br>${save.museumF.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>` : ''}<p class="small">Look ${WHERE[f.where] || 'around the island'}.${j ? homeLine(f) : ''}${f.move && MOVE_SAY[f.move] ? ' ' + MOVE_SAY[f.move] : ''}</p></div></div>`;
+      ${j ? `<span class="tag2">${seasons}</span><span class="tag2">${parts}</span>${f.weather ? `<span class="tag2">${f.weather.join(', ')}</span>` : ''}<br>Found: <b>${j.n}</b> · First: <b>${new Date(j.first).toLocaleDateString()}</b> · Sells for 🐚 ${X.findPrice(id).toLocaleString()}<br>${save.museumF.includes(id) ? '🏛️ In the museum' : 'Not donated yet'}<p class="small">${f.fact}</p>` : ''}<p class="small">Look ${WHERE[f.where] || 'around the island'}.${j ? homeLine(f) : ''}${f.move && MOVE_SAY[f.move] ? ' ' + MOVE_SAY[f.move] : ''}${f.kind === 'creature' && TP_WHERE[f.where] ? (tpKind(f) === 'line' ? ' Caught with a hand line: wait for the grab, then lift slowly.' : ' Caught with gentle hands: hold still, and ease off when it stirs.') : ''}</p></div></div>`;
     X.paintPortraits($('pBody')); const c = $('pBody').querySelector('canvas'); if (c && !j) c.style.filter = 'brightness(0) opacity(.35)';
     $('pBody').querySelector('[data-back]').onclick = rerender;
   }
+  const starPos = { x: 0, y: 0, z: 0 };
   const NNFinds = {
+    /* the nearest fallen star still lying on the grass within 90 units (one shared object, or null): the sky view lets a bright shooting star come down there */
+    starAt() { let best = null, bd = 90; for (const it of items) { if (!it.f || it.f.where !== 'star') continue; const d = Math.hypot(it.x - G.px, it.z - G.pz); if (d < bd) { bd = d; best = it; } } if (!best) return null; starPos.x = best.x; starPos.y = best.y; starPos.z = best.z; return starPos; },
     list: LIST, card, got, out,
     /* dbg() lists what is out; dbg(bugId) puts that bug next to you, whatever the season (dbg(bugId, 'drop') takes them all away again) */
     dbg: (id, what) => { if (what === 'drop') { for (const b of bugs) drop(b); bugs = []; return 0; } return id ? spawnBug(G.clock, X.FINDS[id]) : { items, bugs, bottle: bottles[0] || null, bottles, beach: liveSpots('beach'), pools: liveSpots('pools'), lawn: liveSpots('lawn'), props, cells, live: awake, cellOf, ctxAt, stretchAt, homeK, HOME, reseat, mapSpot, refresh: () => { itemKey = ''; } }; },
@@ -797,9 +1171,11 @@
         const now = Date.now(); potMeshes.forEach((m, i) => { const p = save.pots[i]; if (!p) return; const rdy = now - p.t >= POT_MS; m.position.y = m.userData.y + Math.sin(G.t * 1.8 + i) * .05; m.rotation.z = Math.sin(G.t * 1.3 + i) * .12; m.userData.flag.visible = rdy; });
         updateBugs(dt, c);
         updateC(dt, c);
+        if (tp) tpTick(dt);
         const bp = $('bPot'); if (bp) { const free = Math.max(0, potsMine() - save.pots.length); bp.classList.toggle('on', G.area === 'island' && free > 0 && !G.fish && !!X.castTarget()); bp.innerHTML = `🧺<b>${free}</b>`; }
       });
       X.hooks.interact.push(() => {
+        if (tp) return { label: tpLabel(), go() {} };
         if (G.area !== 'island' || G.fish) return null;
         let best = null, bd = REACH_B; for (const b of bugs) { if (b.state !== 'idle') continue; const d = Math.hypot(b.x - G.px, b.z - G.pz); if (b.hid ? b.mv !== 'hide' || d > NUDGE_R : b.off) continue; if (d < bd) { bd = d; best = b; } } if (best) return best.hid ? { label: 'Nudge', go: () => nudgeBug(best) } : { label: 'Net!', go: () => swing(best) };
         { const ca = critAct(); if (ca) return ca; }
@@ -811,6 +1187,7 @@
       });
       X.tapHooks.push(tapBug);
       X.tapHooks.push(tapC);
+      tpListen(); NNFinds.tp = { TP, LINE: TP_LINE, HANDS: TP_HANDS, kind: tpKind, bot: tpBot, play: tpPlay, start: tpStart, end: tpEnd, now: () => tp, found: critsFound, lost: v => (v == null ? tpLost : (tpLost = v)) };
       X.hooks.marks.push((m, big) => { for (const b of bugs) if (b.state === 'idle') m.push({ x: b.x, z: b.z, i: '🦋', s: .7 }); for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
       X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && typeof d.id === 'string' && Object.prototype.hasOwnProperty.call(X.FINDS, d.id) && p.area === G.area) (X.news || X.toast)(`${name} found a ${X.FINDS[d.id].name}!`); });
       const bp = $('bPot'); if (bp) bp.onclick = dropPot;

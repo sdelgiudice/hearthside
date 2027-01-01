@@ -132,7 +132,7 @@
     if (F && F.laid === 1 && F.state === 'wait' && F.wait > .7 && !F.target) {      // the nearest fish swims straight to a well-laid fly
       let best = null, bd = FLY_DRAW;
       for (const s of G.shadows) { if (s.state !== 'swim' || s.water !== F.water) continue; const d = Math.hypot(s.x - F.tg.x, s.z - F.tg.z) - (s.fly ? 3 : 0); if (d < bd) { bd = d; best = s; } }
-      if (best) { best.state = 'approach'; F.target = best; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 2); F.laid = 2; }
+      if (best) { best.state = 'approach'; F.target = best; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 2); F.nibMax = 2; F.laid = 2; }   // a well-laid fly is taken sooner: at most two nibbles (game.js rolls the tease, see NIBBLE)
     }
     if (!fly) return;
     if (quiet() || G.fish || Math.hypot(G.px - fly.px, G.pz - fly.pz) > .35) { flyStop(); return; }

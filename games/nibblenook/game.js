@@ -25,6 +25,7 @@
   const ECON = window.NN_ECON;   // every price, gift and requirement (econdata.js)
   RODS.forEach((r, i) => { r.price = ECON.cost('rod:' + i); });
   const HIGH = .76;   // the camera sits high above and looks down on the island, like a little diorama
+  const TILT_LO = .06, DEF_D = 24;   // how low a drag may tilt the island camera (the horizon and the sky come into view), and the zoom the reset button goes back to
   const BAIT_PRICE = ECON.cost('bait'), BAIT5_PRICE = ECON.cost('bait5'), SPELL_PRICE = ECON.cost('spell'), BAG_MAX = 20;
   const DAY_MS = 340 * 60 * 1000;                     // one in-game day = 5 h 40 min real time: not a neat slice of 24 h, so day parts and seasons drift through everyone's habits (was 6 h)
   const PARTS = ['morning', 'day', 'evening', 'night'], PART_NAME = { morning: 'Morning', day: 'Midday', evening: 'Evening', night: 'Night' };
@@ -301,7 +302,7 @@
   const G = {
     me: { id: 'local-' + Math.random().toString(36).slice(2, 8), name: 'You' },
     area: 'island', interior: null, scene: island,
-    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: HIGH, camD: +localStorage.getItem('nibblenook-zoom2') || 24, aim: null, showing: false, side: 1, adjY: 0, adjP: 0,
+    px: 0, pz: 9, py: 1, ry: Math.PI, speed: 0, yaw: 0, pitch: HIGH, camD: +localStorage.getItem('nibblenook-zoom2') || 24, aim: null, showing: false, side: 1, adjY: 0, adjP: 0, lk: { y: 0, p: 0, z: 1 }, lookOn: false, sky: null, skyT: 0, camHome: 0, camTouchT: -99, leanK: 0, calmT: 0,
     fish: null, shadows: [], baitT: 0, holding: false, runOn: false, running: false, runTog: false, runK: 0, mercy: 0, deco: false, looking: false, netOut: false, ev: {}, ui: null, t: 0, clock: null, started: false, visiting: null
   };
   const keys = {};
@@ -441,8 +442,8 @@
     if (TOUCH && e.clientX < innerWidth * .5 && joy.id === null && e.pointerType !== 'mouse') {
       joy.id = e.pointerId; joy.x = e.clientX; joy.y = e.clientY; joy.dx = joy.dy = 0; if (document.body.classList.contains('joyghost')) { document.body.classList.remove('joyghost'); try { localStorage.setItem('nibblenook-joyed', '1'); } catch (_) {} }
       const j = $('joy'); j.style.left = e.clientX + 'px'; j.style.top = e.clientY + 'px'; j.classList.add('on'); $('knob').style.transform = '';
-    } else if (camDrag.id === null) { camDrag.id = e.pointerId; camDrag.x = e.clientX; camDrag.y = e.clientY; }
-    else if (pinch.id === null && e.pointerType !== 'mouse') { pinch.id = e.pointerId; pinch.x = e.clientX; pinch.y = e.clientY; pinch.d0 = Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1; pinch.z0 = G.camD; }   // second finger: pinch to zoom
+    } else if (camDrag.id === null) { camDrag.id = e.pointerId; camDrag.x = camDrag.sx = e.clientX; camDrag.y = camDrag.sy = e.clientY; camDrag.go = !G.lookOn; }   // indoors a drag has to travel a little before it turns the room, so a tap on a piece stays a tap
+    else if (pinch.id === null && e.pointerType !== 'mouse') { pinch.id = e.pointerId; pinch.x = e.clientX; pinch.y = e.clientY; pinch.d0 = Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1; pinch.lk = G.lookOn; pinch.z0 = pinch.lk ? G.lk.z : G.camD; }   // second finger: pinch to zoom
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   });
   cv.addEventListener('pointermove', e => {
@@ -451,15 +452,64 @@
       if (d > m) { joy.x += dx * (1 - m / d); joy.y += dy * (1 - m / d); dx *= m / d; dy *= m / d; const j = $('joy'); j.style.left = joy.x + 'px'; j.style.top = joy.y + 'px'; }   // the stick follows your thumb, so you never run out of room
       const k = d < 9 ? 0 : Math.min(1, (Math.min(d, m) - 9) / (m * .62 - 9)) / (Math.min(d, m) || 1); joy.dx = dx * k; joy.dy = dy * k; $('knob').style.transform = `translate(${dx}px,${dy}px)`; }
     else if (e.pointerId === pinch.id || (pinch.id !== null && e.pointerId === camDrag.id)) { if (e.pointerId === pinch.id) { pinch.x = e.clientX; pinch.y = e.clientY; } else { camDrag.x = e.clientX; camDrag.y = e.clientY; }
-      setZoom(pinch.z0 * pinch.d0 / (Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1)); }
+      camZoom(pinch.z0 * pinch.d0 / (Math.hypot(pinch.x - camDrag.x, pinch.y - camDrag.y) || 1), pinch.lk); }
     else if (e.pointerId === camDrag.id) { if (e.pointerType === 'mouse' && e.buttons === 0) { camDrag.id = null; return; }
-      const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, .45, 1.2); } camDrag.x = e.clientX; camDrag.y = e.clientY; }
+      if (!camDrag.go) { if (Math.hypot(e.clientX - camDrag.sx, e.clientY - camDrag.sy) < 8) return; camDrag.go = true; camDrag.x = e.clientX; camDrag.y = e.clientY; }
+      const dy = (e.clientX - camDrag.x) * .008, dp = (e.clientY - camDrag.y) * .004; if (cineMode()) { G.adjY -= dy; G.adjP += dp; } else camTurn(dy, dp); camDrag.x = e.clientX; camDrag.y = e.clientY; }
   });
   function endPtr(e) { if (G.deco) NNNook.pointer('up', e); if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; $('joy').classList.remove('on'); } if (e.pointerId === camDrag.id) { camDrag.id = null; pinch.id = null; } if (e.pointerId === pinch.id) pinch.id = null;
     const tp = taps[e.pointerId]; delete taps[e.pointerId]; if (tp && e.type === 'pointerup' && performance.now() - tp.t < 320 && Math.hypot(e.clientX - tp.x, e.clientY - tp.y) < 12) { if (G.view) X.emit('viewtap', e.clientX, e.clientY); else if (soTap(e.clientX, e.clientY)) {} else if (G.interior && !uiOpen()) X.emit('roomtap', e.clientX, e.clientY); else if (uiOpen() || !X.tapHooks.some(h => h(e.clientX, e.clientY))) tapCast(e.clientX, e.clientY); } }
   addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
   const setZoom = d => { G.camD = clamp(d, 11, 38); localStorage.setItem('nibblenook-zoom2', G.camD.toFixed(1)); };
-  cv.addEventListener('wheel', e => setZoom(G.camD + e.deltaY * .01), { passive: true });
+  /* ---- looking around (nineteenth pass) ----
+     Indoors, while a room's own cam() is in charge (G.lookOn), the player's drag, pinch and wheel ride on top of the room's
+     shot as G.lk: y = turned round the room's target, p = tilted (minus looks up), z = zoom (times the room's distance).
+     A room may narrow or widen the range with look: { yaw, up, down, zoomIn, zoomOut } (BUILD_API.md "Rooms"). The zoom is
+     remembered per kind of room on the device; the turn and tilt last while you stay in that room. On the island the same
+     drag tilts G.pitch from the usual high angle down to TILT_LO, and the Look up view (G.sky) shows the night sky. */
+  const LOOK0 = { yaw: 1.4, up: .55, down: .6, zoomIn: .5, zoomOut: 2.4 }, lookZ = (() => { try { return JSON.parse(localStorage.getItem('nibblenook-lookz') || '{}') || {}; } catch (e) { return {}; } })();
+  function lookSet(y, p, z, keep) { const r = G.interior, L = (r && r.look) || LOOK0, K = G.lk; K.y = clamp(y, L.yawMin != null ? L.yawMin : -L.yaw, L.yawMax != null ? L.yawMax : L.yaw); K.p = clamp(p, -L.up, L.down); z = clamp(z, L.zoomIn, L.zoomOut);
+    if (z !== K.z) { K.z = z; if (keep && r) { lookZ[r.lookKind || 'room'] = +z.toFixed(2); try { localStorage.setItem('nibblenook-lookz', JSON.stringify(lookZ)); } catch (e) {} } } }
+  function camTurn(dy, dp) { G.camHome = 0; G.camTouchT = G.t;
+    if (G.lookOn) lookSet(G.lk.y - dy, G.lk.p + dp, G.lk.z);
+    else if (G.sky && !G.interior) { G.yaw -= dy; G.sky.p = clamp(G.sky.p + dp, -.5, .16); }
+    else { G.yaw -= dy; G.pitch = clamp(G.pitch + dp, G.interior ? Math.min(G.pitch, .45) : TILT_LO, 1.2); } }
+  function camZoom(v, lk) { G.camHome = 0; G.camTouchT = G.t; if (lk) { if (G.lookOn) lookSet(G.lk.y, G.lk.p, v, true); } else setZoom(v); }
+  const atSea = () => !!(Wd.OPEN && Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < Wd.OPEN.r + 6), momOn = () => !!(window.NNBuildings && NNBuildings.moment && NNBuildings.moment());
+  const homePitch = () => { const r = G.interior; return r ? (r.pitch != null ? r.pitch : r.kind === 'museum' ? .33 : HIGH) : HIGH; };
+  /* Should the reset button show? 0 = no, 1 = a little off (the button fades after eight quiet seconds), 2 = clearly away (it stays).
+     On the island turning is ordinary play and zoom is the player's own remembered choice, so only a tilt (or the sky view) counts.
+     Indoors a turn or tilt in this room counts, and a zoom changed during this visit (G.lk.z0 = the zoom you came in with). */
+  function camAway() {
+    if (!G.started || G.fish || G.aim || G.camHome || lastCine || uiOpen() || (save.intro != null && save.intro < 9)) return 0;
+    if (G.sky) return 2;
+    if (G.lookOn) { const K = G.lk, dz = Math.abs(K.z - (K.z0 || 1)), ay = Math.abs(K.y), ap = Math.abs(K.p); return ay > .45 || ap > .25 || dz > .3 ? 2 : ay > .1 || ap > .06 || dz > .06 ? 1 : 0; }
+    const r = G.interior; if (!r && (atSea() || momOn() || G.area !== 'island')) return 0;
+    const dp = Math.abs(G.pitch - homePitch()), dy = r ? Math.abs(angTo(G.yaw, r.yaw || 0)) : 0; return dp > .2 || dy > .6 ? 2 : dp > .06 || dy > .15 ? 1 : 0;
+  }
+  /* the reset button (and H, and a double-click on the ground): ease back to the usual angle for where you are. On the island the
+     button leaves your remembered zoom alone; Settings > Camera > Reset (full) puts the zoom back as well. Indoors the room's zoom goes back to its built-in default. */
+  function camHome(full) { if (!G.started || G.deco) return; if (G.sky) skyOff(); G.camHome = full === true ? 2 : 1; G.camTouchT = G.t; AU.sfx('ui'); told.camhome = (told.camhome || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} if (told.camhome >= 2) document.body.classList.add('camknown'); }
+  function camHomeStep(dt) {
+    const k = 1 - Math.exp(-dt * 5.5), r = G.interior, K = G.lk, y0 = (r && r.yaw) || 0, p0 = homePitch(), zoom = G.camHome === 2; let far = 0;
+    if (G.lookOn) { K.y -= K.y * k; K.p -= K.p * k; K.z += (1 - K.z) * k; far = Math.abs(K.y) + Math.abs(K.p) + Math.abs(K.z - 1);
+      if (far < .012) { K.y = K.p = 0; K.z = 0; lookSet(0, 0, 1, true); K.z0 = 1; G.camHome = 0; } return; }
+    if (!r && (atSea() || momOn())) { G.camHome = 0; return; }
+    const ay = angTo(G.yaw, y0); G.yaw += ay * k; G.pitch += (p0 - G.pitch) * k; if (zoom) G.camD += (DEF_D - G.camD) * k; far = Math.abs(ay) + Math.abs(p0 - G.pitch) + (zoom ? Math.abs(DEF_D - G.camD) * .05 : 0);
+    if (far < .012) { G.yaw = y0; G.pitch = p0; if (zoom) setZoom(DEF_D); G.camHome = 0; }
+  }
+  /* Look up: on a clear night the camera drops low behind you and turns to the sky (stars, the moon, shooting stars on meteor nights) */
+  function skyCan() { const c = G.clock; return !!(G.started && c && c.part === 'night' && c.weather === 'sunny' && G.area === 'island' && !G.interior && !G.fish && !G.aim && !atSea() && !(save.intro != null && save.intro < 9)); }
+  function skyOn() { if (G.sky || !skyCan() || uiOpen()) return; G.sky = { p: 0 }; G.skyT = 1.6; G.camTouchT = G.t; G.runTog = false; G.camHome = 0; AU.sfx('ui'); document.body.classList.add('skyview'); told.sky = (told.sky || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} }
+  function skyOff() { if (!G.sky) return; G.sky = null; G.skyT = 1.2; document.body.classList.remove('skyview'); }
+  const skyFlip = () => { if (G.sky) skyOff(); else skyOn(); };
+  let bugLean = (() => { try { return localStorage.getItem('nibblenook-buglean') !== 'off'; } catch (e) { return true; } })();   // Settings > Camera: the gentle lean toward a bug you are creeping up on
+  cv.addEventListener('wheel', e => { G.camHome = 0; G.camTouchT = G.t; if (G.lookOn) lookSet(G.lk.y, G.lk.p, G.lk.z * Math.exp(e.deltaY * .0012), true); else setZoom(G.camD + e.deltaY * .01); }, { passive: true });
+  cv.addEventListener('dblclick', e => {   // laptops: a double-click on the ground (not the water, which casts) puts the camera back
+    if (!G.started || TOUCH || uiOpen() || G.fish || G.aim || G.deco || lastCine) return;
+    if (!G.interior) { tapN.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); tapRay.setFromCamera(tapN, cam); const o = tapRay.ray.origin, d = tapRay.ray.direction; if (d.y > -.02) return;
+      tapV.copy(o).addScaledVector(d, (G.py - o.y) / d.y); const q = Wd.waterAt(tapV.x, tapV.z); if (q && Wd.H(tapV.x, tapV.z) < q.y) return; }
+    camHome(); });
   const typing = e => { const t = e.target; return !!(t && t.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)); };   /* keys typed into a text box never walk, cast or close things */
   addEventListener('keydown', e => {
     if (typing(e)) return;
@@ -475,6 +525,8 @@
     if (e.code === 'Space') { G.holding = true; action(true); e.preventDefault(); }
     if (e.code === 'KeyE') interact();
     if (e.code === 'KeyB') useBait();
+    if (e.code === 'KeyH' && !e.repeat) camHome();
+    if (e.code === 'KeyU' && !e.repeat) skyFlip();
     if (e.code === 'KeyT' && !e.repeat) soLatest();
     if (e.code === 'KeyG' && !e.repeat && SO.lookP && SO.lookP.shown) soOpen(SO.lookP.shown);
   });
@@ -569,6 +621,8 @@
     const sp = def && opts.at && room.spawns && room.spawns[opts.at] || room.spawn;
     softBack(room.scene); G.interior = room; G.scene = room.scene; G.area = def ? def.area || kind : kind === 'museum' ? 'museum' : 'nook:' + (opts.visit ? opts.visit.id : G.me.id);
     G.px = sp.x; G.pz = sp.z; G.py = 0; G.ry = sp.ry; G.yaw = room.yaw || 0; G.pitch = room.pitch != null ? room.pitch : kind === 'museum' ? .33 : HIGH;
+    if (!room.lookKind) { room.lookKind = (def && def.place) || room.kind || String(kind).split(':')[0]; room.look = Object.assign({}, LOOK0, room.look || {}); }   // each room starts from its own shot; only the zoom is remembered, per kind of room
+    skyOff(); G.camHome = 0; G.lookOn = false; G.lk.z = 0; lookSet(0, 0, lookZ[room.lookKind] || 1); G.lk.z0 = G.lk.z; G.camTouchT = -99;
     if (def && room.onEnter) try { room.onEnter(opts.from || null, opts); } catch (e) { console.error(e); if (window.NNSafe) NNSafe.errors.push(String(e)); }   // the museum is looked at more level, so the cabinets on the back wall are in view
     document.body.classList.add('inside'); toggleMap(false);
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p);
@@ -594,7 +648,7 @@
     const was = G.interior; if (!was) return; was.scene.remove(me); island.add(me); if (was.def && was.onLeave) try { was.onLeave(); } catch (e) { console.error(e); }
     const spot = was.def && was.def.out ? was.def.out() : was.kind === 'museum' ? Wd.SPOTS.museum.door : G.visitDoor || Wd.SPOTS.nook.door; G.visitDoor = null;
     G.interior = null; G.scene = island; G.area = 'island'; G.visiting = null;
-    { const q = clearSpot(spot.x, spot.z + 1.2); G.px = q.x; G.pz = q.z; } G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = HIGH; document.body.classList.remove('inside');
+    { const q = clearSpot(spot.x, spot.z + 1.2); G.px = q.x; G.pz = q.z; } G.py = Wd.walkH(G.px, G.pz); G.ry = 0; G.yaw = 0; G.pitch = HIGH; G.lookOn = false; G.camHome = 0; document.body.classList.remove('inside');
     AU.sfx('door'); for (const p of peerViews.values()) placePeer(p); statusNow(); if (was.def) X.emit('room', null, was.id);
     roomDiet();
   }
@@ -613,13 +667,13 @@
     let ix = 0, iz = 0;
     if (keys.KeyW || keys.ArrowUp) iz -= 1; if (keys.KeyS || keys.ArrowDown) iz += 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
     if (joy.id !== null) { ix = joy.dx; iz = joy.dy; }
-    if (keys.KeyQ) G.yaw += dt * 2; if (keys.KeyR) G.yaw -= dt * 2;
+    if (keys.KeyQ) camTurn(-dt * 2, 0); if (keys.KeyR) camTurn(dt * 2, 0); if (keys.KeyI) camTurn(0, -dt * .9); if (keys.KeyK) camTurn(0, dt * .9);   // Q and R turn, I and K tilt (indoors they turn and tilt the room's view)
     const tipKey = keys.ShiftLeft || keys.ShiftRight; runTick(G.tiptoe || tipKey);
     const mag = Math.min(G.tiptoe ? .42 : 1, Math.hypot(ix, iz)) * (tipKey ? .38 : 1);   // near a bug you tiptoe by yourself (finds.js)
     const busy = uiOpen() || (G.aim && (G.aim.t > .22 || G.aim.drag)) || (G.fish && G.fish.state !== 'wait');   // walking off while waiting just reels in
     G.running = G.runOn && mag > .12 && !busy; G.runK += ((G.running ? 1 : 0) - G.runK) * Math.min(1, dt * 6); updateDust(dt);
     if (mag > .12 && !busy) {
-      if (G.fish) stopFishing();
+      if (G.fish) stopFishing(); if (G.sky) skyOff();
       const s = Math.sin(G.yaw), c = Math.cos(G.yaw);
       const wx = ix * c + iz * s, wz = -ix * s + iz * c; const ang = Math.atan2(wx, wz);
       let dr = ang - G.ry; while (dr > Math.PI) dr -= 6.283; while (dr < -Math.PI) dr += 6.283; G.ry += dr * Math.min(1, dt * 12);
@@ -644,7 +698,11 @@
     if (me) me.visible = mode !== 'view' && mode !== 'deco';   // step out of the picture while looking closely at an exhibit
     if (mode !== lastCine) { lastCine = mode; G.adjY = G.adjP = 0; const show = !mode || mode === 'fish'; for (const t of tags) t.visible = show; document.body.classList.toggle('closeup', mode === 'talk' || mode === 'catch' || mode === 'look'); }
     { const close = mode === 'talk' || mode === 'catch' || mode === 'look'; for (const p of peerViews.values()) p.g.visible = !p.far && (!close || Math.hypot(p.g.position.x - G.px, p.g.position.z - G.pz) > 9); }   // nobody else's back fills a close-up
+    if (G.camHome) camHomeStep(dt); if (G.sky && !skyCan()) skyOff();
     let yaw = G.yaw, pitch = G.pitch, d = (G.interior ? Math.min(G.camD, G.interior.camMax || 14) : G.camD) * (port ? 1.22 : 1), tx = G.px, ty = G.py + 1.1, tz = G.pz, ox = 0, oy = 0;
+    if (!G.interior && (!mode || mode === 'fish')) {
+      if (G.sky && !mode) { const hf = cam.fov * Math.PI / 360; pitch = clamp(.115 - hf + G.sky.p, -.85, .14); d = port ? 22 : 18; ty = G.py + .9 - Math.sin(pitch) * d; }   // looking up: the lens sits low behind you and leans back, you stay small at the bottom of the picture
+      else if (pitch < HIGH && !momOn()) { const low = (HIGH - pitch) / (HIGH - TILT_LO); d *= 1 - .4 * low; ty += 2.1 * low; } }   // tilted low: come closer and look a little over your head, so the horizon and the sky are in the picture
     if (mode === 'deco') { const q = NNNook.cam(port); yaw = 0; pitch = q.pitch; d = q.d; tx = 0; ty = 0; tz = q.z; }
     else if (mode === 'view') { const v = G.view; yaw = v.yaw; pitch = v.pitch; d = port ? v.dp || v.d * 1.3 : v.d; tx = v.tx; ty = v.ty; tz = v.tz; if (port) oy = .2; else oy = .15;   // looking closely at an exhibit (tour.js)
       if (v.follow) { v.follow.getWorldPosition(_vw); tx = _vw.x; ty = _vw.y; tz = _vw.z; } }
@@ -659,13 +717,25 @@
       tx = lerp(G.px, t.x, .45); tz = lerp(G.pz, t.z, .45); ty = G.py + .6; d = Math.max(d * .9, (port ? 15 : 12) + reach * .5); }
     if (!mode && !G.interior) d += G.runK * RUN.cam;   // running: the camera eases back a touch
     let roomCam = null; if (!mode && G.interior && G.interior.cam) { try { roomCam = G.interior.cam(port); } catch (e) { roomCam = null; } }
-    if (roomCam) { const q = roomCam; if (q.yaw != null) { yaw = q.yaw; G.yaw = q.yaw; } if (q.pitch != null) pitch = q.pitch; if (q.d != null) d = q.d; if (q.tx != null) tx = q.tx; if (q.ty != null) ty = q.ty; if (q.tz != null) tz = q.tz; if (q.ox != null) ox = q.ox; if (q.oy != null) oy = q.oy; }
+    if (!mode) G.lookOn = !!roomCam;
+    if (roomCam) { const q = roomCam; if (q.yaw != null) yaw = q.yaw; if (q.pitch != null) pitch = q.pitch; if (q.d != null) d = q.d; if (q.tx != null) tx = q.tx; if (q.ty != null) ty = q.ty; if (q.tz != null) tz = q.tz; if (q.ox != null) ox = q.ox; if (q.oy != null) oy = q.oy;
+      /* the player's own look rides on the room's shot: zoomed out the aim drifts to the middle of the room, zoomed in to you; tilting up also lifts the aim, so high things come into the picture */
+      const K = G.lk, L = G.interior.look || LOOK0, b = G.interior.bounds;
+      if (K.z > 1 && b) { const kz = Math.min(1, (K.z - 1) / Math.max(.01, L.zoomOut - 1) * 1.6) * (L.mid != null ? L.mid : .85); tx = lerp(tx, (b.x0 + b.x1) / 2, kz); if (L.midZ !== false) tz = lerp(tz, (b.z0 + b.z1) / 2, kz * .6); }
+      else if (K.z < 1) { const kz = Math.min(1, (1 - K.z) / Math.max(.01, 1 - L.zoomIn)); tx = lerp(tx, G.px, kz); tz = lerp(tz, G.pz, kz * .7); ty = lerp(ty, Math.min(ty, 1.7), kz * .8); }
+      d *= K.z; yaw += K.y; if (K.p < 0) ty -= K.p * d * .5; pitch = clamp(pitch + K.p, -.75, 1.45); if (q.yaw != null) G.yaw = yaw; }
     if (!mode && G.interior && !roomCam) {   // indoors the picture stays on the room: standing at the door no longer leaves the lower part of an upright screen black
       const b = G.interior.bounds, L = Math.cos(pitch) * d - (ty + Math.sin(pitch) * d) / Math.tan(Math.min(1.5, pitch + cam.fov * Math.PI / 360)), lim = Math.max(b.z1 + (port ? 4.5 : 2.5) - L, b.z0 + (b.z1 - b.z0) * .35);
       if (tz > lim) tz = lerp(tz, lim, Math.max(0, Math.cos(yaw))); }
-    if (!mode && G.bugK > .01 && G.bugAt && !G.interior) { const k = G.bugK; tx = lerp(tx, lerp(G.px, G.bugAt.x, .45), k); tz = lerp(tz, lerp(G.pz, G.bugAt.z, .45), k); d = lerp(d, Math.min(d, port ? 17 : 13), k); pitch = lerp(pitch, Math.min(pitch, .62), k); }   // lean in when a bug is close
+    /* a gentle lean toward a bug you are creeping up on: never while running (it lets go at once), not until you have walked or stood for over a second
+       and roughly face the bug, not for a few seconds after you moved the camera yourself, and not at all with Settings > Camera > Lean in near bugs off */
+    { const run = G.running || G.runOn; G.calmT = run ? 0 : Math.min(9, G.calmT + dt); let want = 0;
+      if (bugLean && !mode && !run && !G.interior && !G.sky && G.bugK > .01 && G.bugAt && G.calmT > 1.1 && G.t - G.camTouchT > 4 && Math.abs(angTo(G.ry, Math.atan2(G.bugAt.x - G.px, G.bugAt.z - G.pz))) < 1.05) want = G.bugK;
+      G.leanK += (want - G.leanK) * Math.min(1, dt * (run ? 9 : want > G.leanK ? 1.1 : 3)); if (G.leanK < .004) G.leanK = 0;
+      if (G.leanK && !mode && G.bugAt && !G.interior) { const k = G.leanK; tx = lerp(tx, lerp(G.px, G.bugAt.x, .3), k); tz = lerp(tz, lerp(G.pz, G.bugAt.z, .3), k); d = lerp(d, Math.min(d, Math.max(d * .8, port ? 19 : 15)), k); pitch = lerp(pitch, Math.min(pitch, .68), k * .6); } }
     if (mode && mode !== 'deco') { yaw += G.adjY; pitch = clamp(pitch + G.adjP, .05, 1.2); }
-    const k = G.snapCam ? 1 : 1 - Math.exp(-dt * (mode ? 3.6 : 7));
+    if (G.skyT > 0) G.skyT -= dt;
+    const k = G.snapCam ? 1 : 1 - Math.exp(-dt * (mode ? 3.6 : G.skyT > 0 ? 2.4 : 7));
     C.yaw += angTo(C.yaw, yaw) * (mode || lastCine !== mode ? k : Math.max(k, G.snapCam ? 1 : 1 - Math.exp(-dt * 9)));
     C.pitch += (pitch - C.pitch) * k; C.d += (d - C.d) * k; C.tx += (tx - C.tx) * k; C.ty += (ty - C.ty) * k; C.tz += (tz - C.tz) * k; C.ox += (ox - C.ox) * k; C.oy += (oy - C.oy) * k; G.snapCam = false;
     const cx = C.tx + Math.sin(C.yaw) * Math.cos(C.pitch) * C.d, cz = C.tz + Math.cos(C.yaw) * Math.cos(C.pitch) * C.d; let cy = C.ty + Math.sin(C.pitch) * C.d;
@@ -675,7 +745,7 @@
       for (const n of npcs) { if (n.scene !== G.scene) continue; let hide = false; if (close && !(G.ui && G.ui.npc === n)) { const p = n.g.position, t = clamp(((p.x - cx) * ax + (p.z - cz) * az) / al, 0, .9); hide = Math.hypot(cx + ax * t - p.x, cz + az * t - p.z) < 1.8; }
         if (hide) { if (n.g.visible) { n.g.visible = false; n.hidCam = true; } } else if (n.hidCam) { n.hidCam = false; n.g.visible = !n.far; } } }
     if (Math.abs(C.ox) > .002 || Math.abs(C.oy) > .002) cam.setViewOffset(innerWidth, innerHeight, C.ox * innerWidth, C.oy * innerHeight, innerWidth, innerHeight); else if (cam.view && cam.view.enabled) cam.clearViewOffset();
-    cam.updateMatrixWorld(); if (mode === 'talk') Wd.FADE.uP.value.set(C.tx, G.py + 1.3, C.tz); else Wd.FADE.uP.value.set(G.px, G.py + 1.3, G.pz); Wd.FADE.uP.value.applyMatrix4(cam.matrixWorldInverse); Wd.FADE.uR.value = mode === 'talk' ? 3.2 : mode === 'catch' || mode === 'look' ? 2.4 : 1.8;
+    cam.updateMatrixWorld(); if (mode === 'talk') Wd.FADE.uP.value.set(C.tx, G.py + 1.3, C.tz); else Wd.FADE.uP.value.set(G.px, G.py + 1.3, G.pz); Wd.FADE.uP.value.applyMatrix4(cam.matrixWorldInverse); Wd.FADE.uR.value = mode === 'talk' ? 3.2 : mode === 'catch' || mode === 'look' ? 2.4 : G.sky ? 4.5 : 1.8;
   }
 
   /* ================= fish availability & shadows ================= */
@@ -899,6 +969,35 @@
 
   /* ================= fishing ================= */
   /* FIGHT-MODEL-START */
+  /* ================= the tease: how a fish behaves at the float before it takes the hook =================
+     Rolled once per cast, when the fish reaches the float (nibblePlan), so nobody can count their way to the bite. One column
+     (or row) per rarity: common, uncommon, rare, very rare, legendary. The hook window, the fight and all after are untouched.
+     The first three fish ever and the Big One keep a plain one-to-three-nibble pattern. Add-ons: the 'nibble' modifier gets
+     the plan ({ seq: [{ t: seconds before it, k: 'nib' | 'fake' }], last: seconds before the bite, quit }) and may change it;
+     F.nibMax caps the nibbles of one cast (the fly rod uses it); a state handed over with no plan falls back to F.nibbles. */
+  const NIBBLE = {
+    n: [[24, 30, 24, 13, 6, 3], [20, 28, 26, 15, 8, 3], [15, 25, 27, 18, 10, 5], [11, 21, 27, 21, 13, 7], [8, 18, 26, 23, 16, 9]],   // how likely 0, 1, 2, 3, 4, 5 nibbles are before the bite
+    kind: .5,                                 // how far a kind leans from its rarity's spread: each fish is a little bold (strikes sooner) or cautious (teases longer), always the same way
+    first: [.35, 1.3],                        // seconds from reaching the float to the first nibble
+    straight: [.12, .55],                     // ... or to the bite, when it takes the hook without a nibble
+    gaps: [[35, .35, .7], [45, .7, 1.6], [20, 1.8, 3.4]],   // between nibbles, and before the bite: [weight, from, to] seconds: quick, ordinary, a long pause
+    fake: [.035, .04, .05, .06, .07],         // chance that a nibble is a stronger "false bite" (at most one a cast): a deeper dip and a ring, but no splash and the button still says Wait
+    quit: [.035, .04, .05, .06, .07],         // chance that a fish which has nibbled loses interest and swims off instead of biting
+    longest: 9                                // the whole tease never lasts longer than this many seconds (longer ones are squeezed to fit)
+  };
+  const nibRnd = (a, b) => a + Math.random() * (b - a), nibPick = w => { let t = 0; for (const x of w) t += x; let r = Math.random() * t; for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return i; return w.length - 1; };
+  const nibLean = f => { let h = 7; for (let i = 0; i < f.id.length; i++) h = Math.imul(h, 31) + f.id.charCodeAt(i) | 0; return (hash32(h) - .5) * 2 * NIBBLE.kind; };   // -kind (cautious) .. +kind (bold), fixed per species
+  const nibGap = () => { const g = NIBBLE.gaps[nibPick(NIBBLE.gaps.map(x => x[0]))]; return nibRnd(g[1], g[2]); };
+  function nibblePlan(sh, cap) {
+    const f = sh.f, plain = save.stats.caught < 3 || f.id === BIG_ID, P = { seq: [], last: 0, quit: false, i: 0 };
+    if (plain) { const n = save.stats.caught < 3 ? 1 + Math.floor(Math.random() * 2) : 1 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) P.seq.push({ t: i ? nibRnd(.7, 1.8) : nibRnd(.5, 1.3), k: 'nib' }); P.last = nibRnd(.7, 1.8); return P; }
+    const r = clamp((f.rarity || 1) - 1, 0, 4), lean = nibLean(f), w = NIBBLE.n[r].map((x, k) => x * Math.exp(-lean * (k - 1.6) * .6)); let n = nibPick(w); if (cap != null) n = Math.min(n, cap);
+    let faked = false; for (let i = 0; i < n; i++) { const fk = !faked && Math.random() < NIBBLE.fake[r]; if (fk) faked = true; P.seq.push({ t: i ? nibGap() : nibRnd(NIBBLE.first[0], NIBBLE.first[1]), k: fk ? 'fake' : 'nib' }); }
+    P.last = n ? nibGap() : nibRnd(NIBBLE.straight[0], NIBBLE.straight[1]); P.quit = n > 0 && Math.random() < NIBBLE.quit[r];
+    { let tot = P.last; for (const e of P.seq) tot += e.t; if (tot > NIBBLE.longest) { const k = NIBBLE.longest / tot; P.last *= k; for (const e of P.seq) e.t *= k; } }
+    return P;
+  }
+  function nibbleStart(F, sh) { let P = nibblePlan(sh, F.nibMax); try { P = X.mod('nibble', P, sh) || P; } catch (e) {} P.i = 0; F.plan = P; F.nibbles = P.seq.length; F.next = P.seq.length ? P.seq[0].t : P.last; }
   /* ================= the fight: every number that decides how often a hooked fish is lost =================
      One column per rarity: common, uncommon, rare, very rare, legendary. Tuned with the bot at the end of this block
      (NN_DEBUG.reelBot) so that an ordinary player loses about 1 common fish in 10 and about half the legendaries, and a
@@ -1090,8 +1189,9 @@
     if (!castTarget()) { toast('Walk up to the water and face it to cast.'); return; }
     pickSide(); G.aim = { t: 0 };   // released in releaseAim(): tap = helpful cast, hold = choose the distance
   }
+  const SKY_DOWN = { label: 'Look down', go: () => skyOff() };
   function interact() { const it = nearInteract(); if (it) { G.runTog = false; it.go(); } }
-  function tooSoon() { const F = G.fish; if (F.target) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; } AU.sfx('escape'); toast('Too soon! It swam off.'); X.emit('lost', null, 'soon'); F.state = 'wait'; F.target = null; F.wait = 0; F.idle = 0; }
+  function tooSoon() { const F = G.fish; if (F.target) { F.target.state = 'flee'; F.target.tm = 0; F.target.dir += Math.PI; } AU.sfx('escape'); toast('Too soon! It swam off.'); X.emit('lost', null, 'soon'); F.state = 'wait'; F.plan = null; F.target = null; F.wait = 0; F.idle = 0; }
   function hook() {
     const F = G.fish, s = F.target, f = s.f, rod = RODS[save.rod], newbie = save.stats.caught < 3; F.q = F.biteT0 ? clamp(F.biteT / F.biteT0, 0, 1) : 0; F.state = 'reel'; F.hot = 0;
     AU.sfx('hook'); buzz(30); const el = $('reel'); el.classList.add('on'); el.classList.remove('tell', 'surge', 'slack', 'tired', 'hot');
@@ -1111,7 +1211,7 @@
         bobber.position.set(lerp(F.from.x, F.tg.x, u), lerp(F.from.y, F.wy, u) + Math.sin(u * Math.PI) * 2.2, lerp(F.from.z, F.tg.z, u));
         if (u >= 1) { F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('plop'); ringMat.opacity = .8; F.ring = 0; } }
     } else {
-      const bob = F.state === 'bite' ? -.22 : F.dip > 0 ? -.08 : 0; F.dip = Math.max(0, (F.dip || 0) - dt);
+      const bob = F.state === 'bite' ? -.22 : F.dip > 0 ? (F.dipD || -.08) : 0; F.dip = Math.max(0, (F.dip || 0) - dt);
       if (F.state !== 'reel') bobber.position.set(F.tg.x, F.wy + .05 + Math.sin(G.t * 2.5) * .025 + bob, F.tg.z);
       F.ring = (F.ring || 0) + dt; ripple.position.set(bobber.position.x, F.wy + .02, bobber.position.z); const rs = 1 + F.ring * 1.5; ripple.scale.set(rs, rs, rs); ringMat.opacity = Math.max(0, .7 - F.ring * .5);
     }
@@ -1124,13 +1224,16 @@
     } else if (F.state === 'approach') {
       const s = F.target, dx = F.tg.x - s.x, dz = F.tg.z - s.z, d = Math.hypot(dx, dz);
       s.dir = Math.atan2(dz, dx); const stop = .35 + SIZE[s.f.shadow - 1] * .5;
-      if (d > stop) { s.x += dx / d * dt * 1.1; s.z += dz / d * dt * 1.1; } else { F.state = 'nibble'; F.next = .5 + Math.random() * .8; }
+      if (d > stop) { s.x += dx / d * dt * 1.1; s.z += dz / d * dt * 1.1; } else { F.state = 'nibble'; nibbleStart(F, s); }
     } else if (F.state === 'nibble') {
       F.next -= dt;
       if (F.next <= 0) {
-        if (F.nibbles > 0) { F.nibbles--; F.dip = .18; F.ring = 0; AU.sfx('nibble'); buzz(8); F.next = .7 + Math.random() * 1.1; }
+        const P = F.plan;
+        if (P && P.i < P.seq.length) { const fk = P.seq[P.i++].k === 'fake'; F.nibbles = P.seq.length - P.i; F.dip = fk ? .36 : .18; F.dipD = fk ? -.15 : -.08; F.ring = 0; AU.sfx('nibble'); buzz(fk ? 18 : 8); if (fk) surfaceRing(bobber.position.x, F.wy, bobber.position.z, .9); F.next = P.i < P.seq.length ? P.seq[P.i].t : P.last; }   // a false bite dips deeper and rings the water, but never goes under
+        else if (P && P.quit) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.plan = null; F.state = 'wait'; F.wait = 0; F.idle = 0; toast('It nibbled, then lost interest and swam off. Another will come.', 3000); X.emit('bored', s); }
+        else if (!P && F.nibbles > 0) { F.nibbles--; F.dip = .18; F.dipD = -.08; F.ring = 0; AU.sfx('nibble'); buzz(8); F.next = .7 + Math.random() * 1.1; }
         // seconds to hook: about .8 for a common fish down to .5 for a legendary (longer for your first three fish)
-        else { F.state = 'bite'; F.biteT = (save.stats.caught < 3 ? 2.2 : F.target.f.id === BIG_ID ? .95 : clamp(.88 - F.target.f.rarity * .075, .5, .82)); F.biteT = F.biteT0 = X.mod('biteT', F.biteT, F.target); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
+        else { F.plan = null; F.state = 'bite'; F.biteT = (save.stats.caught < 3 ? 2.2 : F.target.f.id === BIG_ID ? .95 : clamp(.88 - F.target.f.rarity * .075, .5, .82)); F.biteT = F.biteT0 = X.mod('biteT', F.biteT, F.target); F.ring = 0; AU.sfx('bite'); buzz([40, 30, 40]); }
       }
     } else if (F.state === 'bite') {
       F.biteT -= dt; if (F.biteT <= 0) { const s = F.target; s.state = 'flee'; s.tm = 0; s.dir += Math.PI; F.target = null; F.state = 'wait'; F.wait = 0; F.idle = 0; AU.sfx('escape'); toast('It got away…'); X.emit('lost', s, 'missed'); }
@@ -1387,6 +1490,7 @@
 
   /* ================= interactions ================= */
   function nearInteract() {
+    if (G.sky) return SKY_DOWN;
     for (const h of X.hooks.interact) { const r = h(); if (r) return r; }
     if (G.interior) {
       const r = G.interior;
@@ -1835,7 +1939,8 @@
     return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
         <div class="toggle"><span>Quiet island<small class="tsub">Hides family news, the "on the island" strip and your pinned line</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
-        <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button></span></div>
+        <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button> <button class="btn" data-set="zhome">Reset</button></span></div>
+        <div class="toggle"><span>Lean in near bugs<small class="tsub">The camera eases a little closer when you creep up on a bug</small></span> <button class="btn" data-set="buglean">${bugLean ? 'On' : 'Off'}</button></div>
         <div class="toggle pic"><span>Picture<small class="tsub">${picSub()}</small></span> <span class="picsel">${[['auto', 'Auto'], ['best', 'Best'], ['lighter', 'Lighter']].map(m => `<button class="btn${pic === m[0] ? ' sel' : ''}" data-pic="${m[0]}" aria-pressed="${pic === m[0]}">${m[1]}${m[0] === 'auto' ? '<small>recommended</small>' : ''}</button>`).join('')}</span></div>
         <p class="small dim">${save.stats.caught} fish caught · ${save.museum.length}/${FISH.length} in the museum · ${Object.keys(save.journal).length} species found</p>
         <div class="btns" style="justify-content:flex-start">${canFeedback() ? '<button class="btn" data-feedback>💌 Send feedback</button>' : ''}<button class="btn onl" data-hub>Back to Hearthside</button></div>`; }
@@ -1849,7 +1954,10 @@
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
       if (d.set === 'quiet') { const on = document.body.classList.toggle('quiet'); localStorage.setItem('nibblenook-quiet', on ? 'on' : 'off'); if (on) $('news').classList.remove('on'); rerender(); }
-      if (d.set === 'zin' || d.set === 'zout') { setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
+      if ((d.set === 'zin' || d.set === 'zout') && G.lookOn) { const L = G.interior.look || LOOK0; G.camHome = 0; lookSet(G.lk.y, G.lk.p, G.lk.z * (d.set === 'zin' ? .85 : 1.18), true); toast(G.lk.z <= L.zoomIn ? 'As close as it goes.' : G.lk.z >= L.zoomOut ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
+      else if (d.set === 'zin' || d.set === 'zout') { G.camHome = 0; G.camTouchT = G.t; setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
+      if (d.set === 'zhome') { camHome(true); toast(TOUCH ? 'Camera back to its usual angle. The round arrow button on screen does this too.' : 'Camera back to its usual angle. H does this too.', 3200); }
+      if (d.set === 'buglean') { bugLean = !bugLean; try { localStorage.setItem('nibblenook-buglean', bugLean ? 'on' : 'off'); } catch (e) {} rerender(); }
       if (d.pic) { if (d.pic !== pic) picSet(d.pic); rerender(); return; }
       if (d.feedback !== undefined) { feedback(); return; }
       if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
@@ -1956,6 +2064,19 @@
   }
 
   /* ================= HUD ================= */
+  /* the two small camera buttons: the reset button whenever the camera is away from its usual place, Look up on a clear night */
+  const bHome = $('bCamHome'), bSky = $('bSky'); let camHudT = 0, skyDay = -1;
+  if (bHome) { bHome.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); AU.unlock(); camHome(); }); if ((told.camhome || 0) >= 2) document.body.classList.add('camknown'); }
+  if (bSky) bSky.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); AU.unlock(); skyFlip(); });
+  function camHud(c) {
+    if ((camHudT -= 1) > 0) return; camHudT = 8;   // a few times a second is plenty
+    const lvl = camAway(), quiet = G.t - G.camTouchT, away = lvl > 0 && camDrag.id === null && pinch.id === null && quiet > .35 && (lvl > 1 || quiet < 8), sk = skyCan() && !uiOpen() && !lastCine;   // it waits for the drag to end, and a view only a little off lets it fade after eight quiet seconds
+    if (bHome && away !== G.camAwayOn) { G.camAwayOn = away; bHome.classList.toggle('on', away); }
+    if (bSky) { if (sk !== G.skyBtn) { G.skyBtn = sk; bSky.classList.toggle('on', sk); } const lab = G.sky ? 'Look down' : 'Look up', ic = G.ev.meteor ? '\u{1F320}' : '\u2728'; if (bSky.lastChild.textContent !== lab) bSky.lastChild.textContent = lab; if (bSky.firstChild.textContent !== ic) bSky.firstChild.textContent = ic; bSky.classList.toggle('lit', !!G.sky); }
+    if (sk && !G.sky && c.day !== skyDay && !$('dialog').classList.contains('on')) { skyDay = c.day;   // a gentle word once a night, and only when there is something to see
+      if (G.ev.meteor) news(TOUCH ? '\u{1F320} Shooting stars tonight. Tap Look up to watch them.' : '\u{1F320} Shooting stars tonight. Press U (or Look up) to watch them.', 6500);
+      else if (!(told.sky > 0)) once('skyclear', TOUCH ? 'A clear night. Tap Look up to see the stars.' : 'A clear night. Press U to look up at the stars.', 5200); }
+  }
   function updateHUD() {
     const c = G.clock; $('clock').textContent = clockText(c); $('shells').textContent = '🐚 ' + save.shells.toLocaleString();
     const F = G.fish; let lab = 'Cast', dim = false, none = false, hint = '';
@@ -1970,6 +2091,7 @@
     if (bAct.firstChild.textContent !== lab) bAct.firstChild.textContent = lab; bAct.classList.toggle('dim', dim); bAct.classList.toggle('none', none);
     if (uiOpen() || (G.guide && F && F.state !== 'reel' && F.state !== 'bite')) hint = '';   // not over a card or a chat, and not twice while the welcome's guide line is saying it
     if ($('hint').textContent !== hint) $('hint').textContent = hint;
+    camHud(c);
     $('bBait').classList.toggle('on', G.area === 'island' && save.bait > 0 && (!!G.fish || facingWater()) && !(F && F.state === 'reel'));
     $('bBait').innerHTML = `🪱<b>${save.bait}</b>`;
     $('bSay').classList.toggle('on', !!(NET && NET.count() > 0));
@@ -2011,7 +2133,8 @@
     } else { G.yaw += dt * .05; }
     updateCamera(dt);
     // world environment
-    Wd.setEnv({ hour: c.hour, season: c.season, weather: c.weather, meteor: !!G.ev.meteor, camD: C.d });
+    if (G.sky && (G.skyStarT = (G.skyStarT || 0) - dt) < 0) { G.skyStarT = 2; G.skyStar = window.NNFinds && NNFinds.starAt ? NNFinds.starAt() : null; }
+    Wd.setEnv({ hour: c.hour, season: c.season, weather: c.weather, meteor: !!G.ev.meteor, camD: G.sky ? 24 : C.d, low: G.interior || momOn() ? 0 : G.sky ? 1 : clamp((HIGH - C.pitch) / (HIGH - TILT_LO), 0, 1), sky: G.sky ? 1 : 0, starAt: G.sky ? G.skyStar : null });
     const envr = Wd.update(dt, cam, { x: G.px, z: G.pz });
     if (G.interior && G.interior.update) G.interior.update(dt, G.t);
     // sound scene
@@ -2032,7 +2155,7 @@
     offsetLive = save.clockOffset || 0;
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
-    Object.assign(X, { tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
+    Object.assign(X, { NIBBLE, nibblePlan, look: lookSet, camHome, camAway, skyOn, skyOff, skyCan, tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, BIG_ID,
       catchFish, rollFish, rollSize, available, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
       ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay,
@@ -2060,5 +2183,5 @@
   { const c0 = clock(); if (c0.season === 3 && Wd.env) Wd.env.snowCover = c0.weather === 'snow' ? 1 : .75; }   // the title screen opens in the real season, no easing in
   requestAnimationFrame(loop);
   boot().catch(e => { if (window.NNSafe) { NNSafe.oops(e, 'boot'); NNSafe.fail('boot'); } else console.error(e); });
-  window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, catchFish, available, FIGHT, RUN, CALM, reelBot, botFight, econSim, ECON, tourneyFish, requestFor, normalize, perf: perfInfo, PF, picSet, rung: picForce };
+  window.NN_DEBUG = { G, save: () => save, clock, Wd, BYID, X, NIBBLE, nibblePlan, catchFish, available, FIGHT, RUN, CALM, reelBot, botFight, econSim, ECON, tourneyFish, requestFor, normalize, perf: perfInfo, PF, picSet, rung: picForce };
 })();
