@@ -41,7 +41,7 @@
     porch: 'One porch, with a bench for sitting and a lamp for seeing. Pick two pieces to stand on it under Outside.',
     garden: 'Dug, raked and planted. Choose how the bed looks under Outside. I hear a gentle bug has already noticed it.',
     room2: 'A grand room it is. You could lose a tank in there. Please don\u2019t.',
-    cellar: 'Mind the step! There is a larder hatch by your front door now. Thirty things keep safe down there, away from the selling counter.',
+    cellar: 'Mind the step! A cool cellar, with a hatch by your front door that opens your home storage without a walk across the room. And I have let your bag out while I was at it: five more slots.',
     room3: 'The Great Hall. I had to stand on a stool to reach the rafters. Worth it.',
     storey: 'Up she goes: a second storey, a chimney that smokes and a weathervane that mostly points the right way.',
     loft: 'Stairs are in, just left of your door. The loft is its own room, with its own walls and floor to choose.',
@@ -73,7 +73,7 @@
       h += `<div class="sec">Porch: two spots for outdoor pieces</div><div class="grid">${[0, 1].map(i => { const id = p[i] && D[p[i]] ? p[i] : null; return `<div class="cell" ${id ? `data-prem="${i}"` : ''}>${id ? N.thumbTag(id, 64) + D[id].name + '<small>tap to bring indoors</small>' : '<div style="height:64px;line-height:64px;font-size:26px;opacity:.4">＋</div>empty'}</div>`; }).join('')}</div>` +
         (spare.length ? `<div class="sec">Yours to place</div><div class="grid">${spare.map(id => `<div class="cell" data-padd="${id}">${N.thumbTag(id, 64)}${D[id].name}<small>× ${N.avail(id)}</small></div>`).join('')}</div>` : '<p class="bk-note">Small spare furniture can stand on the porch. Oakley sells more inside.</p>') + (at().porch ? '' : '<p class="bk-note">Oakley is still finishing the porch outside. Your choices are kept and will stand there once it is done.</p>'); }
     if (has('pond')) { const p = list('pond'), cap = (row('pond') || {}).fish || 4, nm = f => (f.g ? '✨ Golden ' : '') + X.BYID[f.f].name;
-      h += `<div class="sec">Garden pond: ${p.length} of ${cap} fish</div>` + p.map((f, i) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${nm(f)}</b><small>${f.cm} cm · in the pond</small></div><button class="btn" data-ptake="${i}" ${save.bag.length >= X.BAG_MAX ? 'disabled' : ''}>Take back</button></div>`).join('') +
+      h += `<div class="sec">Garden pond: ${p.length} of ${cap} fish</div>` + p.map((f, i) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${nm(f)}</b><small>${f.cm} cm · in the pond</small></div><button class="btn" data-ptake="${i}" ${X.bagFree() <= 0 ? 'disabled' : ''}>Take back</button></div>`).join('') +
         (p.length < cap ? (save.bag.length ? `<div class="sec">From your bag</div>` + save.bag.map((f, k) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${nm(f)}</b><small>${f.cm} cm</small></div><button class="btn p" data-pput="${k}">Put in</button></div>`).join('') : '<p class="bk-note">Catch a fish and bring it here to live in your pond.</p>') : '') + (at().pond ? '' : '<p class="bk-note">The pond is still being dug outside. Fish you choose are kept safe and will swim there once it is filled.</p>'); }
     return h || '<p class="bk-note">A porch, a garden and a pond will each have something to choose here once Oakley has built them.</p>';
   }
@@ -87,7 +87,7 @@
       if (ds.bed !== undefined) { home().bed = +ds.bed | 0; show(); sfx('pop'); }
       else if (ds.prem !== undefined) { list('porch')[+ds.prem] = null; show(); sfx('pop'); }
       else if (ds.padd) { const p = list('porch'); let i = 0; while (i < 2 && p[i]) i++; if (i >= 2) { X.toast('Both spots are taken. Tap one to bring it indoors first.'); return; } p[i] = ds.padd; show(); sfx('plop'); }
-      else if (ds.ptake !== undefined) { if (save.bag.length >= X.BAG_MAX) return; const f = list('pond').splice(+ds.ptake, 1)[0]; if (f) save.bag.push(f); show(); sfx('pop'); }
+      else if (ds.ptake !== undefined) { if (X.bagFree() <= 0) return; const f = list('pond').splice(+ds.ptake, 1)[0]; if (f) save.bag.push(f); show(); sfx('pop'); }
       else if (ds.pput !== undefined) { const p = list('pond'); if (p.length >= ((row('pond') || {}).fish || 4)) return; const f = save.bag.splice(+ds.pput, 1)[0]; if (f) p.push(f); show(); sfx('plop'); }
       X.writeSave(); rerender();
     });
@@ -106,17 +106,18 @@
   /* ---------- the cellar's larder chest ---------- */
   const chestCap = () => (row('cellar') || {}).chest || 30;
   function openChest() {
-    if (!has('cellar')) return; save = X.save; const C = () => list('chest'), nm = f => (f.g ? '✨ Golden ' : '') + X.BYID[f.f].name;
+    if (!has('cellar')) return; if (window.NNBag && NNBag.openStore) { NNBag.openStore(); return; }   /* storage is free and unlimited for everyone now (bagui.js): the cellar hatch is a second way into it, and the cellar adds five bag slots (game.js bagSize) */
+    save = X.save; const C = () => list('chest'), nm = f => (f.g ? '✨ Golden ' : '') + X.BYID[f.f].name;
     X.openPanel('Larder chest', null, null, () => { const c = C(), cap = chestCap(), full = c.length >= cap, packs = Object.keys(save.pack || {}).filter(id => X.FINDS[id]);
       const finds = {}; c.forEach(o => { if (o.k) finds[o.k] = (finds[o.k] || 0) + 1; });
       return `<div class="bk"><div class="bk-two"><div class="bk-bal"><small>Kept safe in the larder</small><b>${c.length} of ${cap}</b></div></div><p class="bk-note">Things in here stay out of your bag and pockets, so they are never sold by mistake. Take them out when the museum, an islander or a family project wants them.</p></div>` +
-        c.map((o, i) => o.f && X.BYID[o.f] ? `<div class="row">${X.portraitTag(o.f, 72, o.g)}<div class="grow"><b>${nm(o)}</b><small>${o.cm} cm</small></div><button class="btn" data-cout="${i}" ${save.bag.length >= X.BAG_MAX ? 'disabled' : ''}>Take out</button></div>` : '').join('') +
+        c.map((o, i) => o.f && X.BYID[o.f] ? `<div class="row">${X.portraitTag(o.f, 72, o.g)}<div class="grow"><b>${nm(o)}</b><small>${o.cm} cm</small></div><button class="btn" data-cout="${i}" ${X.bagFree() <= 0 ? 'disabled' : ''}>Take out</button></div>` : '').join('') +
         Object.keys(finds).filter(id => X.FINDS[id]).map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${X.FINDS[id].name}${finds[id] > 1 ? ' × ' + finds[id] : ''}</b></div><button class="btn" data-fout="${id}">Take out</button></div>`).join('') +
         (save.bag.length ? '<div class="sec">From your bag</div>' + save.bag.map((f, k) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${nm(f)}</b><small>${f.cm} cm</small></div><button class="btn p" data-cin="${k}" ${full ? 'disabled' : ''}>Put in</button></div>`).join('') : '') +
         (packs.length ? '<div class="sec">From your pockets</div>' + packs.map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${X.FINDS[id].name}${save.pack[id] > 1 ? ' × ' + save.pack[id] : ''}</b></div><button class="btn p" data-fin="${id}" ${full ? 'disabled' : ''}>Put in</button></div>`).join('') : '') +
         (!save.bag.length && !packs.length && !c.length ? '<p class="bk-note">Nothing to put away just now. Come back with a catch worth keeping.</p>' : ''); },
     (e, rerender) => { const b = e.target.closest('[data-cout],[data-fout],[data-cin],[data-fin]'); if (!b || b.disabled) return; const ds = b.dataset, c = C();
-      if (ds.cout !== undefined) { if (save.bag.length >= X.BAG_MAX) return; const o = c.splice(+ds.cout, 1)[0]; if (o) save.bag.push(o); }
+      if (ds.cout !== undefined) { if (X.bagFree() <= 0) return; const o = c.splice(+ds.cout, 1)[0]; if (o) save.bag.push(o); }
       else if (ds.fout) { const i = c.findIndex(o => o.k === ds.fout); if (i < 0) return; c.splice(i, 1); save.pack[ds.fout] = (save.pack[ds.fout] || 0) + 1; }
       else if (ds.cin !== undefined) { if (c.length >= chestCap()) return; const o = save.bag.splice(+ds.cin, 1)[0]; if (o) c.push(o); }
       else if (ds.fin) { if (c.length >= chestCap() || !save.pack[ds.fin]) return; if (--save.pack[ds.fin] <= 0) delete save.pack[ds.fin]; c.push({ k: ds.fin }); }

@@ -21,7 +21,7 @@
    - NNSafe.storageFail(cloudOk): tell the player once, gently, that this device is not saving */
 (function(){
   if (window.NNSafe) return;
-  const S = window.NNSafe = { errors: [], lost: false, ready: false, failed: null };
+  const S = window.NNSafe = { errors: [], lost: false, ready: false, failed: null, partial: !!(window.NN_LOAD && window.NN_LOAD.failed) };   // partial: a file of the game did not load; such a session never writes or sends a save
   /* A live estimate of 2D canvas memory (an iPhone caps it for the whole page; past the cap new canvases come out blank).
      Every canvas made through document.createElement is remembered by a weak reference, which costs a few bytes and never
      keeps a canvas alive. NNSafe.canvasMB() adds up width x height x 4 of the ones still alive; the game asks only when
@@ -53,16 +53,18 @@
     webgl: ['Nibble Nook needs 3D graphics', 'This browser could not start the 3D picture. Closing other tabs or apps and trying again often fixes it.'],
     boot: ['The island did not load', 'Something went wrong while getting things ready. Your progress is safe. Shall we try again?'],
     slow: ['Still getting things ready\u2026', 'This is taking longer than usual. You can keep waiting, or try again.'],
+    load: ['The island did not load', 'Part of the game did not arrive, so it has not started and nothing has been changed. Your progress is safe. Shall we try again?'],
+    who: ['Still finding out who is playing', 'The family hub is slow to answer, so the game cannot tell whose island to open yet. You can keep waiting, or try again.'],
     lost: ['The picture needs a fresh start', 'Your device took the 3D picture away for a moment and it did not come back. Your progress is saved.']
   };
   S.fail = function (kind) {
-    if (screen && S.failed !== 'slow') return; S.hide(); S.failed = kind; const t = TEXT[kind] || TEXT.boot;
+    if (screen && S.failed !== 'slow' && S.failed !== 'who') return; S.hide(); S.failed = kind; const t = TEXT[kind] || TEXT.boot;
     screen = el('div', 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,36,60,.92);font-family:Fredoka,"Trebuchet MS",system-ui,sans-serif');
     const card = el('div', 'background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:24px;padding:22px 22px 18px;max-width:420px;width:100%;text-align:center;box-shadow:0 8px 0 rgba(0,0,0,.3)');
     card.appendChild(el('div', 'font-size:24px;font-weight:700;margin-bottom:8px', t[0])); card.appendChild(el('div', 'font-size:16px;line-height:1.4;margin-bottom:16px', t[1]));
     const btn = 'font:inherit;font-size:18px;font-weight:600;border:3px solid #4a3526;border-radius:16px;padding:10px 22px;margin:4px;cursor:pointer;color:#4a3526;';
     const again = el('button', btn + 'background:#f0a83a', 'Reload'); again.onclick = () => { again.disabled = true; again.textContent = 'Reloading\u2026'; S.reload(); }; card.appendChild(again);
-    if (kind === 'slow') { const w = el('button', btn + 'background:#fff', 'Keep waiting'); w.onclick = () => S.hide(); card.appendChild(w); }
+    if (kind === 'slow' || kind === 'who') { const w = el('button', btn + 'background:#fff', 'Keep waiting'); w.onclick = () => S.hide(); card.appendChild(w); }
     screen.setAttribute('role', 'alertdialog'); screen.appendChild(card); (document.body || document.documentElement).appendChild(screen); try { again.focus(); } catch (_) {}
   };
   S.hide = function () { if (screen) { screen.remove(); screen = null; } S.failed = null; };
@@ -140,29 +142,48 @@
 (function(){
   if (typeof window.Hub === 'undefined') return;           // standalone: no hub
   const GAME = 'nibblenook', NAME = 'Nibble Nook', HUB_URL = '../../index.html';
-  const uid = localStorage.getItem('hub-uid');
-  if (!uid && Hub.mode !== 'down') { location.replace(HUB_URL); return; }
-  const KEY = GAME + '-save-' + (uid || 'offline');
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+  if (!lsGet('hub-uid') && Hub.mode !== 'down') { location.replace(HUB_URL); return; }
+  /* Whose save is this? Nobody's until the hub has said who is signed in: the id this device remembers (hub-uid) may be
+     the last person's, so it is never used to pick a save. KEY stays null, and nothing is read or written, until then. */
+  let KEY = null, SEENKEY = null;
   let ready = false, timer = null, pending = null, status = 'Playing ' + NAME;
-  let booted = false, floor = 0, synced = false, flushing = null, lastSig = '', leaving = false, soonQ = false;
+  let booted = false, floor = 0, flushing = null, leaving = false, soonQ = false;
+  let seen = null, contact = 0, behind = false, bootDirty = false;   // seen: the cloud copy as this page last saw or wrote it (null: never); behind: the cloud holds a merge this page has not loaded yet
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const within = (p, ms) => Promise.race([p, wait(ms).then(() => { throw new Error('timeout'); })]);
-  const sig = s => s.replace(/"updated":\d+/, '');                     // a save's contents without its time stamp
+  /* a save's contents as text: without the fields that say how new it is, fields in a fixed order, empty defaults left out (used once, at start-up, to see whether this device's copy added anything to the cloud's) */
+  const NEWNESS = { updated: 1, rev: 1, act: 1, dev: 1, vv: 1, playSec: 1, at: 1 }, empty = w => w === 0 || w === undefined || w === null || w === false || w === '' || (typeof w === 'object' && !Object.keys(w).length);
+  const sig = o => { try { return JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce((t, q) => { if (!NEWNESS[q] && !empty(v[q])) t[q] = v[q]; return t; }, {}) : v); } catch (e) { return ''; } };
+  const fp = o => !o || typeof o !== 'object' ? 'none' : [o.rev | 0, +o.act || 0, +o.updated || 0, o.dev || '', (o.stats && +o.stats.playSec) || 0].join('|');   // changes whenever anyone writes the cloud copy
+  /* the cloud copy has been written since this page last saw it AND holds a change this page has not seen (a rewrite with nothing new in it, such as another device noting where the player stood, is only taken note of) */
+  const movedOn = c => { if (fp(c) === seen) return false; if (c && window.NN_SYNC && NN_SYNC.ahead && !NN_SYNC.ahead(c)) { sawCloud(c); return false; } return true; };
+  const sawCloud = o => { seen = fp(o); contact = Date.now(); if (SEENKEY) lsSet(SEENKEY, seen); };
   if (document.body) document.body.classList.add('online'); else document.addEventListener('DOMContentLoaded', () => document.body.classList.add('online'));   // works however late this script is loaded
 
-  /* Send the newest save to the cloud. One send at a time: anything saved meanwhile goes out right after, so
-     saves can never land out of order. Returns a promise that settles when nothing is left to send (or a send failed
-     and a retry is booked). If the cloud copy could not be read at boot, each send first reads it and merges, so an
-     older copy on this device can never overwrite newer progress made elsewhere. */
+  /* Send the newest save to the cloud. One send at a time: anything saved meanwhile goes out right after, so saves can
+     never land out of order. Before every send the cloud copy is read: if someone else has written it since this page
+     last saw it (another device, another tab), nothing is overwritten. A page in view stops and catches up (game.js
+     loads again and merges); a hidden or closing page sends the two copies merged and catches up when next looked at.
+     The one send that skips the read is a hidden or closing page that was in touch with the cloud in the last minute:
+     a phone may freeze the page before two requests finish. */
   function push() { clearTimeout(timer); timer = null; if (!flushing) flushing = run().then(() => { flushing = null; }, () => { flushing = null; }); return flushing; }
   async function run() {
     while (pending) {
       const raw = pending; pending = null; let d = raw;
       try {
-        lastSig = sig(JSON.stringify(raw));
-        if (!synced) { const cloud = await within(Hub.loadSave(GAME), 15000); if (cloud && window.NN_MERGE) d = window.NN_MERGE(JSON.parse(JSON.stringify(raw)), cloud); }
-        await Hub.putSave(GAME, d);
-      } catch (e) { lastSig = ''; pending = pending || raw; if (!timer) timer = setTimeout(push, 20000); return; }
+        if (window.NNSafe && NNSafe.partial) return;                       // a half-loaded game sends nothing
+        const away = document.hidden || leaving;
+        if (!(away && seen !== null && Date.now() - contact < 60000)) {
+          const cloud = await within(Hub.loadSave(GAME), 15000);
+          if (movedOn(cloud)) {
+            if (!away && window.NN_SYNC && NN_SYNC.moved()) return;          // catching up: this page is about to load again
+            if (cloud && window.NN_MERGE) { d = window.NN_MERGE(JSON.parse(JSON.stringify(raw)), cloud); behind = true; }
+          } else contact = Date.now();
+        }
+        const snap = JSON.parse(JSON.stringify(d)); await Hub.putSave(GAME, snap); sawCloud(snap);
+        if (d === raw && window.NN_SYNC) NN_SYNC.sent(snap.rev);
+      } catch (e) { pending = pending || raw; if (!timer) timer = setTimeout(push, 20000); return; }
     }
   }
   const soon = () => { if (soonQ) return; soonQ = true; Promise.resolve().then(() => { soonQ = false; push(); }); };
@@ -172,22 +193,25 @@
   const score = (board, heroId, hero, value, extra) => Hub.postScore(Object.assign({ game: GAME, board, heroId, hero: String(hero).slice(0, 24), value }, extra || {})).catch(() => {});
   const post = (kind, text) => Hub.postActivity({ game: GAME, kind, text: text.slice(0, 200) }).catch(() => {});
   const RARE = ['', '', '', 'rare', 'very rare', 'legendary'];
+  /* with the server out of reach (the hub's "down" mode) the hub cannot say who is signed in; the sign-in it keeps on this device can */
+  function deviceSession() { try { const a = JSON.parse(lsGet('hub-auth')); const id = a && (a.user ? a.user.id : a.currentSession && a.currentSession.user && a.currentSession.user.id); return typeof id === 'string' && id ? id : null; } catch (e) { return null; } }
+  function own(id) { KEY = GAME + '-save-' + (id || 'offline'); SEENKEY = GAME + '-seen-' + (id || 'offline'); }
 
   async function load() {
-      /* never wait on the network for ever: after 10 s play from this device's copy, and join the cloud if it answers later */
+      /* Wait for the hub to say who is playing. If that takes long, say so plainly (Reload / Keep waiting) and keep
+         waiting: a guess here once opened one person's island for another. */
       const init = Promise.resolve().then(() => Hub.init()).catch(() => null);
-      if (!(await Promise.race([init.then(() => true), wait(10000).then(() => false)]))) {
-        init.then(() => { const m = Hub.me(); if (m && m.id === uid && !ready) { synced = false; start(); if (typeof window.writeSave === 'function') window.writeSave(); } });
-        return readLocal();
-      }
+      if (!(await Promise.race([init.then(() => true), wait(10000).then(() => false)]))) { if (window.NNSafe) NNSafe.fail('who'); await init; if (window.NNSafe && NNSafe.failed === 'who') NNSafe.hide(); }
       const m = Hub.me();
-      if (!m) { if (Hub.mode === 'down') return readLocal(); location.replace(HUB_URL); return new Promise(() => {}); }
-      if (m.id !== uid) { localStorage.setItem('hub-uid', m.id); location.reload(); return new Promise(() => {}); }
-      let cloud = null; try { cloud = await within(Hub.loadSave(GAME), 10000); synced = true; } catch (e) { synced = false; /* offline: play from the local copy; sends merge with the cloud first (see run) */ }
+      if (!m) { if (Hub.mode === 'down') { own(deviceSession()); return readLocal(); } location.replace(HUB_URL); return new Promise(() => {}); }
+      own(m.id);
+      let cloud = null, got = false; try { cloud = await within(Hub.loadSave(GAME), 10000); got = true; sawCloud(cloud); } catch (e) { seen = lsGet(SEENKEY); /* offline: play from the local copy; the first send reads the cloud and, if it is not the copy this device last saw, merges before anything is written */ }
       start();
-      const local = readLocal();
-      try { return window.NN_MERGE ? window.NN_MERGE(local, cloud) : (cloud || local); }
-      catch (e) { NNSafe.oops(e, 'merging saves'); const ps = x => (x && x.stats && x.stats.playSec) || 0; return ps(cloud) > ps(local) ? cloud : (local || cloud); }   // could not merge: the one with more play time, untouched
+      const local = readLocal(); let out = null;
+      try { out = window.NN_MERGE ? window.NN_MERGE(local, cloud) : (cloud || local); }
+      catch (e) { NNSafe.oops(e, 'merging saves'); const ps = x => (x && x.stats && x.stats.playSec) || 0; out = ps(cloud) > ps(local) ? cloud : (local || cloud); }   // could not merge: the one with more play time, untouched
+      bootDirty = !!out && (!got || !cloud || sig(out) !== sig(cloud));   // this device's copy added something the cloud does not have yet (or the cloud could not be read): it wants sending
+      return out;
   }
   window.ONLINE = {
     /* Read this player's save: this device's copy merged with the cloud's. Until this has answered, and for any save
@@ -195,18 +219,23 @@
        replace real progress with an empty save. */
     async boot() {
       let got = null;
-      try { got = await load(); } catch (e) { NNSafe.oops(e, 'reading the save'); ready = false; got = readLocal(); }   // something unexpected: this device's copy, and no cloud writes this time
+      try { got = await load(); } catch (e) { NNSafe.oops(e, 'reading the save'); ready = false; if (!KEY) throw e; got = readLocal(); }   // something unexpected: this device's copy, and no cloud writes this time (and if it is not even known whose copy: no game)
       floor = (got && got.stats && +got.stats.playSec) || 0; booted = true; return got;
     },
     myId() { return me().id || null; },
     myName() { return me().display || me().username || 'Angler'; },
-    save(data) {
-      if (!booted || !data || !data.stats || !(data.stats.playSec >= floor)) { NNSafe.oops('a save with less progress than the one loaded was not written', 'save'); return; }
-      let s = ''; try { s = JSON.stringify(data); } catch (e) { NNSafe.oops(e, 'save'); return; }
-      try { localStorage.setItem(KEY, s); } catch (e) { NNSafe.oops(e, 'local save'); NNSafe.storageFail(ready); }   // full or blocked storage must not stop cloud saving
-      if (!ready) return; if (!pending && sig(s) === lastSig) return;       // nothing new since the last send
-      pending = data;
-      if (document.hidden || leaving) soon(); else if (!timer) timer = setTimeout(push, 3000);   // a hidden page may be frozen before a timer runs
+    key: () => KEY, bootDirty: () => bootDirty, behind: () => behind,
+    /* has anyone else written the cloud copy since this page last saw it? 'same' | 'moved' | 'fail' (could not ask) */
+    async check() { if (!ready || !booted) return 'fail'; try { const cloud = await within(Hub.loadSave(GAME), 8000); if (movedOn(cloud)) return 'moved'; contact = Date.now(); return 'same'; } catch (e) { return 'fail'; } },
+    /* write this device's copy now; opt.send === false keeps it off the cloud for the moment. Returns the text written, or null. */
+    save(data, opt) {
+      if (window.NNSafe && NNSafe.partial) return null;
+      if (!booted || !KEY || !data || !data.stats || !(data.stats.playSec >= floor)) { NNSafe.oops('a save with less progress than the one loaded was not written', 'save'); return null; }
+      let s = ''; try { s = JSON.stringify(data); } catch (e) { NNSafe.oops(e, 'save'); return null; }
+      let wrote = true; try { localStorage.setItem(KEY, s); } catch (e) { wrote = false; NNSafe.oops(e, 'local save'); NNSafe.storageFail(ready); }   // full or blocked storage must not stop cloud saving
+      if (ready && !(opt && opt.send === false)) { pending = data;
+        if (document.hidden || leaving) soon(); else if (!timer) timer = setTimeout(push, 3000); }   // a hidden page may be frozen before a timer runs
+      return wrote ? s : null;
     },
     event(kind, d) {
       if (!ready) return; const id = me().id;
@@ -285,11 +314,11 @@
       try { const rows = await this.board('tw-' + week, 1); if (rows[0] && rows[0].user_id === me().id) { localStorage.setItem(flag, '1'); post('boss', `won the weekly tourney with a ${rows[0].value} cm ${fish.name}!`); } } catch (e) {}
     },
     setStatus(s) { status = s; if (ready) beat(); },
-    async beforeReload() { if (typeof window.writeSave === 'function') window.writeSave(); return push(); },
+    async beforeReload() { leaving = true; if (typeof window.writeSave === 'function') window.writeSave(); try { await push(); } finally { leaving = false; } },
     flush() { return push(); },
-    async exit() { if (typeof window.writeSave === 'function') window.writeSave(); try { await push(); } catch (e) {} location.href = HUB_URL; }
+    async exit() { leaving = true; if (typeof window.writeSave === 'function') window.writeSave(); try { await push(); } catch (e) {} location.href = HUB_URL; }
   };
-  function readLocal() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function readLocal() { if (!KEY) return null; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
   /* Hiding or leaving the page: write the newest save first, then send it, whatever order the scripts' handlers run in. */
   function hide() { try { if (typeof window.writeSave === 'function') window.writeSave(); } catch (e) {} push(); }
   addEventListener('visibilitychange', () => { if (document.hidden) hide(); });

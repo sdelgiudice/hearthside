@@ -30,7 +30,7 @@
   const ARRIVE_MS = 50 * 60000, LEAVE_MS = 40 * 60000;   // time spent by the dock and the inn after stepping off, and at the dock before leaving
   const SLOT_MS = 25 * 60000;   // how long a visitor stays at one haunt
   const WALK = 1.45, WALK_MAX = 85;   // strolling speed; the longest walk they will make in plain view (further: they wait until you look away)
-  const TALK_R = 2.7, NEAR = 26, FAR_IN = 74, FAR_OUT = 80;
+  const TALK_R = 2.7, NEAR = 26, FAR_IN = 74, FAR_OUT = 80, PIER_BACK = 9.6, BIG_CLEAR = 13;
   const THANKS = [150, 50];     // shells for a request once their first gift is yours: base, and more per friendship level
   const PHOTO_R = 9;
 
@@ -347,7 +347,14 @@
     const s = W.place(name) || W.place('harbour') || { x: 0, z: 0 }, side = idx ? -1 : 1; let x = s.x, z = s.z, ry = 0, a = act;
     if (name === 'ferry' && W.FERRY) { const d = W.FERRY, cx = (d.x0 + d.x1) / 2; if (a === 'leave') { x = cx + side * .45; z = d.z1 - 3.2 - idx * 1.3; ry = 0; } else { x = cx - side * .4; z = d.z0 + 5.2 + idx * 1.4; ry = PI; } }
     else if (a === 'sleep' || a === 'shelter' || a === 'settle') { const dr = s.door || s; x = dr.x + 2.3 + idx * 1.3; z = dr.z + (a === 'settle' ? 1.4 : .5); ry = a === 'settle' ? PI : .2; }
-    else if (/pier/i.test(name)) { x = s.x + .55; z = s.z - idx * 1.7; ry = 0; a = angler ? 'fish' : 'look'; }
+    else if (/pier/i.test(name)) {
+      /* On the pier a visitor stands well back from the end: the end is where the family casts (and helps reel the Big
+         One), and the rowboat is moored a few steps before it. Nobody may take the action button at either. So: PIER_BACK
+         steps landward of the pier end along the pier's own line, which is clear of both with room to spare. */
+      const P = soft(() => W.PIER && W.PIER(), null), bt = W.SPOTS && W.SPOTS.boat;
+      if (P) { const zEnd = Math.max(P.z0, P.z1), zLand = Math.min(P.z0, P.z1), zb = bt ? Math.min(bt.z, (bt.at || bt).z) : zEnd - 5; x = Math.min(P.x1 - .45, Math.max(P.x0 + .45, s.x + .55)); z = Math.max(zLand + 1.2, Math.min(zEnd - PIER_BACK, zb - 4.4) - idx * 1.7); }
+      else { x = s.x + .55; z = s.z - PIER_BACK - idx * 1.7; }
+      ry = PI / 2; a = angler ? 'fish' : 'look'; }
     else { const view = POINTS().find(p => p.k === 'view' && Math.hypot(p.x - s.x, p.z - s.z) < 7), bench = POINTS().filter(p => p.k === 'bench' && Math.hypot(p.bx - s.x, p.bz - s.z) < 17).sort((p, q) => Math.hypot(p.bx - s.x, p.bz - s.z) - Math.hypot(q.bx - s.x, q.bz - s.z))[0];
       if (view) { x = view.x + Math.cos(view.a) * side * 1.1; z = view.z - Math.sin(view.a) * side * 1.1; ry = view.a; a = 'look'; }
       else if (bench && r < .5 && !idx) { x = bench.bx - .6; z = bench.bz + .5; ry = 0; a = 'sit'; }
@@ -483,7 +490,7 @@
   }
   function giveItem(key, quiet) { const it = itemInfo(key), k = String(key).split(':'), s = X.save; if (!it) return null;
     if (it.type === 'decor') X.giveDecor(k[1], 1, true); else if (it.type === 'wear') { if (!Array.isArray(s.wear)) s.wear = []; if (!s.wear.includes(k[1] + ':' + k[2])) s.wear.push(k[1] + ':' + k[2]); } else return null;
-    if (!quiet) { soft(() => X.AU.sfx('rare')); X.toast(it.type === 'wear' ? `🎁 ${it.name} is in your wardrobe!` : `🎁 New for your nook: ${it.name}!`, 3800); } return it; }
+    if (!quiet) { soft(() => X.AU.sfx('rare')); X.toast(it.type === 'wear' ? `🎁 ${it.name} is waiting in your closet!` : `🎁 New for your nook: ${it.name}!`, 3800); } return it; }
   /* the gifts that friendship has earned and that have not been handed over yet */
   function giftsDue(v, st) { const gs = arr(v.gifts), M = maxLevel(v), out = [];
     gs.forEach((key, i) => { if (arr(st.got).includes(key)) return; const at = i === 0 ? 0 : i === gs.length - 1 ? M : Math.max(2, Math.round(1 + i * (M - 1) / Math.max(1, gs.length - 1)));
@@ -571,11 +578,20 @@
   function request(n, fresh) {
     const v = n.v, st = rec(v.id), a = st.ask && askRow(v, st.ask.id); if (!a) return menu(n, 'Nothing just now, thank you.');
     const K = ASK[a.kind], rdy = soft(() => K.ready(a, st), false), tk = rdy ? soft(() => K.take(a, st), null) : null, B = [];
-    const text = (a.say || `Could you bring me ${K.say(a)}?`) + `\n\n(${v.name} would like: ${soft(() => K.say(a), 'something')}${progress(a, st)}.)`;
+    /* storage at home is never looked in: when the very thing is there, a line says so */
+    const atHome = !rdy && soft(() => { const q = X.save.store; if (!q) return false; if (a.kind === 'fish') return (q.f || []).some(x => X.BYID[x[0]] && fishOK(a, X.BYID[x[0]], x[1])); if (a.kind === 'find') return Object.keys(q.p || {}).some(id => X.FINDS[id] && findOK(a, X.FINDS[id])); return false; }, false);
+    const text = (a.say || `Could you bring me ${K.say(a)}?`) + `\n\n(${v.name} would like: ${soft(() => K.say(a), 'something')}${progress(a, st)}.)` + (atHome ? '\n\ud83d\udce6 You have one in your storage at home.' : '');
     if (rdy) B.push({ t: tk ? `Give: ${tk.label}` : 'All done!', p: true, keep: !!(tk && tk.gold), go: () => { if (tk && tk.gold) { const b = [...document.querySelectorAll('#dBtns button')].find(e => e.textContent.startsWith('Give') || e.dataset.sure); if (b && !X.sure(b, 'Give the golden one?')) return; X.closeDialog(); } finish(n, a, tk); } });
     B.push({ t: rdy ? 'Not yet' : fresh ? "I'll see what I can do" : 'Still looking', p: !rdy, go: () => { if (!rdy && !fresh) return; } });
     X.say(`${v.name}  ${pips(v, st)}`, text, B, n);
   }
+  /* One-off keepsakes that a first favour earns, besides the visitor's own gifts: { visitor id: [decor id, what they say] }.
+     The Star Telescope is Cosimo's (the stargazer of meteor nights). Marked in save.gifts; someone who helped before this
+     was written gets it the next time they play (catchUp). */
+  const EXTRA = { cosimo: ['f_telescope', 'And this is for your own window. I have two, and only the one neck.'] };
+  function extraGift(id, quiet) { const ex = EXTRA[id], s = X.save; if (!ex || !s || !(window.NN_DECORINFO && NN_DECORINFO.byId[ex[0]])) return ''; s.gifts = s.gifts || {}; const k = 'vis_' + ex[0]; if (s.gifts[k]) return '';
+    s.gifts[k] = 1; soft(() => X.giveDecor(ex[0], 1, true)); const nm = NN_DECORINFO.byId[ex[0]].name; if (quiet) soft(() => X.toast(`🎁 ${((window.NN_VISITORS && arr(NN_VISITORS.roster).find(q => q && q.id === id)) || { name: 'A visitor' }).name} left something for your nook: ${nm}.`, 5200)); return `${ex[1]}\n(🎁 ${nm}, for your nook.)`; }
+  function catchUp() { const s = X.save; if (!s || !s.vis) return; for (const id in EXTRA) { const st = s.vis[id]; if (st && arr(st.done).length) extraGift(id, true); } }
   function finish(n, a, tk) {
     const v = n.v, st = rec(v.id), key = n.vis.key; if (tk) soft(() => tk.go());
     if (!arr(st.done).includes(a.id)) (st.done = arr(st.done)).push(a.id); st.fav = Math.max(st.fav || 0, arr(st.done).length - 1) + 1; st.ask = null; st.askDay = key;
@@ -584,6 +600,7 @@
     if (due.includes(g0) && itemInfo(g0)) { const it = giveItem(g0); st.got = arr(st.got); st.got.push(g0); line += `\n\nPlease, take this: ${it.name}.`; }
     else { const sh = THANKS[0] + THANKS[1] * st.level; soft(() => X.wallet.earn(sh, 'favour')); line += `\n\n(${v.name} gave you 🐚 ${sh}.)`; soft(() => X.AU.sfx('coin')); }
     if (st.level > was) line += `\n(You know ${v.name} a little better now.)`;
+    { const ex = extraGift(v.id); if (ex) line += `\n\n${ex}`; }
     saveNow(); X.emit('visitor', 'helped', v.id, a.id); menu(n, line);
   }
   function story(n) { const v = n.v, st = rec(v.id), S = arr(v.story);
@@ -622,6 +639,8 @@
   function boardSpot() { const g = ((window.NNBuildings && NNBuildings.greeters) || []).find(q => q.key === 'ferry'); return g ? { x: g.x + 1.05, z: g.z - .35 } : null; }   // where you stand to read the chalk timetable on the ticket hut (the hut stands behind Skipper Gus)
   function interact() {
     if (!G || G.area !== 'island' || G.interior || !welcomed()) return null;
+    /* while the Big One is out or being fought, the pier end belongs to casting and "Help reel!": no Talk there */
+    { const big = soft(() => window.NNSocial && NNSocial.bigBusy ? NNSocial.bigBusy() : null, null); if (big && Math.hypot(G.px - big.x, G.pz - big.z) < BIG_CLEAR) return null; }
     let best = null, bd = TALK_R; for (const n of nodes) { if (n.far || n.grow < 1 || Math.abs(n.g.position.x - G.px) > TALK_R) continue; const d = Math.hypot(n.g.position.x - G.px, n.g.position.z - G.pz); if (d < bd) { bd = d; best = n; } }
     if (best) { let other = 1e9;                                    // an islander or a keeper who stands nearer keeps the button
       for (const q of (window.NNBuildings && NNBuildings.greeters) || []) other = Math.min(other, Math.hypot(q.x - G.px, q.z - G.pz));
@@ -661,6 +680,7 @@
       X = x; G = X.G; if (!W || !T || !W.merge) return;
       X.hooks.update.push(update); X.hooks.interact.unshift(interact); X.hooks.marks.push(marks);
       X.on('caught', (f, cm, gold) => track('caught', f, cm, gold)); X.on('foundme', f => track('found', f));
+      X.on('ready', () => { const go = () => { if (!G.started) { setTimeout(go, 4000); return; } soft(catchUp); }; setTimeout(go, 9000); });
       document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('#phSnap')) soft(onPhoto); }, true);
       const B = window.NNBuildings;
       if (B && B.setTalk) {
@@ -671,7 +691,7 @@
       }
       X.on('room', () => { syncT = 0; });
     },
-    dbg: Object.assign(dbg, { sim, nodes, plan, tick: dt => update(dt), spotFor, route, critter, rota: d => rota(d), rec: id => rec(id), levelOf, talk: id => { const n = nodes.find(q => q.id === id); if (n) talk(n); return !!n; }, sync: () => { syncT = 0; todayMemo = null; sync(); return nodes.map(n => n.id); },
+    dbg: Object.assign(dbg, { sim, nodes, plan, tick: dt => update(dt), spotFor, extraGift, catchUp, route, critter, rota: d => rota(d), rec: id => rec(id), levelOf, talk: id => { const n = nodes.find(q => q.id === id); if (n) talk(n); return !!n; }, sync: () => { syncT = 0; todayMemo = null; sync(); return nodes.map(n => n.id); },
       reset() { for (const n of nodes.slice()) dropNode(n); castMemo = null; rotaMemo = null; todayMemo = null; known = null; spotMemo.clear(); evMemo.clear(); }, track, ANIMALS, ASK, WHEN, EVENTS, EPOCH, vdOf, vdStart })
   };
 })();

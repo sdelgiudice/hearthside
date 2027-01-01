@@ -198,7 +198,7 @@
   };
 
   /* A round, friendly head with real 3D features so the face reads from any angle. Eyes blink. */
-  function buildHead(head, pal) {
+  function buildHead(head, pal, accs) {
     const R = .56, sk = mat(pal.skin), hr = mat(pal.hair), hs = pal.hs | 0, cv = COVER[pal.hatK] | 0;
     part(head, new THREE.SphereGeometry(R, 24, 18), sk, 0, 0, 0).scale.set(1.04, .96, 1);
     for (const s of [-1, 1]) part(head, new THREE.SphereGeometry(.12, 10, 8), sk, s * .57, -.06, -.02).scale.set(.6, 1, .8);
@@ -219,13 +219,9 @@
     }
     part(head, new THREE.SphereGeometry(.05, 8, 6), sk, 0, -.09, .56);
     const mouth = part(head, new THREE.TorusGeometry(.09, .018, 6, 14, Math.PI), mat('#8a3a30'), 0, -.17, .515); mouth.rotation.z = Math.PI; mouth.rotation.x = .25;
-    if (pal.acc === 'glasses') { for (const s of [-1, 1]) part(head, new THREE.TorusGeometry(.125, .018, 6, 16), mat('#4a3526'), s * .2, -.02, .56); part(head, new THREE.BoxGeometry(.12, .02, .02), mat('#4a3526'), 0, 0, .58); }
-    else if (pal.acc === 'specs') { const dk = mat('#2a3a5a'); for (const s of [-1, 1]) part(head, new THREE.TorusGeometry(.155, .022, 4, 4), dk, s * .2, -.02, .56).rotation.z = Math.PI / 4; box(head, .1, .022, .02, dk, 0, .0, .58); }
-    else if (pal.acc === 'shades') { for (const s of [-1, 1]) sph(head, .13, mat('#2a2a34'), s * .2, -.01, .53, 1.15, .85, .35); box(head, .5, .035, .03, mat(pal.hat), 0, .07, .57); }
-    else if (pal.acc === 'earflower') { const m = mat(pal.hat); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU, u = Math.cos(a) * .09; sph(head, .07, m, .47 - u * .54, .22 + Math.sin(a) * .09, .3 + u * .84, 1, 1, 1); } sph(head, .05, mat('#ffd040'), .5, .233, .32); sph(head, .08, mat('#5a9a3a'), .42, .1, .36, .7, 1.3, .5); }
-    else if (FACE2[pal.acc]) FACE2[pal.acc](head, pal);
     return eyes;
   }
+  function buildHead2(head, pal, accs) { for (const a of accs) if (FACE2[a]) FACE2[a](head, pal); }
   const glowCache = {}; const glow = c => glowCache[c] || (glowCache[c] = new THREE.MeshBasicMaterial({ color: c }));
   function buildHat(head, pal, u) {
     const k = pal.hatK || 'sun', hm = mat(pal.hat), hat = new THREE.Group(); head.add(hat);
@@ -570,9 +566,211 @@
       for (const x of [.05, .12, .19]) cyl(b, .015, .015, .12, m, x, .24, -.45, 0, 4); }
   });
 
+  /* ================= twenty-first pass: really accessorize =================
+     Every extra has a place on the body (its `spot`), and a player wears one piece per spot, all spots at once.
+     A look carries them as look.accs = 'id.id.id' (one short string: simple to check when it comes from another player);
+     look.acc stays too, holding the one most visible piece, so a save or a page from before this pass still shows something.
+     A look without accs (an old save, an old page) is read from acc alone. */
+  const SPOTS = [['face', 'Face'], ['ears', 'Ears'], ['neck', 'Neck'], ['shoulder', 'Shoulders'], ['back', 'Back'], ['waist', 'Waist'], ['hands', 'Hands & wrists'], ['held', 'Carried'], ['feet', 'Feet'], ['float', 'Tagging along']].map(([id, name]) => ({ id, name }));
+  const SPOT_OF = {
+    face: 'glasses specs shades v_monocle v_blower v_heartspecs', ears: 'earflower', neck: 'scarf bandana bowtie necklace v_tape v_camera v_whistle v_tie v_muffler',
+    shoulder: 'daisychain sash v_floats v_chick', waist: 'satchel spyglass lamp floatie v_bugjar v_netbag v_wcan', hands: 'mittens', held: 'v_bouquet v_pinwheel', float: 'balloon v_ghost',
+    back: 'creel backpack cape rucksack basket brolly pumpkin wings windup starcloak v_landnet v_luna v_crabpack v_batcape v_staff v_maptube v_windsock v_ribbon v_scope v_palette v_stringer v_sheaf v_fiddle v_kite v_pedlarpack v_lolly v_trug' };
+  const N = (spot, id, name, price, tag, blurb) => { const r = T(id, name, price, tag, blurb); r.spot = spot; r.n21 = 1; return r; };
+  WEAR.acc.push(
+    N('face', 'eyepatch', 'Deckhand\u2019s Eye Patch', 200, { set: 'Harbour' }, 'Nothing wrong with the eye underneath. It is keeping one eye ready for the dark below decks.'),
+    N('face', 'whiskers', 'Cat Whiskers', 200, {}, 'Six whiskers and a pink nose. Fish have never trusted you less.'),
+    N('face', 'moustache', 'Grand Moustache', 500, { rare: 1 }, 'Waxed at both ends and grown in your own hair colour, overnight, by Fennel.'),
+    N('ears', 'hoops', 'Golden Hoops', 150, { staple: 1 }, 'Two brass hoops that catch the light when you turn your head.'),
+    N('ears', 'pearls', 'Pearl Drops', 250, {}, 'One pearl for each ear. The oysters were asked nicely.'),
+    N('ears', 'quill', 'Quill Behind the Ear', 200, {}, 'A white feather tucked behind one ear, for writing down the big ones.'),
+    N('ears', 'pencil', 'Carpenter\u2019s Pencil', 150, {}, 'Borrowed from Oakley\u2019s bench and never quite given back.'),
+    N('ears', 'cherries', 'Cherry Earrings', 250, { season: [1] }, 'A pair of cherries for each ear. Do not eat them. They are for best.'),
+    N('ears', 'holly', 'Holly Sprig', 200, { season: [3] }, 'Two leaves and two berries, tucked by your ear for the cold months.'),
+    N('ears', 'starstuds', 'Star Studs', 600, { rare: 1, set: 'Stargazer' }, 'Two small stars that shine by themselves, one for each ear.'),
+    N('neck', 'lei', 'Blossom Garland', 250, { season: [0] }, 'A loop of spring flowers, threaded while they were still wet with dew.'),
+    N('neck', 'locket', 'Heart Locket', 300, {}, 'A brass heart on a fine chain. What is inside is your business.'),
+    N('shoulder', 'robin', 'Friendly Robin', 400, { season: [3] }, 'He rides on your shoulder all winter and sings when the line goes tight.'),
+    N('shoulder', 'epaulettes', 'Harbourmaster\u2019s Epaulettes', 300, { set: 'Harbour' }, 'Gold on both shoulders, with a fringe. The gulls salute, in their way.'),
+    N('shoulder', 'lifering', 'Life Ring', 350, {}, 'Red and white, worn over one shoulder. Nobody has needed it yet.'),
+    N('shoulder', 'snail', 'Shoulder Snail', 700, { rare: 1 }, 'In no hurry at all. You will get there when the snail gets there.'),
+    N('shoulder', 'shawl', 'Knitted Shawl', 300, { season: [2] }, 'Round your shoulders in your hat\u2019s colour, with a point at the back and a brass pin.'),
+    N('hands', 'bracelet', 'Shell Bracelet', 150, { staple: 1 }, 'Three little shells on a cord round your wrist.'),
+    N('hands', 'watch', 'Tide Watch', 300, {}, 'It tells the time and, if you squint, the tide.'),
+    N('hands', 'bangles', 'Brass Bangles', 250, {}, 'Two on each wrist. They jingle when you reel.'),
+    N('hands', 'bands', 'Friendship Bands', 150, {}, 'Three plaited bands in three colours, one for each promise.'),
+    N('hands', 'gloves', 'Gardening Gloves', 250, { season: [0] }, 'Green, a bit too big, and already muddy.'),
+    N('hands', 'cuffs', 'Fluffy Cuffs', 250, { season: [3] }, 'A ring of fleece round each wrist, to keep the draught out of your sleeves.'),
+    N('hands', 'puppet', 'Sock Puppet', 700, { rare: 1 }, 'One red sock with two eyes and a great many opinions.'),
+    N('held', 'pail', 'Tin Pail', 200, {}, 'A little pail of sea water swinging from your hand. Something may be living in it.'),
+    N('held', 'teddy', 'Threadbare Teddy', 350, {}, 'Carried everywhere by one arm and loved a great deal.'),
+    N('held', 'book', 'Field Guide', 250, {}, 'A green book of fish, with the best pages turned down.'),
+    N('held', 'toyboat', 'Toy Sailboat', 300, { season: [1] }, 'Red hull, white sail, carried by the mast down to the shallows.'),
+    N('held', 'handbell', 'Town Crier\u2019s Bell', 300, { festival: 1 }, 'Brass, with a wooden handle. On festival days somebody has to ring it.'),
+    N('held', 'glowlamp', 'Glow-Worm Lantern', 900, { rare: 2 }, 'A small lantern with a soft green light that never needs lighting.'),
+    N('feet', 'wellies', 'Puddle Wellies', 200, { staple: 1 }, 'Tall boots in your hat\u2019s colour. Every puddle is yours.'),
+    N('feet', 'sandals', 'Rope Sandals', 150, {}, 'Two straps and a sole. Your toes can see the sea.'),
+    N('feet', 'clogs', 'Painted Clogs', 250, {}, 'Wooden, pointed and painted in your hat\u2019s colour. They knock nicely on the pier.'),
+    N('feet', 'socks', 'Odd Socks', 150, {}, 'One red pair and one blue pair, worn one of each.'),
+    N('feet', 'flippers', 'Frog Flippers', 300, { season: [1] }, 'Green and floppy. Walking in them is an art.'),
+    N('feet', 'skates', 'Pond Skates', 350, { season: [3] }, 'White boots with steel blades, for when the pond is hard.'),
+    N('feet', 'belltoes', 'Jester\u2019s Bell Toes', 300, { festival: 1 }, 'Pointed toes with a brass bell on each. Nobody will lose you at the festival.'),
+    N('feet', 'bunny', 'Bunny Slippers', 700, { rare: 1 }, 'Two sleepy rabbits who go wherever you go.'),
+    N('float', 'beepal', 'Bumble Buddy', 300, {}, 'A round bee who has decided you are a flower.'),
+    N('float', 'paperplane', 'Paper Plane', 300, {}, 'It flies round and round your head and never comes down.'),
+    N('float', 'butterfly', 'Butterfly Friend', 350, { season: [0] }, 'It keeps you company by your shoulder, in your hat\u2019s colour.'),
+    N('float', 'bubbles', 'Soap Bubbles', 250, { season: [1] }, 'A string of bubbles that follows you and never pops.'),
+    N('float', 'leaves', 'Whirling Leaves', 250, { season: [2] }, 'Three autumn leaves caught in a little wind of your own.'),
+    N('float', 'snowflake', 'Your Own Snowflake', 300, { season: [3] }, 'One large snowflake that never melts and never lands.'),
+    N('float', 'fireflies', 'Three Fireflies', 900, { rare: 2, set: 'Stargazer' }, 'Three small lights that circle your head after dark, and before it.'));
+  for (const sp in SPOT_OF) for (const id of SPOT_OF[sp].split(' ')) { const r = WEAR.acc.find(x => x.id === id); if (r) r.spot = sp; }
+  WEAR.spots = SPOTS;
+  const ACC_BY = {}; for (const r of WEAR.acc) if (r.spot) ACC_BY[r.id] = r;
+  const accRow = id => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ACC_BY, id) ? ACC_BY[id] : null);
+  /* the pieces a look is wearing, checked: known ids only, one per spot, in the order given */
+  function accIds(pal) {
+    const raw = pal && typeof pal.accs === 'string' ? (pal.accs ? pal.accs.slice(0, 400).split('.') : []) : [pal && typeof pal.acc === 'string' ? pal.acc : 'creel'], out = [], used = {};
+    for (const id of raw.slice(0, 24)) { const r = accRow(id); if (!r || used[r.spot]) continue; used[r.spot] = 1; out.push(id); }
+    return out;
+  }
+  const worn = look => { const o = {}; for (const id of accIds(look || {})) o[ACC_BY[id].spot] = id; return o; };
+  const LEGACY = ['back', 'neck', 'shoulder', 'waist', 'face', 'float', 'held', 'ears', 'hands', 'feet'];
+  /* write what is worn ({ spot: id }) into a look, with the one piece older pages will show */
+  function dress(look, map) {
+    const ids = []; for (const s of SPOTS) { const r = accRow(map && map[s.id]); if (r && r.spot === s.id) ids.push(r.id); }
+    look.accs = ids.join('.'); let old = 'none'; for (const sp of LEGACY) { const id = ids.find(i => ACC_BY[i].spot === sp && !ACC_BY[i].n21); if (id) { old = id; break; } } look.acc = old; return look;
+  }
+  const normLook = look => (look && typeof look === 'object' ? dress(look, worn(look)) : look);
+  /* Pieces that sit in different places and still get in each other's way. a / b: an extra's id, 'spot:<spot>',
+     'hat:<id>' or 'body:<id>'. The wardrobe only mentions these; nothing is forbidden. */
+  const CLASH = [
+    ['floatie', 'spot:back', 'the ring squashes what is on your back'], ['v_muffler', 'spot:back', 'the long end of the muffler hangs over it'], ['v_whistle', 'spot:back', 'the steward\u2019s clipboard sits on your back too'],
+    ['cape', 'spot:waist', 'it pokes out through the cape'], ['starcloak', 'spot:waist', 'it pokes out through the cloak'], ['v_batcape', 'spot:waist', 'it pokes out through the cape'],
+    ['shawl', 'cape', 'two layers over the same shoulders'], ['shawl', 'starcloak', 'two layers over the same shoulders'], ['shawl', 'v_batcape', 'two layers over the same shoulders'], ['shawl', 'epaulettes', 'the shawl covers them'],
+    ['v_camera', 'sash', 'both sit in the middle of your chest'], ['v_camera', 'v_floats', 'both sit on your chest'], ['v_camera', 'v_bouquet', 'the bouquet is pressed against the camera'], ['v_tie', 'sash', 'the rosette sits on the tie'], ['v_tie', 'v_floats', 'the floats sit on the tie'],
+    ['v_tape', 'sash', 'both hang down your front'], ['lei', 'lifering', 'the ring sits on the flowers'], ['floatie', 'spot:held', 'your hand is inside the ring'], ['floatie', 'spot:hands', 'your wrists are inside the ring'],
+    ['hat:diver', 'spot:face', 'it is hidden inside the helmet'], ['hat:diver', 'spot:ears', 'it is hidden inside the helmet'], ['hat:earmuffs', 'spot:ears', 'the earmuffs cover your ears'], ['hat:bobble', 'spot:ears', 'the ear flaps cover your ears'],
+    ['hat:v_ushanka', 'spot:ears', 'the ear flaps cover your ears'], ['hat:frog', 'spot:ears', 'the hood covers your ears'], ['hat:bonnet', 'spot:ears', 'the bonnet covers your ears'],
+    ['body:bee', 'spot:waist', 'the bumble jumper is too round for it'], ['body:v_fleece', 'spot:waist', 'it sinks into the fleece'], ['body:mac', 'wellies', 'the mac brings its own wellies'] ];
+  function clashes(look) {
+    const w = worn(look || {}), out = [], nameOf = k => { const q = k.split(':'); if (q[0] === 'spot') return w[q[1]] ? ACC_BY[w[q[1]]].name : null; if (q[0] === 'hat') return look.hatK === q[1] ? (WEAR.hat.find(r => r.id === q[1]) || {}).name : null; if (q[0] === 'body') return look.body === q[1] ? (WEAR.body.find(r => r.id === q[1]) || {}).name : null; const r = ACC_BY[k]; return r && w[r.spot] === k ? r.name : null; };
+    for (const [a, b, why] of CLASH) { const na = nameOf(a), nb = nameOf(b); if (na && nb && na !== nb) out.push({ a: na, b: nb, why }); } return out;
+  }
+  /* the sets (rows that share tag.set), and which of them a look is wearing whole */
+  let SETS = null;
+  function sets() { if (SETS) return SETS; SETS = {}; for (const slot of ['hat', 'body', 'acc']) for (const r of WEAR[slot]) if (r.tag && r.tag.set) (SETS[r.tag.set] = SETS[r.tag.set] || []).push({ slot, id: r.id, name: r.name }); return SETS; }
+  function fullSets(look) { const w = accIds(look || {}), S = sets(), out = []; for (const n in S) if (S[n].length > 1 && S[n].every(p => p.slot === 'hat' ? look.hatK === p.id : p.slot === 'body' ? look.body === p.id : w.includes(p.id))) out.push(n); return out; }
+
+  /* the older face pieces, moved here so every piece on the head is built the same way */
+  Object.assign(FACE2, {
+    glasses(head) { for (const s of [-1, 1]) part(head, new THREE.TorusGeometry(.125, .018, 6, 16), mat('#4a3526'), s * .2, -.02, .56); part(head, new THREE.BoxGeometry(.12, .02, .02), mat('#4a3526'), 0, 0, .58); },
+    specs(head) { const dk = mat('#2a3a5a'); for (const s of [-1, 1]) part(head, new THREE.TorusGeometry(.155, .022, 4, 4), dk, s * .2, -.02, .56).rotation.z = Math.PI / 4; box(head, .1, .022, .02, dk, 0, .0, .58); },
+    shades(head, pal) { for (const s of [-1, 1]) sph(head, .13, mat('#2a2a34'), s * .2, -.01, .53, 1.15, .85, .35); box(head, .5, .035, .03, mat(pal.hat), 0, .07, .57); },
+    earflower(head, pal) { const m = mat(pal.hat); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU, u = Math.cos(a) * .09; sph(head, .07, m, .47 - u * .54, .22 + Math.sin(a) * .09, .3 + u * .84, 1, 1, 1); } sph(head, .05, mat('#ffd040'), .5, .233, .32); sph(head, .08, mat('#5a9a3a'), .42, .1, .36, .7, 1.3, .5); },
+    /* new: face */
+    eyepatch(h) { const dk = mat('#2a2a34'); sph(h, .12, dk, -.2, -.01, .5, 1.05, 1.15, .45); ring(h, .575, .014, dk, 0, .02, 0).rotation.y = .35; },
+    whiskers(h) { const dk = mat('#3a2a22'); for (const s of [-1, 1]) for (const k of [-1, 0, 1]) cyl(h, .007, .007, .3, dk, s * .33, -.12 + k * .05, .47, 0, 3).rotation.z = HP + s * k * .2; sph(h, .05, mat('#f09a9a'), 0, -.09, .58, 1.2, .8, .7); },
+    moustache(h, p) { const m = mat(p.hair); for (const s of [-1, 1]) { const c = cone(h, .06, .26, m, s * .14, -.15, .55, 6); c.rotation.z = -s * (HP + .3); c.scale.z = .6; sph(h, .035, m, s * .27, -.1, .52); } sph(h, .05, m, 0, -.15, .56, 1.1, .8, .6); },
+    /* new: ears */
+    hoops(h) { for (const s of [-1, 1]) part(h, new THREE.TorusGeometry(.085, .017, 5, 14), brass(), s * .61, -.24, 0); },
+    pearls(h) { for (const s of [-1, 1]) { sph(h, .055, mat('#fdf6ee'), s * .61, -.22, .01); sph(h, .02, mat(GOLD), s * .6, -.15, .01); } },
+    quill(h) { const f = cone(h, .075, .62, mat('#f6f0e0'), -.59, .17, -.13, 5); f.rotation.set(-1.0, 0, .12); f.scale.z = .4; sph(h, .03, mat('#3a2a22'), -.59, -.01, .13); },
+    pencil(h) { cyl(h, .026, .026, .42, mat('#f0c040'), .59, .1, .02, 0, 6).rotation.x = HP + .25; cone(h, .026, .08, mat('#3a2a22'), .59, .04, .262, 6).rotation.x = HP + .25; sph(h, .03, mat('#f2a0b8'), .59, .155, -.19); },
+    cherries(h) { const r = mat('#d8303a'), g = mat('#5a9a3a'); for (const s of [-1, 1]) { cyl(h, .009, .009, .13, g, s * .61, -.2, 0, 0, 3); sph(h, .06, r, s * .61 - .04, -.3, 0); sph(h, .06, r, s * .61 + .04, -.31, .03); } },
+    holly(h) { const g = mat('#3a8a4a'), r = mat('#d8303a'); for (const k of [-1, 1]) { const l = sph(h, .1, g, .48, .2 + k * .06, .3 + k * .07, .45, 1.25, .9); l.rotation.set(k * .7, .5, 0); } sph(h, .045, r, .52, .17, .37); sph(h, .045, r, .55, .24, .32); },
+    starstuds(h) { const m = glow('#ffe070'); for (const s of [-1, 1]) { sph(h, .05, m, s * .62, -.2, 0, .7, 2.4, .7); sph(h, .05, m, s * .62, -.2, 0, .7, .7, 2.4); } }
+  });
+  Object.assign(ACC2, {
+    /* new: neck */
+    lei(b) { const fc = ['#ff8ab0', '#ffe070', '#ffffff', '#f2a35e']; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; sph(b, .08, mat(fc[i % 4]), Math.sin(a) * .37, 1.29 - Math.cos(a) * .09, Math.cos(a) * .34 + .02, 1, .7, 1); } },
+    locket(b) { ring(b, .33, .012, brass(), 0, 1.3, .02).rotation.x = HP + .4; heart(b, brass(), 0, 1.14, .355, .1); },
+    /* new: shoulders */
+    robin(b) { const br = mat('#8a6a4a'), dk = mat('#231a14'); sph(b, .11, br, .5, 1.4, 0); sph(b, .08, br, .52, 1.52, .04); sph(b, .08, mat('#e8603a'), .5, 1.4, .06, 1, 1, .8); cone(b, .025, .07, mat(GOLD), .52, 1.51, .125, 5).rotation.x = HP; for (const s of [-1, 1]) sph(b, .015, dk, .52 + s * .04, 1.54, .105); sph(b, .05, br, .56, 1.42, -.1, .5, .6, 1.7); },
+    epaulettes(b) { const gd = mat(GOLD); for (const s of [-1, 1]) { sph(b, .13, gd, s * .4, 1.37, 0, 1.2, .4, 1.25); for (const k of [-1, 0, 1]) cyl(b, .016, .016, .11, gd, s * .5, 1.31, k * .1, 0, 4); } },
+    lifering(b) { const t = -.7, R = .43; strap(b, R, .07, mat('#e8604c'), 1.06, t); for (const th of [.8, 2.35, 3.95, 5.5]) sph(b, .088, mat('#ffffff'), R * Math.cos(th) * Math.cos(t), 1.06 + R * Math.cos(th) * Math.sin(t), R * Math.sin(th)); },
+    snail(b) { const sh = mat('#d8a868'), bd = mat('#f0d8a0'), dk = mat('#6a4424'); sph(b, .11, sh, -.5, 1.46, -.03, .7, 1, 1); part(b, new THREE.TorusGeometry(.055, .016, 4, 10), dk, -.58, 1.46, -.03).rotation.y = HP; sph(b, .07, bd, -.5, 1.37, .04, .8, .5, 1.9); for (const k of [-1, 1]) { cyl(b, .008, .008, .09, bd, -.5 + k * .03, 1.44, .15, 0, 3); sph(b, .017, mat('#231a14'), -.5 + k * .03, 1.49, .15); } },
+    shawl(b, p) { part(b, new THREE.CylinderGeometry(.31, .5, .34, 16, 1, true), mat2(p.hat), 0, 1.2, 0); const c = cone(b, .32, .42, mat(p.hat), 0, .9, -.43, 3); c.rotation.x = Math.PI; c.scale.z = .25; ring(b, .5, .03, mat(tint(p.hat, '#ffffff', .5)), 0, 1.04, 0); sph(b, .045, brass(), 0, 1.2, .41); },
+    /* new: tagging along (u.bob bobs in place, u.spin circles, u.sway trails behind) */
+    beepal(b, p, u) { const g = new THREE.Group(); g.position.set(-.72, 2.05, .15); g.userData.y0 = 2.05; b.add(g); u.bob = g; const dk = mat('#3a2e28'); sph(g, .1, mat('#f6c838'), 0, 0, 0, 1, 1, 1.25); for (const k of [-1, 1]) part(g, new THREE.TorusGeometry(.09, .018, 4, 10), dk, 0, 0, k * .05);
+      for (const s of [-1, 1]) { sph(g, .09, glass(), s * .07, .1, -.02, .5, .2, 1).castShadow = false; sph(g, .018, dk, s * .04, .03, .115); } },
+    butterfly(b, p, u) { const g = new THREE.Group(); g.position.set(.78, 2.1, .1); g.userData.y0 = 2.1; g.scale.setScalar(1.5); b.add(g); u.bob = g; const m = mat(p.hat), lt = mat(tint(p.hat, '#ffffff', .5));
+      for (const s of [-1, 1]) { sph(g, .13, m, s * .11, .03, .02, 1, .12, .8).rotation.z = s * .6; sph(g, .085, lt, s * .08, 0, -.09, 1, .12, .8).rotation.z = s * .6; } sph(g, .025, mat('#3a2e28'), 0, 0, 0, 1, 1, 4); },
+    snowflake(b, p, u) { const g = new THREE.Group(); g.position.set(.72, 2.15, .1); g.userData.y0 = 2.15; b.add(g); u.bob = g; const w = mat('#ffffff'); for (let i = 0; i < 3; i++) { box(g, .34, .035, .035, w, 0, 0, 0).rotation.z = i * Math.PI / 3; for (const s of [-1, 1]) sph(g, .03, w, Math.cos(i * Math.PI / 3) * .17 * s, Math.sin(i * Math.PI / 3) * .17 * s, 0); } sph(g, .045, glow('#dff6ff'), 0, 0, 0); },
+    fireflies(b, p, u) { const g = new THREE.Group(); g.position.set(0, 2.05, 0); g.userData.spin = .7; b.add(g); u.spin = g; [[0, 0], [2.1, .3], [4.2, -.22]].forEach(([a, y]) => sph(g, .06, glow('#e8ff80'), Math.sin(a) * .88, y, Math.cos(a) * .88)); },
+    leaves(b, p, u) { const g = new THREE.Group(); g.position.set(0, 1.0, 0); g.userData.spin = 1.1; b.add(g); u.spin = g; [[0, .2, '#d9822e'], [2.1, .75, '#c8443a'], [4.2, 1.3, '#f0c040']].forEach(([a, y, c], i) => { const q = sph(g, .17, mat(c), Math.sin(a) * .78, y, Math.cos(a) * .78, 1, .12, .6); q.rotation.set(.5 + i, a, .4); }); },
+    paperplane(b, p, u) { const g = new THREE.Group(); g.position.set(0, 2.78, 0); g.userData.spin = 1.5; b.add(g); u.spin = g; const c = cone(g, .15, .46, mat(CREAM), .72, 0, 0, 3); c.rotation.x = -HP; c.scale.set(1.7, 1, .3); box(g, .025, .08, .38, mat('#d8d0c0'), .72, -.04, 0); },
+    bubbles(b, p, u) { const g = new THREE.Group(); g.position.set(-.1, 1.25, -.5); b.add(g); u.sway = g; for (const [x, y, z, r] of [[0, .45, -.1, .13], [.22, .85, -.25, .18], [-.18, 1.25, -.2, .11], [.1, 1.62, -.42, .15]]) { sph(g, r, glass(), x, y, z).castShadow = false; sph(g, r * .2, glow('#ffffff'), x - r * .4, y + r * .45, z + r * .6); } }
+  });
+  /* hands and wrists: built on each arm (s = -1 your left, +1 your right; the hand is a ball at 0, -.46, 0). Returns true
+     when it is the hand itself (mittens, gloves), so no bare hand is drawn underneath. */
+  const ARM2 = {
+    mittens(a) { sph(a, .15, mat('#e8604c'), 0, -.47, 0, 1, 1.08, 1); ring(a, .11, .04, mat(CREAM), 0, -.36, 0); return true; },
+    gloves(a) { sph(a, .145, mat('#7ab86a'), 0, -.47, 0, 1, 1.05, 1); cyl(a, .15, .115, .11, mat('#f6e6b4'), 0, -.35, 0, 0, 10); return true; },
+    bracelet(a, p, s) { if (s > 0) return; ring(a, .115, .018, mat('#c8a35a'), 0, -.35, 0); for (const [t, c] of [[-1.2, '#f4b8b0'], [-1.9, CREAM], [-2.6, '#f4b8b0']]) sph(a, .036, mat(c), Math.cos(t) * .125, -.35, -Math.sin(t) * .06); },
+    watch(a, p, s) { if (s > 0) return; ring(a, .112, .03, mat('#5a3a20'), 0, -.35, 0); cyl(a, .06, .06, .035, brass(), -.125, -.35, 0, 0, 10).rotation.z = HP; sph(a, .045, mat('#fffaf0'), -.143, -.35, 0, .25, 1, 1); },
+    bangles(a) { ring(a, .118, .018, brass(), 0, -.32, 0); ring(a, .118, .018, brass(), 0, -.375, 0); },
+    bands(a, p, s) { if (s < 0) return; ['#e8604c', '#f0c040', '#5a8fc8'].forEach((c, i) => ring(a, .113, .018, mat(c), 0, -.31 - i * .04, 0)); },
+    cuffs(a) { ring(a, .115, .06, mat(CREAM), 0, -.33, 0); },
+    puppet(a, p, s) { if (s > 0) return; const r = mat('#e8604c'), dk = mat('#231a14'); sph(a, .15, r, 0, -.5, .03, 1, 1.15, 1.1); cyl(a, .125, .112, .16, r, 0, -.33, 0, 0, 10); for (const k of [-1, 1]) { sph(a, .045, mat('#ffffff'), k * .07, -.43, .14); sph(a, .02, dk, k * .07, -.43, .18); } sph(a, .06, mat('#8a3a30'), 0, -.56, .15, 1.4, .35, .6); return true; }
+  };
+  /* carried in your left hand (a group on that arm, so it swings with it; put away while you fish, net or hold up a catch) */
+  const HELD2 = {
+    pail(h) { const tin = mat('#9aa8b0'), dk = mat('#4a4a54'); cyl(h, .13, .1, .2, tin, 0, -.74, 0, 0, 12); cyl(h, .118, .118, .02, mat('#6ab8e8'), 0, -.635, 0, 0, 12); arcTor(h, .12, .012, dk, 0, -.64, 0); },
+    teddy(h) { const br = mat('#b8824a'), dk = mat('#231a14'); sph(h, .12, br, .02, -.8, .02, 1, 1.15, .9); sph(h, .1, br, .02, -.62, .04); for (const k of [-1, 1]) { sph(h, .04, br, .02 + k * .08, -.54, .04); sph(h, .015, dk, .02 + k * .04, -.6, .13); sph(h, .055, br, .02 + k * .07, -.94, .05); } sph(h, .045, mat('#e8c898'), .02, -.64, .13); sph(h, .045, br, -.04, -.56, 0, .8, 1.8, .8); },
+    book(h) { box(h, .08, .3, .22, mat('#4a8a5a'), 0, -.66, .02); box(h, .06, .27, .04, mat(CREAM), 0, -.66, .125); box(h, .082, .04, .222, mat(GOLD), 0, -.58, .02); },
+    toyboat(h) { sph(h, .12, mat('#c8443a'), 0, -.7, .05, .55, .45, 1.6); box(h, .1, .02, .3, mat(CREAM), 0, -.665, .05); cyl(h, .011, .011, .34, mat(WOOD), 0, -.5, .05, 0, 4); const c = cone(h, .12, .24, mat('#ffffff'), 0, -.5, .135, 3); c.scale.x = .15; },
+    handbell(h) { cyl(h, .05, .125, .17, brass(), 0, -.69, 0, 0, 10); cyl(h, .025, .03, .13, mat(WOOD), 0, -.55, 0, 0, 6); sph(h, .035, mat('#8a6a30'), 0, -.79, 0); },
+    glowlamp(h) { const dk = mat('#3a3a44'); cone(h, .1, .07, dk, 0, -.6, 0, 6); cyl(h, .08, .08, .16, glow('#d8ff90'), 0, -.715, 0, 0, 8); cyl(h, .1, .1, .03, dk, 0, -.81, 0, 0, 8); arcTor(h, .05, .012, dk, 0, -.57, 0); }
+  };
+  /* on your feet: built on each leg (the boot is a ball at 0, -.4, .05; the ground is at -.52). boot: the boot's own colour
+     ('hat' = your hat's colour, 'sk' = bare) */
+  const LEG2 = {
+    wellies: { boot: 'hat', make(l, p) { cyl(l, .17, .165, .24, mat(p.hat), 0, -.22, 0, 0, 12); ring(l, .166, .03, mat(tint(p.hat, '#ffffff', .5)), 0, -.1, 0); } },
+    sandals: { boot: 'sk', make(l) { const rp = mat('#c8a878'); box(l, .32, .04, .5, mat('#8a5a32'), 0, -.505, .05); arcTor(l, .175, .025, rp, 0, -.44, .16); arcTor(l, .17, .025, rp, 0, -.44, -.03); } },
+    clogs: { boot: 'hat', make(l, p) { const c = cone(l, .1, .22, mat(p.hat), 0, -.37, .31, 8); c.rotation.x = HP - .5; sph(l, .045, mat(CREAM), 0, -.29, .15); } },
+    socks: { make(l, p, s) { const cs = s < 0 ? ['#e8604c', '#ffffff'] : ['#5a8fc8', '#f0c040']; for (let i = 0; i < 3; i++) ring(l, .156, .024, mat(cs[i % 2]), 0, -.1 - i * .08, 0); } },
+    flippers: { boot: '#4aa878', make(l) { sph(l, .22, mat('#4aa878'), 0, -.49, .38, 1, .12, 1.5); for (const k of [-1, 0, 1]) box(l, .02, .02, .4, mat('#7ad0a0'), k * .1, -.465, .42).rotation.y = k * .22; } },
+    skates: { boot: '#fbfbff', make(l) { const st = mat('#c8c8d0'); box(l, .035, .045, .54, st, 0, -.5, .06); sph(l, .03, st, 0, -.47, .33); for (let i = 0; i < 3; i++) box(l, .12, .015, .015, mat('#5a8fc8'), 0, -.31 - i * .03, .2 + i * .04); } },
+    belltoes: { boot: 'hat', make(l, p) { cone(l, .075, .24, mat(p.hat), 0, -.3, .32, 6).rotation.x = -.35; sph(l, .04, brass(), 0, -.175, .275); } },
+    bunny: { boot: CREAM, make(l) { const w = mat(CREAM), dk = mat('#231a14'); for (const k of [-1, 1]) { const e = sph(l, .05, w, k * .07, -.22, .1, .7, 2.1, .5); e.rotation.z = -k * .25; sph(l, .02, dk, k * .07, -.34, .27); } sph(l, .028, mat('#f09a9a'), 0, -.39, .31); } }
+  };
+
+  /* ---------- one character, a handful of draw calls ----------
+     Every plain-coloured part of a rigid piece of the body (the torso, the head, each arm and leg, anything that moves by
+     itself) is joined into one mesh whose colours ride on its corners, so a character costs about a dozen draw calls
+     however much it wears. Parts with a picture, a shine or see-through glass keep their own material and are joined per
+     material. FUSE.on = false (or avatar(pal, { raw: 1 })) leaves every part as it was built. */
+  const FUSE = { on: true }, VC = {}, BRASS_FLAT = new THREE.Color('#d8a040').add(new THREE.Color('#3a2400'));
+  const vcMat = (basic, dbl) => { const k = (basic ? 'b' : 'l') + (dbl ? 2 : 1); return VC[k] || (VC[k] = new (basic ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({ vertexColors: true, side: dbl ? THREE.DoubleSide : THREE.FrontSide })); };
+  const plainMat = m => !m.map && !m.transparent && m.opacity === 1 && !m.vertexColors && (m.type === 'MeshBasicMaterial' || (m.type === 'MeshLambertMaterial' && m.emissive.getHex() === 0));
+  const _fm = new THREE.Matrix4(), _fi = new THREE.Matrix4(), _fn = new THREE.Matrix3(), _fv = new THREE.Vector3();
+  function fuse(root, stops) {
+    const B = new Map(); _fi.copy(root.matrixWorld).invert();
+    (function walk(o) { for (const c of o.children) { if (stops.has(c) || !c.visible) continue;
+      if (c.isMesh && c.geometry && c.geometry.attributes && c.geometry.attributes.position && !Array.isArray(c.material)) { const m = c.material, pl = plainMat(m), basic = m.type === 'MeshBasicMaterial', dbl = m.side === THREE.DoubleSide, key = (pl ? (basic ? 'b' : 'l') + (dbl ? 2 : 1) : m.uuid) + (c.castShadow ? 's' : '');
+        let b = B.get(key); if (!b) B.set(key, b = { key, list: [], mat: pl ? vcMat(basic, dbl) : m, vc: pl, shadow: c.castShadow, nv: 0, ni: 0 }); const g = c.geometry; b.list.push(c); b.nv += g.attributes.position.count; b.ni += g.index ? g.index.count : g.attributes.position.count; }
+      walk(c); } })(root);
+    /* a little brass (a buckle, a bangle, a bell) is painted in with the plain parts: its shine is hardly seen at that size
+       and it would cost a draw call in every part of the body it sits on; a lot of brass (a diver's helmet, a suit of golden
+       scales) keeps its own shiny material */
+    if (brassM) for (const sh of ['s', '']) { const bb = B.get(brassM.uuid + sh); if (!bb || bb.nv > 900) continue; let to = B.get('l1' + sh); if (!to) B.set('l1' + sh, to = { key: 'l1' + sh, list: [], mat: vcMat(false, false), vc: true, shadow: bb.shadow, nv: 0, ni: 0 }); for (const c of bb.list) { c.userData.tint = BRASS_FLAT; to.list.push(c); } to.nv += bb.nv; to.ni += bb.ni; B.delete(brassM.uuid + sh); }
+    for (const b of B.values()) {
+      if (!b.vc && b.list.length < 2) continue;
+      const pos = new Float32Array(b.nv * 3), nor = new Float32Array(b.nv * 3), col = b.vc ? new Float32Array(b.nv * 3) : null, uv = !b.vc && b.mat.map ? new Float32Array(b.nv * 2) : null, idx = new (b.nv > 65535 ? Uint32Array : Uint16Array)(b.ni); let vo = 0, io = 0;
+      for (const c of b.list) { const g = c.geometry, P = g.attributes.position, Nn = g.attributes.normal, U = g.attributes.uv, n = P.count, cr = c.userData.tint || c.material.color; _fm.multiplyMatrices(_fi, c.matrixWorld); _fn.getNormalMatrix(_fm); const flip = _fm.determinant() < 0;
+        for (let i = 0; i < n; i++) { const k = (vo + i) * 3; _fv.fromBufferAttribute(P, i).applyMatrix4(_fm); pos[k] = _fv.x; pos[k + 1] = _fv.y; pos[k + 2] = _fv.z;
+          if (Nn) { _fv.fromBufferAttribute(Nn, i).applyMatrix3(_fn).normalize(); nor[k] = _fv.x; nor[k + 1] = _fv.y; nor[k + 2] = _fv.z; } else nor[k + 1] = 1;
+          if (col) { col[k] = cr.r; col[k + 1] = cr.g; col[k + 2] = cr.b; } if (uv && U) { uv[(vo + i) * 2] = U.getX(i); uv[(vo + i) * 2 + 1] = U.getY(i); } }
+        const I = g.index ? g.index.array : null, ni = I ? I.length : n; for (let t = 0; t + 2 < ni; t += 3) { const a = I ? I[t] : t, q = I ? I[t + 1] : t + 1, r = I ? I[t + 2] : t + 2; idx[io++] = vo + a; idx[io++] = vo + (flip ? r : q); idx[io++] = vo + (flip ? q : r); }
+        vo += n; if (c.parent) c.parent.remove(c); g.dispose(); if (b.vc && c.material.userData.own) c.material.dispose(); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(io === idx.length ? idx : idx.subarray(0, io), 1)); geo.userData.own = 1; const m = new THREE.Mesh(geo, b.mat); m.castShadow = b.shadow; m.userData.fused = 1; root.add(m);
+    }
+  }
+
   /* ---------- the player avatar ----------
      Chunky proportions: big head, small body. Children: body, head, legs L/R, arms L/R, rod (with .tip), hat. Faces +Z. ~2.7 tall. */
-  function avatar(pal) {
+  function avatar(pal, opt) {
     const g = new THREE.Group(); g.userData.kind = 'avatar';
     const body = new THREE.Group(); g.add(body); g.userData.body = body;
     const ov = mat(pal.overalls), sh = mat(pal.shirt), sk = mat(pal.skin), style = pal.body || 'overalls';
@@ -584,22 +782,31 @@
       if (style === 'wader') { part(body, new THREE.CylinderGeometry(.4, .42, .2, 16), mat('#6a4a3a'), 0, .93, 0); for (const s of [-1, 1]) part(body, new THREE.BoxGeometry(.17, .15, .06), mat('#c8a35a'), s * .2, .86, .38); }
     }
     const b2 = BODY2[style] || {}, colOf = k => k === 'ov' ? ov : k === 'sh' ? sh : k === 'sk' ? sk : mat(k), u = g.userData;
-    const acc = pal.acc || 'creel';
-    if (acc === 'creel') { const creel = part(body, new THREE.SphereGeometry(.25, 14, 10), mat('#c89a58'), .08, .9, -.45); creel.scale.set(1.2, .95, .7); part(body, new THREE.CylinderGeometry(.27, .27, .06, 14), mat('#a87840'), .08, 1.1, -.45).scale.set(1.1, 1, .68); }
-    if (acc === 'backpack') { const bp = part(body, new THREE.SphereGeometry(.3, 14, 10), mat('#f4a8a0'), 0, 1.02, -.42); bp.scale.set(1.05, 1.1, .7); for (let k = -2; k <= 2; k++) part(body, new THREE.BoxGeometry(.025, .5, .03), mat('#e88a80'), k * .1, 1.02, -.62).rotation.z = k * .22; }
-    if (acc === 'scarf') { part(body, new THREE.TorusGeometry(.26, .09, 8, 18), mat('#e8604c'), 0, 1.38, .02).rotation.x = Math.PI / 2; part(body, new THREE.BoxGeometry(.14, .4, .06), mat('#e8604c'), .2, 1.16, .3).rotation.z = -.2; }
-    if (acc === 'bandana') { const b = part(body, new THREE.ConeGeometry(.24, .3, 3), mat('#3f6fb0'), 0, 1.26, .3); b.rotation.x = Math.PI; b.scale.z = .3; part(body, new THREE.TorusGeometry(.25, .045, 6, 16), mat('#3f6fb0'), 0, 1.38, .02).rotation.x = Math.PI / 2; }
-    if (ACC2[acc]) ACC2[acc](body, pal, u);
-    const legs = [], boot = mat(b2.boot || (style === 'wader' ? '#4a6a4a' : style === 'raincoat' ? '#e8604c' : '#e0b040'));
+    const raw = !!(opt && opt.raw) || !FUSE.on, accs = accIds(pal), src = k => { if (raw) g.traverse(o => { if (o.isMesh && !o.userData.src) o.userData.src = k; }); };
+    u.sways = []; u.keys = []; u.bobs = []; u.spins = [];
+    const note = () => { if (u.sway) { u.sways.push(u.sway); u.sway = null; } if (u.key) { u.keys.push(u.key); u.key = null; } if (u.bob) { u.bobs.push(u.bob); u.bob = null; } if (u.spin) { u.spins.push(u.spin); u.spin = null; } };
+    src('base');
+    for (const acc of accs) {
+      if (acc === 'creel') { const creel = part(body, new THREE.SphereGeometry(.25, 14, 10), mat('#c89a58'), .08, .9, -.45); creel.scale.set(1.2, .95, .7); part(body, new THREE.CylinderGeometry(.27, .27, .06, 14), mat('#a87840'), .08, 1.1, -.45).scale.set(1.1, 1, .68); }
+      if (acc === 'backpack') { const bp = part(body, new THREE.SphereGeometry(.3, 14, 10), mat('#f4a8a0'), 0, 1.02, -.42); bp.scale.set(1.05, 1.1, .7); for (let k = -2; k <= 2; k++) part(body, new THREE.BoxGeometry(.025, .5, .03), mat('#e88a80'), k * .1, 1.02, -.62).rotation.z = k * .22; }
+      if (acc === 'scarf') { part(body, new THREE.TorusGeometry(.26, .09, 8, 18), mat('#e8604c'), 0, 1.38, .02).rotation.x = Math.PI / 2; part(body, new THREE.BoxGeometry(.14, .4, .06), mat('#e8604c'), .2, 1.16, .3).rotation.z = -.2; }
+      if (acc === 'bandana') { const b = part(body, new THREE.ConeGeometry(.24, .3, 3), mat('#3f6fb0'), 0, 1.26, .3); b.rotation.x = Math.PI; b.scale.z = .3; part(body, new THREE.TorusGeometry(.25, .045, 6, 16), mat('#3f6fb0'), 0, 1.38, .02).rotation.x = Math.PI / 2; }
+      if (ACC2[acc]) ACC2[acc](body, pal, u); note();
+    }
+    src('acc');
+    const ft = accs.map(a => LEG2[a]).find(Boolean), armF = accs.map(a => ARM2[a]).find(Boolean), heldF = accs.map(a => HELD2[a]).find(Boolean);
+    const legs = [], boot = ft && ft.boot ? (ft.boot === 'hat' ? mat(pal.hat) : colOf(ft.boot)) : mat(b2.boot || (style === 'wader' ? '#4a6a4a' : style === 'raincoat' ? '#e8604c' : '#e0b040'));
     for (const s of [-1, 1]) { const l = new THREE.Group(); l.position.set(s * .18, .52, 0); body.add(l);
-      part(l, new THREE.CylinderGeometry(.15, .15, .36, 10), b2.leg ? colOf(b2.leg) : style === 'dress' ? sk : style === 'wader' ? boot : ov, 0, -.18, 0); if (b2.cuff) cyl(l, .17, .175, .15, colOf(b2.cuff), 0, -.06, 0, 0, 10); const bt = part(l, new THREE.SphereGeometry(.19, 12, 8), boot, 0, -.4, .05); bt.scale.set(.95, .65, 1.35); legs.push(l); }
-    const arms = [], sleeve = b2.sleeve ? colOf(b2.sleeve) : style === 'raincoat' || style === 'dress' ? ov : sh, mitt = acc === 'mittens' ? mat('#e8604c') : null;
+      part(l, new THREE.CylinderGeometry(.15, .15, .36, 10), b2.leg ? colOf(b2.leg) : style === 'dress' ? sk : style === 'wader' ? boot : ov, 0, -.18, 0); if (b2.cuff) cyl(l, .17, .175, .15, colOf(b2.cuff), 0, -.06, 0, 0, 10); const bt = part(l, new THREE.SphereGeometry(.19, 12, 8), boot, 0, -.4, .05); bt.scale.set(.95, .65, 1.35);
+      src('base'); if (ft) { ft.make(l, pal, s); src('acc'); } legs.push(l); }
+    const arms = [], sleeve = b2.sleeve ? colOf(b2.sleeve) : style === 'raincoat' || style === 'dress' ? ov : sh;
     for (const s of [-1, 1]) { const a = new THREE.Group(); a.position.set(s * .37, 1.24, 0); body.add(a);
       part(a, new THREE.CapsuleGeometry(.105, .28, 4, 10), b2.short ? sk : sleeve, 0, -.2, 0); if (b2.short) cyl(a, .12, .135, .2, sleeve, 0, -.08, 0, 0, 10);
-      if (mitt) { sph(a, .15, mitt, 0, -.47, 0, 1, 1.08, 1); ring(a, .11, .04, mat(CREAM), 0, -.36, 0); } else part(a, new THREE.SphereGeometry(.125, 10, 8), sk, 0, -.46, 0); arms.push(a); }
+      src('base'); const glove = !!(armF && armF(a, pal, s)); src('acc'); if (!glove) { part(a, new THREE.SphereGeometry(.125, 10, 8), sk, 0, -.46, 0); src('base'); } arms.push(a); }
+    if (heldF) { const hold = new THREE.Group(); arms[0].add(hold); heldF(hold, pal); u.hold = hold; src('acc'); }
     const head = new THREE.Group(); head.position.y = 1.84; body.add(head);
-    const eyes = buildHead(head, pal);
-    const hat = buildHat(head, pal, u);
+    const eyes = buildHead(head, pal, []); src('base'); buildHead2(head, pal, accs); src('acc');
+    const hat = buildHat(head, pal, u); note(); src('hat');
     // fishing rod held in the right arm
     const rod = new THREE.Group(); rod.position.set(0, -.46, .05); rod.rotation.x = 1.87; arms[1].add(rod);
     const pole = part(rod, new THREE.CylinderGeometry(.026, .05, 2.8, 8), mat('#6d4325'), 0, 1.3, 0);
@@ -611,6 +818,7 @@
     part(net, new THREE.CylinderGeometry(.03, .035, 1.7, 6), mat('#c8a35a'), 0, .8, 0); const hoop = part(net, new THREE.TorusGeometry(.3, .03, 6, 16), mat('#c8a35a'), 0, 1.92, 0);
     const bag = part(net, new THREE.SphereGeometry(.29, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lam({ color: '#ffffff', transparent: true, opacity: .55, side: THREE.DoubleSide }), 0, 1.92, 0); bag.rotation.x = Math.PI / 2; bag.scale.z = 1.4; bag.castShadow = false;
     Object.assign(g.userData, { legs, arms, head, eyes, rod, tip, pole, hat, net, pal, walkT: 0, blink: 2, swing: 0 });
+    if (!raw) { g.updateMatrixWorld(true); const moving = [head, eyes, rod, net, ...legs, ...arms, ...u.sways, ...u.keys, ...u.bobs, ...u.spins]; if (u.hold) moving.push(u.hold); const stops = new Set(moving); for (const r of [body, ...moving]) if (r !== rod && r !== net) fuse(r, stops); }
     return g;
   }
   function setRodLook(g, rodLevel) {
@@ -638,8 +846,12 @@
       u.arms[0].rotation.set(-sw * .8, 0, 0); u.arms[1].rotation.set(sw * .8, 0, 0);
     }
     u.blink -= dt; if (u.blink < 0) u.blink = 2 + Math.random() * 4; u.eyes.scale.y = u.blink < .13 ? .1 : 1;
-    if (u.sway) u.sway.rotation.z = Math.sin(performance.now() / 900 + g.id) * .07 - sp * .12; if (u.key) u.key.rotation.z += dt * (.5 + sp * 5);
-    if (u.bob) { u.bob.position.y = u.bob.userData.y0 + Math.sin(performance.now() / 700 + g.id) * .05; u.bob.rotation.y = Math.sin(performance.now() / 1900 + g.id) * .25; }
+    const now = performance.now();
+    for (let i = 0; i < u.sways.length; i++) u.sways[i].rotation.z = Math.sin(now / 900 + g.id + i * 1.7) * .07 - sp * .12;
+    for (const k of u.keys) k.rotation.z += dt * (.5 + sp * 5);
+    for (let i = 0; i < u.bobs.length; i++) { const b = u.bobs[i]; b.position.y = b.userData.y0 + Math.sin(now / 700 + g.id + i * 2.1) * .05; b.rotation.y = Math.sin(now / 1900 + g.id + i) * .25; }
+    for (const q of u.spins) q.rotation.y += dt * (q.userData.spin || 1);
+    if (u.hold) u.hold.visible = !pose.fishing && !u.net.visible && !pose.show;
     u.head.rotation.x = pose.show ? -.12 : 0;
     u.head.rotation.z = pose.speed ? 0 : Math.sin(performance.now() / 1400 + g.id) * .04;
   }
@@ -769,5 +981,5 @@
   }
   function bubble(text) { return label(text, { bg: '#fffaf0', fg: '#4a3526', border: '#4a3526', fs: 30, h: .55 }); }
 
-  window.NNActors = { WEAR, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, speech, hash, free, freeLabel, freeAll };
+  window.NNActors = { WEAR, FUSE, SPOTS, spotOf: id => (accRow(id) || {}).spot || null, accIds, worn, dress, normLook, clashes, sets, fullSets, avatar, animate, setRodLook, paletteFor, npc, animateNPC, label, bubble, speech, hash, free, freeLabel, freeAll };
 })();

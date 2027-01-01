@@ -34,9 +34,29 @@
   function migrate(s) {
     if (!s.nook || s.nook.v !== 2) { const old = s.nook && Array.isArray(s.nook.tanks) ? s.nook.tanks.filter(Boolean) : []; s.nook = fromTanks(old); s.decor = s.decor || {}; s.decor.t_small = Math.max(s.decor.t_small || 0, Math.max(2, old.length)); }
     s.decor = s.decor || {}; for (const k in START) s.decor[k] = Math.max(s.decor[k] || 0, START[k]);
-    s.nook.items = (s.nook.items || []).filter(it => it && D()[it.id]); for (const it of s.nook.items) if (D()[it.id].kind === 'tank') { it.fish = (it.fish || []).filter(f => f && X_BY(f.f)); it.orn = it.orn || []; }
-    if (s.nook.loft) { const L = s.nook.loft; if (typeof L !== 'object' || !Array.isArray(L.items)) delete s.nook.loft; else { L.v = 2; L.up = 1; L.size = LOFT_SIZE; L.paper = L.paper || 'p_wood'; L.flr = L.flr || 'r_planks'; L.items = L.items.filter(it => it && D()[it.id]); for (const it of L.items) if (D()[it.id].kind === 'tank') { it.fish = (it.fish || []).filter(f => f && X_BY(f.f)); it.orn = it.orn || []; } } }
-    kit(s);
+    if (!Array.isArray(s.nook.items)) s.nook.items = [];
+    /* Nothing is ever dropped because a catalogue is missing: with no decor list (its file did not load) the layout is
+       left exactly as it is, and with no fish list the tanks keep their fish. Only pieces and fish that a loaded list
+       really does not know are removed. */
+    if (!haveD()) return;
+    const tidy = list => { const out = list.filter(it => it && typeof it === 'object' && D()[it.id]); for (const it of out) if (D()[it.id].kind === 'tank') { it.fish = (Array.isArray(it.fish) ? it.fish : []).filter(f => f && (!haveF() || X_BY(f.f))); it.orn = Array.isArray(it.orn) ? it.orn : []; } return out; };
+    s.nook.items = tidy(s.nook.items);
+    if (s.nook.loft) { const L = s.nook.loft; if (typeof L !== 'object' || !Array.isArray(L.items)) delete s.nook.loft; else { L.v = 2; L.up = 1; L.size = LOFT_SIZE; L.paper = L.paper || 'p_wood'; L.flr = L.flr || 'r_planks'; L.items = tidy(L.items); } }
+    unblock(s.nook); kit(s);
+  }
+  const haveD = () => Object.keys(D()).length > 0, haveF = () => (window.NN_FISH || []).length > 0;
+  /* The way in must stay clear. The decorator never lets a solid piece stand in the doorway or on the visitor's spot, but
+     a layout saved some other way (an old bug wrote a piece where it hovered in the hand) may have one there: each such
+     piece is moved to the nearest free spot, or waits in the decorate tray if the room has none. Ground floor only. */
+  function unblock(nook) {
+    if (!nook || nook.up || !Array.isArray(nook.items) || !haveD()) return 0; const [W, Dp] = SIZES[nook.size] || SIZES[0], v = { x: Math.min(3.4, W / 2 - 2), z: Dp / 2 - 1.1 }; let n = 0;
+    const zones = [{ x0: -1.3, x1: 1.3, z0: Dp / 2 - 2.4, z1: Dp / 2 }, { x0: v.x - .5, x1: v.x + .5, z0: v.z - .5, z1: v.z + .5 }];
+    for (const it of nook.items.slice()) { const d = D()[it.id]; if (!d || d.kind === 'wall' || d.solid === false || !isFinite(it.x) || !isFinite(it.z)) continue;
+      const w = (it.r & 1) ? d.d : d.w, dd = (it.r & 1) ? d.w : d.d, b = { x0: it.x - w / 2, x1: it.x + w / 2, z0: it.z - dd / 2, z1: it.z + dd / 2 };
+      if (!zones.some(q => b.x0 < q.x1 - .01 && b.x1 > q.x0 + .01 && b.z0 < q.z1 - .01 && b.z1 > q.z0 + .01)) continue;
+      nook.items = nook.items.filter(o => o !== it); const spot = freeSpot(nook, it.id, [[it.x, it.z]]);
+      if (spot) { it.x = spot.x; it.z = spot.z; it.r = 0; nook.items.push(it); } n++; }
+    return n;
   }
   /* The starter home kit: a rag rug, a jar lantern, a window and a welcome sign for the tank. Every player gets it once
      (nook.kit marks it done). Pieces only ever go into free floor and wall space, so a layout someone has already made is
@@ -67,7 +87,7 @@
     if (!has('o_welcome')) for (const it of nook.items) { const d = D()[it.id]; if (d.kind !== 'tank') continue; it.orn = it.orn || []; let i = 0; while (i < d.slots && it.orn[i]) i++; if (i < d.slots) { it.orn[i] = 'o_welcome'; break; } }
   }
   const X_BY = id => (window.NN_FISH || []).some(f => f.id === id);
-  function clean(nook) { if (!nook || nook.v !== 2) return fromTanks((nook && nook.tanks || []).filter(Boolean)); nook.items = (nook.items || []).filter(it => it && D()[it.id]); return nook; }
+  function clean(nook) { if (!nook || nook.v !== 2) return fromTanks((nook && nook.tanks || []).filter(Boolean)); nook.items = (nook.items || []).filter(it => it && (!haveD() || D()[it.id])); return nook; }
   const fishCount = nook => { nook = clean(nook); const n = l => l.items.reduce((a, it) => a + (it.fish ? it.fish.length : 0), 0); return n(nook) + (nook.loft && Array.isArray(nook.loft.items) ? n(clean(nook.loft)) : 0); };
   function charm(nook) {
     nook = clean(nook); let c = 0; const seen = new Set(), by = {}; for (const f of window.NN_FISH || []) by[f.id] = f;
@@ -162,7 +182,7 @@
     const fr = new THREE.Mesh(new THREE.BoxGeometry(1.2, .05, 1.2), lam({ color: '#5a3a22' })); fr.position.y = .025; g.add(fr);
     const lid = new THREE.Mesh(new THREE.BoxGeometry(1.02, .05, 1.02), lam({ map: NNWorld.TX.wood })); lid.position.y = .05; g.add(lid);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(.12, .03, 6, 12), lam({ color: '#f0c850' })); ring.rotation.x = -Math.PI / 2; ring.position.set(0, .09, .28); g.add(ring);
-    const tag = NNActors.label('Larder', { bg: '#f6e6b4', fg: '#4a3526', border: '#4a3526', h: .36 }); tag.position.y = .75; g.add(tag); return g;
+    const tag = NNActors.label('Cellar', { bg: '#f6e6b4', fg: '#4a3526', border: '#4a3526', h: .36 }); tag.position.y = .75; g.add(tag); return g;
   }
   /* up to the loft and down again: the same room object shows the other floor (family visiting can climb too) */
   function goFloor(up) {
@@ -229,7 +249,7 @@
   function interact(px, pz, visiting) {
     { const ds = R.stair ? Math.hypot(px - (R.stair.x + 1.2), pz - R.stair.z) : 9, dh = R.hatch && !visiting ? Math.hypot(px - R.hatch.x, pz - R.hatch.z) : 9;
       if (ds < 1.3 && ds <= dh) return { label: R.up ? 'Go down' : 'Go up', go: () => goFloor(!R.up) };
-      if (dh < 1.3) return { label: 'Larder', go: () => X.ask('NNHome', 'openChest') }; }
+      if (dh < 1.3) return { label: 'Cellar storage', go: () => X.ask('NNHome', 'openChest') }; }
     const o = nearObj(px, pz, o => o.d.kind === 'tank' || (!visiting && o.d.show)) || (visiting ? null : nearObj(px, pz, o => o.d.kind === 'tank', 1.95)); if (!o) return null;   // your own tanks open from a step back too
     if (o.d.kind === 'tank') return visiting ? ((o.it.fish && o.it.fish.length) || (o.it.crit && o.it.crit.length) ? { label: 'Look', go: () => lookTank(o) } : null) : { label: 'Tank', go: () => openTank(o) };
     return { label: 'Display', go: () => openShow(o) };
@@ -241,19 +261,19 @@
     it.crit = it.crit || []; lookAt(o);
     X.openPanel(d.name, [['fish', `Fish ${it.fish.length}/${d.cap}`], ['crit', 'Creatures'], ['orn', 'Ornaments'], ['style', 'Style']], tab || 'fish', t => {
       if (t === 'crit') { const mine = Object.keys(save.pack).filter(id => X.FINDS[id].kind === 'creature'), cc = critCap(d);
-        return `<p>Sea creatures from your pockets can live on the floor of this tank: room for ${cc}.</p>` + it.crit.filter(FIND).map((id, i) => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}</b><small>living here</small></div><button class="btn" data-ctake="${i}">Take back</button></div>`).join('') +
-          `<div class="sec">From your pockets (${it.crit.length}/${cc} in the tank)</div>` + (mine.length ? mine.map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}${save.pack[id] > 1 ? ' × ' + save.pack[id] : ''}</b><small>${X.RAR[FIND(id).rarity - 1]}</small></div><button class="btn p" data-cput="${id}" ${it.crit.length >= cc ? 'disabled' : ''}>Put in</button></div>`).join('') : '<p class="dim">No sea creatures in your pockets. Look at the water\u2019s edge in the morning and evening, or try a crab pot.</p>'); }
-      if (t === 'fish') return (it.fish.length ? it.fish.map((f, i) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${fname(f)}</b><small>${f.cm} cm · swimming here</small></div><button class="btn" data-take="${i}" ${save.bag.length >= X.BAG_MAX ? 'disabled' : ''}>Take back</button></div>`).join('') : '<p>This tank is empty.</p>') +
+        return `<p>Sea creatures from your bag can live on the floor of this tank: room for ${cc}.</p>` + it.crit.filter(FIND).map((id, i) => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}</b><small>living here</small></div><button class="btn" data-ctake="${i}">Take back</button></div>`).join('') +
+          `<div class="sec">From your bag (${it.crit.length}/${cc} in the tank)</div>` + (mine.length ? mine.map(id => `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${FIND(id).name}${save.pack[id] > 1 ? ' × ' + save.pack[id] : ''}</b><small>${X.RAR[FIND(id).rarity - 1]}</small></div><button class="btn p" data-cput="${id}" ${it.crit.length >= cc ? 'disabled' : ''}>Put in</button></div>`).join('') : '<p class="dim">No sea creatures in your bag. Look at the water\u2019s edge in the morning and evening, or try a crab pot.</p>'); }
+      if (t === 'fish') return (it.fish.length ? it.fish.map((f, i) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${fname(f)}</b><small>${f.cm} cm · swimming here</small></div><button class="btn" data-take="${i}" ${X.bagFree() <= 0 ? 'disabled' : ''}>Take back</button></div>`).join('') : '<p>This tank is empty.</p>') +
         `<div class="sec">From your bag (${it.fish.length}/${d.cap} in the tank)</div>` + (save.bag.length ? save.bag.map((f, k) => `<div class="row">${X.portraitTag(f.f, 72, f.g)}<div class="grow"><b>${fname(f)}</b><small>${f.cm} cm</small></div><button class="btn p" data-put="${k}" ${it.fish.length >= d.cap ? 'disabled' : ''}>Put in</button></div>`).join('') : '<p class="dim">Your bag is empty. Go catch something worth showing off!</p>');
       if (t === 'orn') { const own = Object.keys(save.decor).filter(id => D()[id] && D()[id].kind === 'orn' && avail(id) > 0);
         return `<p>${d.slots} spot${d.slots > 1 ? 's' : ''} for ornaments in this tank.</p><div class="grid">${Array.from({ length: d.slots }, (_, i) => { const id = it.orn[i]; const fd = ofind(id); return `<div class="cell" ${id ? `data-orem="${i}"` : ''}>${fd ? X.findTag(fd.id, 64) + fd.name + '<small>tap to take out</small>' : id ? thumbTag(id, 64) + D()[id].name + '<small>tap to take out</small>' : '<div style="height:64px;line-height:64px;font-size:26px;opacity:.4">＋</div>empty'}</div>`; }).join('')}</div>
           <div class="sec">Yours to place</div>${own.length ? `<div class="grid">${own.map(id => `<div class="cell" data-oadd="${id}">${thumbTag(id, 64)}${D()[id].name}<small>× ${avail(id)}</small></div>`).join('')}</div>` : '<p class="dim">No spare ornaments. Oakley has more at the Workshop.</p>'}
-          <div class="sec">From your pockets</div>${(() => { const ps = Object.keys(save.pack).filter(id => X.FINDS[id].kind === 'shell' || X.FINDS[id].kind === 'treasure'); return ps.length ? `<div class="grid">${ps.map(id => `<div class="cell rar${X.FINDS[id].rarity}" data-ofind="${id}">${X.findTag(id, 64)}${X.FINDS[id].name}<small>× ${save.pack[id]}</small></div>`).join('')}</div>` : '<p class="dim">Shells and treasures you find can sit in a tank too.</p>'; })()}`; }
+          <div class="sec">From your bag</div>${(() => { const ps = Object.keys(save.pack).filter(id => X.FINDS[id].kind === 'shell' || X.FINDS[id].kind === 'treasure'); return ps.length ? `<div class="grid">${ps.map(id => `<div class="cell rar${X.FINDS[id].rarity}" data-ofind="${id}">${X.findTag(id, 64)}${X.FINDS[id].name}<small>× ${save.pack[id]}</small></div>`).join('')}</div>` : '<p class="dim">Shells and treasures you find can sit in a tank too.</p>'; })()}`; }
       const pick = (kind, key, title) => `<div class="sec">${title}</div><div class="grid">${Object.keys(save.decor).filter(id => D()[id] && D()[id].kind === kind).map(id => `<div class="cell ${it[key] === id ? 'sel' : ''}" data-sty="${key}:${id}">${thumbTag(id, 64)}${D()[id].name}</div>`).join('')}</div>`;
       return pick('sub', 'sub', 'Tank floor') + pick('back', 'back', 'Backdrop') + pick('light', 'light', 'Light') + '<p class="small dim">Oakley has more floors, backdrops and lights at the Workshop.</p>';
     }, (e, rerender) => {
-      const b = e.target.closest('[data-take],[data-put],[data-orem],[data-oadd],[data-sty],[data-ofind],[data-ctake],[data-cput]'); if (!b || b.disabled) return; const ds = b.dataset, pk = id => { save.pack[id] = (save.pack[id] || 0) + 1; }, unpk = id => { if (--save.pack[id] <= 0) delete save.pack[id]; }, free = () => { let i = 0; while (i < d.slots && it.orn[i]) i++; if (i >= d.slots) { X.toast('No free spot. Tap one to take it out first.'); return -1; } return i; };
-      if (ds.take !== undefined) { if (save.bag.length >= X.BAG_MAX) return; save.bag.push(it.fish.splice(+ds.take, 1)[0]); }
+      const b = e.target.closest('[data-take],[data-put],[data-orem],[data-oadd],[data-sty],[data-ofind],[data-ctake],[data-cput]'); if (!b || b.disabled) return; const ds = b.dataset, pk = id => { if (X.bagPutFind) X.bagPutFind(id); else save.pack[id] = (save.pack[id] || 0) + 1; }, unpk = id => { if (--save.pack[id] <= 0) delete save.pack[id]; }, free = () => { let i = 0; while (i < d.slots && it.orn[i]) i++; if (i >= d.slots) { X.toast('No free spot. Tap one to take it out first.'); return -1; } return i; };
+      if (ds.take !== undefined) { if (X.bagFree() <= 0) return; save.bag.push(it.fish.splice(+ds.take, 1)[0]); }
       else if (ds.put !== undefined) { if (it.fish.length >= d.cap) return; it.fish.push(save.bag.splice(+ds.put, 1)[0]); }
       else if (ds.orem !== undefined) { const fd = ofind(it.orn[+ds.orem]); if (fd) pk(fd.id); it.orn[+ds.orem] = null; }
       else if (ds.oadd) { const i = free(); if (i < 0) return; it.orn[i] = ds.oadd; }
@@ -285,10 +305,10 @@
     X.openPanel(o.d.name, null, null, () => {
       if (kind === 'fish') { const ids = Object.keys(save.journal); return '<p>Mount a model of any fish you have caught. It stays in your journal; nothing is used up.</p>' + (ids.length ? `<div class="grid">${ids.map(id => `<div class="cell rar${X.BYID[id].rarity}${save.journal[id].gold ? ' gold' : ''}" data-sf="${id}">${X.portraitTag(id, 92, save.journal[id].gold)}${X.BYID[id].name}</div>`).join('')}</div>` : '<p class="dim">Catch a fish first!</p>'); }
       const ids = Object.keys(save.pack).filter(id => kind === 'bug' ? X.FINDS[id].kind === 'bug' : X.FINDS[id].kind !== 'bug');
-      return (it.show ? `<div class="row">${X.findTag(it.show, 56)}<div class="grow"><b>${X.FINDS[it.show].name}</b><small>on display</small></div><button class="btn" data-sx>Take back</button></div>` : '') + `<p>${kind === 'bug' ? 'Pick a bug from your pockets to live here.' : 'Pick something from your pockets to show off.'}</p>` + (ids.length ? `<div class="grid">${ids.map(id => `<div class="cell rar${X.FINDS[id].rarity}" data-sp="${id}">${X.findTag(id, 64)}${X.FINDS[id].name}</div>`).join('')}</div>` : '<p class="dim">Nothing suitable in your pockets yet.</p>');
+      return (it.show ? `<div class="row">${X.findTag(it.show, 56)}<div class="grow"><b>${X.FINDS[it.show].name}</b><small>on display</small></div><button class="btn" data-sx>Take back</button></div>` : '') + `<p>${kind === 'bug' ? 'Pick a bug from your bag to live here.' : 'Pick something from your bag to show off.'}</p>` + (ids.length ? `<div class="grid">${ids.map(id => `<div class="cell rar${X.FINDS[id].rarity}" data-sp="${id}">${X.findTag(id, 64)}${X.FINDS[id].name}</div>`).join('')}</div>` : '<p class="dim">Nothing suitable in your bag yet.</p>');
     }, e => { const b = e.target.closest('[data-sf],[data-sp],[data-sx]'); if (!b) return; const ds = b.dataset;
       if (ds.sf) it.show = { f: ds.sf, g: save.journal[ds.sf].gold ? 1 : 0 };
-      else { if (it.show) save.pack[it.show] = (save.pack[it.show] || 0) + 1; it.show = null; if (ds.sp) { it.show = ds.sp; if (--save.pack[ds.sp] <= 0) delete save.pack[ds.sp]; } }
+      else { if (it.show && typeof it.show === 'string') (X.bagPutFind ? X.bagPutFind(it.show) : (save.pack[it.show] = (save.pack[it.show] || 0) + 1)); it.show = null; if (ds.sp) { it.show = ds.sp; if (--save.pack[ds.sp] <= 0) delete save.pack[ds.sp]; } }
       dressShow(o); X.writeSave(); X.AU.sfx('pop'); dirty = true; X.closeAll(); });
   }
 
@@ -310,6 +330,15 @@
     if (d.kind === 'wall') { const db = p.z + R.Dp / 2, dl = p.x + R.W / 2, dr = R.W / 2 - p.x; it.wl = db <= dl && db <= dr ? 0 : dl < dr ? 1 : 2; const len = it.wl === 0 ? R.W : R.Dp; it.x = clamp(Math.round((it.wl === 0 ? p.x : p.z) * 4) / 4, -len / 2 + d.w / 2 + .1, len / 2 - d.w / 2 - .1); }
     else { const [w, dd] = foot(it, d); it.x = clamp(snap(p.x, w), -R.W / 2 + w / 2, R.W / 2 - w / 2); it.z = clamp(snap(p.z, dd), -R.Dp / 2 + dd / 2, R.Dp / 2 - dd / 2); }
     place(held.o.g, it, d); held.o.g.position.y += .12;
+    if (valid()) held.good = { x: it.x, z: it.z, r: it.r, wl: it.wl };   // the last spot where it really fits
+  }
+  /* game.js calls this just before it writes the save. A piece in the hand is written where it last stood properly (where
+     it was picked up from, or the last spot it fitted), never where it happens to hover; the returned function puts the
+     hovering position back afterwards, so the drag carries on. */
+  function presave() {
+    if (!held) return null; const it = held.it, at = held.good || held.back; if (!at || !cur().items.includes(it)) return null;
+    const now = { x: it.x, z: it.z, r: it.r, wl: it.wl }, set = q => { for (const k of ['x', 'z', 'r', 'wl']) if (q[k] === undefined) delete it[k]; else it[k] = q[k]; };
+    set(at); return () => set(now);
   }
   function pickAt(p) {
     let o = R.objs.find(o => o.d.kind === 'wall' && Math.hypot(o.g.position.x - p.x, o.g.position.z - p.z) < Math.max(.9, o.d.w / 2));
@@ -325,9 +354,9 @@
   function drop() { if (!held) return; if (!valid()) { msg('It doesn\u2019t fit there. Try another spot or turn it.'); X.AU.sfx('escape'); return; } const o = held.o; place(o.g, o.it, o.d); if (!cur().items.includes(o.it)) cur().items.push(o.it); R.objs.push(o); held = null; cols(); X.writeSave(); X.AU.sfx('plop'); dirty = true; tray(); }
   function stash() {
     if (!held) return; const it = held.it;
-    if (it.fish && it.fish.length) { if (save.bag.length + it.fish.length > X.BAG_MAX) { msg('Your bag is too full for its fish. Take them out or sell some first.'); return; } save.bag.push(...it.fish); it.fish = []; }
-    if (it.show && typeof it.show === 'string') save.pack[it.show] = (save.pack[it.show] || 0) + 1;
-    for (const o of it.orn || []) { const fd = ofind(o); if (fd) save.pack[fd.id] = (save.pack[fd.id] || 0) + 1; } if (it.orn) it.orn = it.orn.filter(o => o && !ofind(o)); for (const k of it.crit || []) save.pack[k] = (save.pack[k] || 0) + 1; if (it.crit) it.crit = [];
+    if (it.fish && it.fish.length) { if (X.bagPutFish) for (const f of it.fish) X.bagPutFish(f); else { if (it.fish.length > X.bagFree()) { msg('Your bag is too full for its fish. Take them out or sell some first.'); return; } save.bag.push(...it.fish); } it.fish = []; }
+    if (it.show && typeof it.show === 'string') (X.bagPutFind ? X.bagPutFind(it.show) : (save.pack[it.show] = (save.pack[it.show] || 0) + 1));
+    for (const o of it.orn || []) { const fd = ofind(o); if (fd) (X.bagPutFind ? X.bagPutFind(fd.id) : (save.pack[fd.id] = (save.pack[fd.id] || 0) + 1)); } if (it.orn) it.orn = it.orn.filter(o => o && !ofind(o)); for (const k of it.crit || []) (X.bagPutFind ? X.bagPutFind(k) : (save.pack[k] = (save.pack[k] || 0) + 1)); if (it.crit) it.crit = [];
     cur().items = cur().items.filter(x => x !== it); if (R.layout !== cur()) R.layout.items = cur().items; R.stuff.remove(held.o.g); held = null; X.writeSave(); X.AU.sfx('pop'); dirty = true; tray();
   }
   function cancel() { if (!held) return; if (held.back) { Object.assign(held.it, held.back); const o = held.o; place(o.g, o.it, o.d); if (!cur().items.includes(o.it)) cur().items.push(o.it); R.objs.push(o); cols(); } else R.stuff.remove(held.o.g); held = null; tray(); }
@@ -381,7 +410,7 @@
       nook.items = nook.items.filter(o => o !== it); const q = freeSpot(nook, it.id, [[it.x, it.z]]); if (q) { it.x = q.x; it.z = q.z; it.r = 0; } nook.items.push(it); } }
   function refresh() { if (R && R.base && !R.readonly && G.area.indexOf('nook') === 0 && !G.visiting) { const up = R.up; R.load(save.nook, false); R.setOwner('Your Nook'); if (up && save.nook.loft) { R.up = false; goFloor(true); } G.snapCam = true; } }
   window.NNNook = {
-    migrate, fishCount, charm, clean, paintThumbs, thumb, thumbTag, pointer, key, cam, decorate, SIZES, SIZE_NAME, goFloor, avail,
+    migrate, presave, unblock, freeSpot, fishCount, charm, clean, paintThumbs, thumb, thumbTag, pointer, key, cam, decorate, SIZES, SIZE_NAME, goFloor, avail,
     /* home.js (the ladder) calls these. setSize grows the room, keeping everything where it stood from the back wall. */
     setSize(nx) { nx = Math.max(0, Math.min(3, nx | 0)); const nook = save.nook; if (!nook || nx <= nook.size) return false; if (held) cancel();
       const od = SIZES[nook.size][1], nd = SIZES[nx][1], sh = Math.floor((nd - od) / 2 * 2) / 2; nook.size = nx;

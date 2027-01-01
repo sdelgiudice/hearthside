@@ -106,8 +106,8 @@
   /* ================= one item ================= */
   const LOOK_KEY = slot => slot === 'hat' ? 'hatK' : slot;
   const ONCE = ['sub', 'back', 'light', 'paper', 'flr'];          // decor that is owned once (a look), not counted
-  const SLOT_NAME = { hat: 'Hat', body: 'Outfit', acc: 'Extra' };
-  const SLOT_SAY = { hat: 'A hat. Its colour is yours to choose under Me.', body: 'An outfit. Its colours are yours to choose under Me.', acc: 'A little extra to wear.' };
+  const SLOT_NAME = { hat: 'Hat', body: 'Outfit', acc: 'Accessorie' };
+  const SLOT_SAY = { hat: 'A hat. Its colour is yours to choose at your closet or in the dressing room.', body: 'An outfit. Its colours are yours to choose at your closet or in the dressing room.', acc: 'An accessory. You can wear one in each place, all at once.' };
   const KIT_SAY = { fly: 'For the river and the clifftop river. Three flicks in time and the fly lands as softly as a leaf.', lantern: 'For night time. Set it at the water\u2019s edge and fish gather in its warm light.' };
   const TYPE_NAME = { rod: 'Rods', lure: 'Lures', kit: 'Kits' };
   let itemMemo = {};
@@ -132,7 +132,7 @@
     if (b.type === 'rod') return s.rods.includes(b.id) ? 1 : 0; if (b.type === 'lure') return (s.lures || []).includes(b.id) ? 1 : 0; if (b.type === 'kit') return s.kit && s.kit[b.id] ? 1 : 0;
     if (b.type === 'wear') return (s.wear || []).includes(b.slot + ':' + b.id) ? 1 : 0; return s.decor[b.id] || 0;
   }
-  const inUse = b => b.type === 'rod' ? X.save.rod === b.id : b.type === 'lure' ? X.save.lure === b.id : b.type === 'wear' ? X.save.look[LOOK_KEY(b.slot)] === b.id : false;
+  const inUse = b => b.type === 'rod' ? X.save.rod === b.id : b.type === 'lure' ? X.save.lure === b.id : b.type === 'wear' ? (b.slot === 'acc' ? wearsAcc(b.id) : X.save.look[LOOK_KEY(b.slot)] === b.id) : false;
   const needKey = b => b.type === 'rod' || b.type === 'lure' || b.type === 'kit' ? b.key : null;
   /* NNShops.item(key): everything a screen or a shop room needs to show one piece */
   function item(key) {
@@ -194,8 +194,8 @@
     else {
       if (!X.wallet.pay(it.price, E().SHOPS[it.shop].why || 'shop', button)) return false;
       if (it.type === 'lure') { if (!Array.isArray(s.lures)) s.lures = []; s.lures.push(it.id); s.lure = it.id; X.toast(`${it.name}! It is on your line now.`, 3000); }
-      else if (it.type === 'kit') { s.kit = s.kit || {}; s.kit[it.id] = 1; X.toast(it.id === 'fly' ? '🪶 A Fly Rod kit! Stand by the river and tap 🪶 Fly.' : it.id === 'lantern' ? '🏮 A Fishing Lantern! Take it to the water\u2019s edge after dark.' : `${it.name}: it\u2019s yours!`, 4000); }
-      else if (it.type === 'wear') { if (!Array.isArray(s.wear)) s.wear = []; s.wear.push(it.slot + ':' + it.id); s.look[LOOK_KEY(it.slot)] = it.id; trying = null; X.rebuildMe(); postLater(); X.toast(`${it.name}: looking good!`); }
+      else if (it.type === 'kit') { s.kit = s.kit || {}; s.kit[it.id] = 1; X.toast((it.id === 'fly' ? '🪶 A Fly Rod kit! Stand by the river and tap 🪶 Fly.' : it.id === 'lantern' ? '🏮 A Fishing Lantern! Take it to the water\u2019s edge after dark.' : `${it.name}: it\u2019s yours!`) + ' It is on your Gear screen.', 4400); }
+      else if (it.type === 'wear') { if (!Array.isArray(s.wear)) s.wear = []; s.wear.push(it.slot + ':' + it.id); trying = null; X.rebuildMe(); X.toast(`${it.name}: it\u2019s yours! Wear it now, pack it in your bag, or find it in your closet later.`, 3800); }
       else if (it.type === 'decor') { X.giveDecor(it.id, 1, true); X.toast(`${it.name}: it\u2019s yours! Place it with the 🛠 button at home.`, 3600); }
       X.AU.sfx('coin'); X.writeSave(); X.emit('bought', key);
     }
@@ -206,7 +206,7 @@
     const b = base(key), s = X.save; if (!b || !owned(key)) return false;
     if (b.type === 'rod') { if (!X.useRod(b.id)) return false; }
     else if (b.type === 'lure') s.lure = s.lure === b.id ? null : b.id;
-    else if (b.type === 'wear') { s.look[LOOK_KEY(b.slot)] = b.id; trying = null; X.rebuildMe(); postLater(); }
+    else if (b.type === 'wear') { const sets0 = AA().fullSets(s.look); if (b.slot !== 'acc') s.look[LOOK_KEY(b.slot)] = b.id; else if (wearsAcc(b.id)) takeOff(s.look, AA().spotOf(b.id)); else putOn(s.look, b.id); trying = null; changed(sets0); }
     else return false;
     X.AU.sfx('pop'); X.writeSave(); return true;
   }
@@ -236,11 +236,14 @@
      stands do not all look alike (the mirror's try-on still uses the player's own colours) */
   const STAND_COLS = ['#e8604c', '#f4c95a', '#6fae7a', '#5a9bd0', '#b889d6', '#f2a25c', '#4fb0a8', '#e88aa8'];
   const standHash = id => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
-  const lookSig = () => { const l = X.save.look || {}; return [l.skin, l.hair, l.hs, l.hat, l.shirt, l.overalls, l.hatK, l.body, l.acc].join('|'); };
+  const lookSig = () => { const l = X.save.look || {}; return [l.skin, l.hair, l.hs, l.hat, l.shirt, l.overalls, l.hatK, l.body, l.acc, l.accs].join('|'); };
   const dummy = look => { const g = X.A.avatar(X.A.paletteFor(G.me.id, look)); const pole = g.userData.pole; if (pole) pole.visible = false; return g; };
+  const PIC_AT = { face: [1.86, .7, .35], ears: [1.86, .74, .75], neck: [1.4, .78, .35], shoulder: [1.42, .8, .45], hands: [.95, .78, .85], held: [.8, .85, .95], feet: [.3, .62, .6], float: [1.75, 1.6, .45] };
   function wearPic(b) {
-    stage(); const g = dummy(Object.assign({}, X.save.look, { [LOOK_KEY(b.slot)]: b.id })); g.rotation.y = b.slot === 'acc' ? -.55 : .45; rs.add(g); let c = null;
-    try { g.updateMatrixWorld(true); const bx = new T.Box3().setFromObject(g), top = bx.max.y, hat = b.slot === 'hat', ty = hat ? top - .78 : b.slot === 'acc' ? top * .5 : top * .48, r = hat ? .98 : b.slot === 'acc' ? top * .44 : top * .5, dist = r / Math.tan(.26) * 1.04;
+    /* an accessory is pictured by itself (nothing else on), framed on the part of you it sits on */
+    const sp = b.slot === 'acc' ? AA().spotOf(b.id) : null, F = sp && PIC_AT[sp];
+    stage(); const g = dummy(lookWith(b, true)); g.rotation.y = F ? F[2] : b.slot === 'acc' ? -.55 : .45; rs.add(g); let c = null;
+    try { g.updateMatrixWorld(true); const bx = new T.Box3().setFromObject(g), top = Math.min(bx.max.y, 3.1), hat = b.slot === 'hat', ty = F ? F[0] : hat ? top - .78 : b.slot === 'acc' ? top * .5 : top * .48, r = F ? F[1] : hat ? .98 : b.slot === 'acc' ? top * .44 : top * .5, dist = r / Math.tan(.26) * 1.04;
       rc.position.set(dist * .2, ty + dist * (hat ? .16 : .12), dist); rc.lookAt(0, ty, 0); c = snap(320, 320, 160, 160); } catch (e) { console.error('shop picture', b.key, e); }
     rs.remove(g); X.A.free(g); return c ? c.toDataURL() : '';
   }
@@ -292,7 +295,7 @@
   function model(key, look) {
     const b = base(key); if (!b || !T) return null;
     if (b.type === 'decor') { if (ONCE.includes(b.kind) || !window.NNDecorArt) return null; const m = NNDecorArt.build(b.id); if (m) m.userData.shopKey = key; return m; }
-    if (b.type === 'wear') { const g = X.A.avatar(X.A.paletteFor('shop-stand', Object.assign({ skin: '#e8d8c0', hair: '#b8a890', shirt: '#f3ead6', overalls: '#cdbfa6', hat: '#f3ead6', hs: 0, hatK: 'none', body: 'overalls', acc: 'none' }, look || {}, { [LOOK_KEY(b.slot)]: b.id }))); if (g.userData.pole) g.userData.pole.visible = false; g.userData.shopKey = key; g.userData.shopFig = 1; return g; }
+    if (b.type === 'wear') { const g = X.A.avatar(X.A.paletteFor('shop-stand', Object.assign({ skin: '#e8d8c0', hair: '#b8a890', shirt: '#f3ead6', overalls: '#cdbfa6', hat: '#f3ead6', hs: 0, hatK: 'none', body: 'overalls', acc: 'none' }, look || {}, b.slot === 'acc' ? { accs: b.id, acc: b.id } : { [LOOK_KEY(b.slot)]: b.id })), { raw: 1 }); if (g.userData.pole) g.userData.pole.visible = false; g.userData.shopKey = key; g.userData.shopFig = 1; return g; }
     return null;
   }
   function freeModel(m) { if (!m) return; if (m.parent) m.parent.remove(m); if (m.userData.shopFig) X.A.free(m); }
@@ -310,7 +313,7 @@
   /* ================= the screens ================= */
   let nav = null;         // { shop, tab: 'shelf' | 'cat', key, from, scroll, room, done, onClose }
   let trying = null;      // { key, slot, id }: a piece shown on you, not bought
-  const tryLook = () => trying ? Object.assign({}, X.save.look, { [LOOK_KEY(trying.slot)]: trying.id }) : null;
+  const tryLook = () => trying ? lookWith(trying) : null;
   function setTry(b) { trying = b ? { key: b.key, slot: b.slot, id: b.id } : null; X.rebuildMe(tryLook()); }
   const seasonName = s => (X.INFO && X.INFO.seasons && X.INFO.seasons[s]) || ['Spring', 'Summer', 'Autumn', 'Winter'][s];
   const RARE_SAY = ['', '✦ Rare', '✦✦ Very rare', '✦✦✦ Rarest of all'];
@@ -342,7 +345,9 @@
   }
   function catHTML(shopId) {
     const shop = E().SHOPS[shopId], cat = catalogue(shopId), kinds = (window.NN_DECORINFO && NN_DECORINFO.kinds) || {};
-    const secOf = it => it.type === 'wear' ? (SLOT_NAME[it.slot] || 'Clothes') + 's' : it.type === 'decor' ? kinds[it.kind] || 'Furniture' : TYPE_NAME[it.type] || '';
+    const spotIdx = it => it.type === 'wear' ? ['hat', 'body', 'acc'].indexOf(it.slot) * 100 + (it.slot === 'acc' ? AA().SPOTS.findIndex(q => q.id === AA().spotOf(it.key.split(':')[2])) : 0) : 0;
+    if (shopId === 'tailor') cat.items = cat.items.map((c, i) => [c, i]).sort((a, b) => spotIdx(a[0]) - spotIdx(b[0]) || a[1] - b[1]).map(q => q[0]);
+    const secOf = it => it.type === 'wear' && it.slot === 'acc' ? 'Accessories \u00b7 ' + spotName(AA().spotOf(it.key.split(':')[2])) : it.type === 'wear' ? (SLOT_NAME[it.slot] || 'Clothes') + 's' : it.type === 'decor' ? kinds[it.kind] || 'Furniture' : TYPE_NAME[it.type] || '';
     let h = `<div class="shp"><div class="shc-head"><b>${cat.owned}</b> of ${cat.total} are yours${cat.seen ? ` · ${cat.seen} more seen` : ''}${cat.unseen ? ` · ${cat.unseen} still to turn up` : ''}</div>
       <div class="shc-bar"><i style="width:${(cat.owned + cat.seen) / Math.max(1, cat.total) * 100}%"></i><i class="own" style="width:${cat.owned / Math.max(1, cat.total) * 100}%"></i></div>
       <p class="shp-note">Everything comes round again in time. A piece in shadow has not been on the shelf while you were here.</p>`;
@@ -364,7 +369,11 @@
     if (it.opens && !it.owned && it.type !== 'rod') state += `<p class="shi-opens">Opens: ${esc(it.opens.charAt(0).toLowerCase() + it.opens.slice(1))}</p>`;
     if (it.canBuy) btns += `<button class="btn p shi-buy" data-sbuy ${it.meets && X.wallet.canPay(it.price) ? '' : 'disabled'}>${it.owned ? 'Buy another · ' : 'Buy · '}${X.wallet.label(it.price)}</button>`;
     else if (!it.owned) state += `<p class="shi-later">Not on the shelf today. It comes back in time${it.season ? ', in ' + it.season.map(seasonName).join(' or ').toLowerCase() : ''}.</p>`;
-    if (it.owned && it.type === 'wear') btns += `<button class="btn${it.using ? '' : ' p'}" data-suse ${it.using ? 'disabled' : ''}>${it.using ? 'Wearing it' : 'Wear it'}</button>`;
+    const acc = it.type === 'wear' && it.slot === 'acc', spot = acc ? AA().spotOf(it.id) : null, there = acc ? wornMap()[spot] : null;
+    if (acc) state += `<p class="shi-spot">It goes <b>${SPOT_SAY[spot] || 'on you'}</b>. ${there && there !== it.id ? `It would take the place of your ${esc(accName(there))}; everything else stays on.` : 'Everything else you have on stays on.'}</p>`;
+    if (it.owned && it.type === 'wear') btns += acc ? `<button class="btn${it.using ? '' : ' p'}" data-suse>${it.using ? 'Take it off' : 'Wear it now'}</button>` : `<button class="btn${it.using ? '' : ' p'}" data-suse ${it.using ? 'disabled' : ''}>${it.using ? 'Wearing it' : 'Wear it now'}</button>`;
+    if (it.owned && it.type === 'wear' && !it.using) { const pk = isPacked(it.slot + ':' + it.id); btns += `<button class="btn" data-spack ${!pk && bagFree() <= 0 ? 'disabled' : ''}>${pk ? '\ud83c\udf92 In your bag \u00b7 unpack' : 'Pack in bag'}</button>`; }
+    if (it.owned && it.type === 'decor' && (it.kind === 'paper' || it.kind === 'flr')) { const on = X.save.nook && X.save.nook[it.kind] === it.id; btns += `<button class="btn${on ? '' : ' p'}" data-shome ${on ? 'disabled' : ''}>${on ? 'In use at home' : 'Use it at home'}</button>`; }
     if (it.owned && it.type === 'rod') btns += `<button class="btn${it.using ? '' : ' p'}" data-suse ${it.using ? 'disabled' : ''}>${it.using ? 'In use' : 'Use this rod'}</button>`;
     if (it.owned && it.type === 'lure') btns += `<button class="btn" data-suse>${it.using ? 'Take it off the line' : 'Put it on the line'}</button>`;
     if (live && !it.owned) btns += `<button class="btn" data-stry>${trying && trying.key === key ? 'Take it off' : 'Try it on'}</button>`;
@@ -372,13 +381,13 @@
     btns += X.wikiBtn ? X.wikiBtn('item', key) : '';
     btns += `<button class="btn" data-sback>${nav && nav.done ? (nav.from ? 'Back to the shelf' : 'Lovely') : it.canBuy ? 'Not now' : nav && nav.from ? 'Back' : 'Close'}</button>`;
     const txt = `<div class="shi-txt"><h3>${esc(it.name)}</h3>${badges(it)}<p class="shi-what">${esc(it.what)}${size ? ' ' + size : ''}</p>${state}<div class="shi-btns">${btns}</div></div>`;
-    if (live) return `<div class="shi live"><p class="shi-live">${trying && trying.key === key ? 'This is how it looks on you. Nothing is bought until you say so.' : it.owned ? '' : 'Tap <b>Try it on</b> to see it on you.'}</p>${txt}</div>`;
+    if (live) return `<div class="shi live"><p class="shi-live">${trying && trying.key === key ? (acc ? 'This is how it looks with everything else you have on. Nothing is bought until you say so.' : 'This is how it looks on you. Nothing is bought until you say so.') : it.owned ? '' : 'Tap <b>Try it on</b> to see it on you.'}</p>${txt}</div>`;
     return `<div class="shi${room ? ' room' : ''}">${room ? pic(key, 'shi-pic room', false, true) : pic(key, 'shi-pic', true)}${txt}</div>`;
   }
   const render = () => { setTimeout(paintPics, 0); return !nav ? '' : nav.key ? itemHTML(nav.key) : nav.tab === 'cat' ? catHTML(nav.shop) : shelfHTML(nav.shop); };
   function keepScroll(fn) { const b = $('pBody'), top = b ? b.scrollTop : 0; fn(); if (b) b.scrollTop = top; }
   function click(e, rerender) {
-    if (!nav) return; const t = e.target.closest('[data-sitem],[data-stab],[data-sbuy],[data-stry],[data-sroom],[data-suse],[data-sback]'); if (!t || t.disabled) return; const ds = t.dataset;
+    if (!nav) return; const t = e.target.closest('[data-sitem],[data-stab],[data-sbuy],[data-stry],[data-sroom],[data-suse],[data-spack],[data-shome],[data-sback]'); if (!t || t.disabled) return; const ds = t.dataset;
     if (ds.sitem) { X.AU.sfx('ui'); openItem(ds.sitem, { from: nav.tab, scroll: $('pBody').scrollTop }); return; }
     if (ds.stab) { X.AU.sfx('ui'); open(nav.shop, ds.stab); return; }
     if (!nav.key) return; const key = nav.key, b = base(key);
@@ -386,6 +395,8 @@
     if (ds.stry !== undefined) { X.AU.sfx('pop'); setTry(trying && trying.key === key ? null : b); keepScroll(rerender); return; }
     if (ds.sroom !== undefined) { X.AU.sfx('ui'); nav.room = !nav.room; rerender(); return; }
     if (ds.suse !== undefined) { if (use(key)) keepScroll(rerender); return; }
+    if (ds.spack !== undefined) { const k = b.slot + ':' + b.id; if (isPacked(k) ? unpack(k) : pack(k)) { X.AU.sfx('pop'); X.writeSave(); keepScroll(rerender); } return; }
+    if (ds.shome !== undefined) { const nk = X.save.nook; if (nk && b.row && owned(key)) { nk[b.kind] = b.id; X.AU.sfx('pop'); X.writeSave(); postLater(); if (window.NNNook && NNNook.stepsChanged && inNook() && !G.visiting) try { NNNook.stepsChanged(); } catch (e2) {} X.toast(`${b.name}: it will be on your ${b.kind === 'paper' ? 'walls' : 'floor'} when you get home.`, 3000); keepScroll(rerender); } return; }
     if (ds.sback !== undefined) { X.AU.sfx('ui'); back(); }
   }
   function back() {
@@ -524,7 +535,7 @@
 
   /* ---------- the little card at the bottom of the screen: what you are standing by, and what it costs ---------- */
   let cardEl = null, cardSig = '';
-  function card(html, sig) { if (sig === cardSig) return; cardSig = sig; if (!cardEl) { cardEl = document.createElement('div'); cardEl.id = 'shopCard'; document.body.appendChild(cardEl); } cardEl.innerHTML = html || ''; cardEl.classList.toggle('on', !!html); }
+  function nameCard(html, sig) { if (sig === cardSig) return; cardSig = sig; if (!cardEl) { cardEl = document.createElement('div'); cardEl.id = 'shopCard'; document.body.appendChild(cardEl); } cardEl.innerHTML = html || ''; cardEl.classList.toggle('on', !!html); }
   function cardOf(p) {
     if (p.key) { const it = item(p.key); if (!it) return ''; const st = stateOf(it);
       const right = st === 'price' ? `<span class="sc-price${it.meets && X.wallet.canPay(it.price) ? '' : ' short'}">🐚 ${(it.price || 0).toLocaleString()}</span>${it.owned ? `<i class="sc-own">you have ${it.owned}</i>` : ''}` : `<i class="sc-own">✓ ${st === 'sold' ? 'Sold to you today' : 'Yours'}</i>`;
@@ -608,11 +619,11 @@
       if (kg) { const dx = G.px - kg.position.x, dz = G.pz - kg.position.z, want = Math.hypot(dx, dz) < 7 ? Math.atan2(dx, dz) : 0; let a = want - kg.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a)); kg.rotation.y += a * Math.min(1, dt * 4); X.A.animateNPC(kg, tt, false); }
       sky(); if (extra.tick) extra.tick(dt, tt);
       if (R.S && R.tagPort !== (innerHeight > innerWidth)) { R.tagPort = innerHeight > innerWidth; R.tags.set(R.S.tags); }
-      if (X.uiOpen()) card('', ''); else { const p = nearest(G.px, G.pz); if (p !== R.near || !cardSig) { R.near = p; const html = p ? cardOf(p) : ''; card(html, html); } }
+      if (X.uiOpen()) nameCard('', ''); else { const p = nearest(G.px, G.pz); if (p !== R.near || !cardSig) { R.near = p; const html = p ? cardOf(p) : ''; nameCard(html, html); } }
       if (tt > R.checkAt) { R.checkAt = tt + 12; const sg = roomSig(shopId); if (sg !== R.sig) { const day = R.day != null && R.day !== todayIdx(); restock(R); if (day) X.toast('A new day: the shop has been set out afresh.', 3200); } }
     };
     R.onEnter = () => { part = null; restock(R); const S = R.S, t0 = performance.now(); while (S.jobs.length && performance.now() - t0 < 40) { try { S.jobs.shift()(); } catch (e) { console.error(e); } } R.near = null; cardSig = ''; if (extra.enter) extra.enter(); };
-    R.onLeave = () => { clearStock(R); card('', ''); if (extra.leave) extra.leave(); };
+    R.onLeave = () => { clearStock(R); nameCard('', ''); if (extra.leave) extra.leave(); };
     R.c = c; return R;
   }
   /* everything that changes what stands in a room: the shelf, what you own, a price, your colours */
@@ -726,7 +737,7 @@
       wall: t.ctex(256, 256, (g, s) => { g.fillStyle = '#f6d6e2'; g.fillRect(0, 0, s, s); for (let i = 0; i < 8; i++) { g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(i * 32 + 12, 0, 8, s); }
         for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const px = x * 32 + (y % 2 ? 16 : 0), py = y * 32 + 16; g.fillStyle = (x + y) % 3 ? '#e79ab8' : '#fffaf0'; g.beginPath(); g.arc(px, py, 3.2, 0, 7); g.fill(); g.fillStyle = 'rgba(138,90,184,.5)'; g.fillRect(px - 1, py - 9, 2, 5); } }, true), wr: 4,
       hole: { x0: MX - 1.1, x1: MX + 1.1, y0: .3, y1: 3.4 }, dl: 16.5, pl: .52, tz: -.5, pu: .8, near: .9, see: 8.6, lead: 1.2, sign: [-2.5, 3.9], keeper: [4.4, -4.15, -1.95], book: [2.95, 1.1, -3.0, -1.95],
-      dress(A, GL, R, t, box) { const { Bx, Cy, Sp, Co, To } = t, GOLD = '#e0b84a';
+      dress(A, GL, R, t, box, lb) { const { Bx, Cy, Sp, Co, To } = t, GOLD = '#e0b84a';
         /* the mirror corner: a gilt frame round a hole in the wall, and a small room behind it for your reflection */
         A(Bx(2.52, .18, .22), GOLD, MX, 3.49, z0 + .05)(Bx(2.52, .18, .22), GOLD, MX, .21, z0 + .05)(Sp(.24, 10, 7), GOLD, MX, 3.72, z0 + .05, { sz: .4 }); for (const s of [-1, 1]) A(Bx(.18, 3.4, .22), GOLD, MX + s * 1.18, 1.85, z0 + .05)(Sp(.12, 8, 6), GOLD, MX + s * 1.18, 3.6, z0 + .08);
         A(Bx(2.7, 4.2, .1), '#c7a2b4', MX, 1.9, z0 - 2.6)(Bx(2.6, .1, 2.6), '#c99a5c', MX, .25, z0 - 1.3); for (const s of [-1, 1]) A(Bx(.1, 4.2, 2.6), '#d9b6c6', MX + s * 1.2, 1.9, z0 - 1.3);
@@ -753,6 +764,9 @@
         A(Cy(.3, .22, .44, 10), '#b0704a', -6.25, .22, .9); for (let i = 0; i < 7; i++) A(Co(.1, 1.2, 4), i % 2 ? '#5a9a3a' : '#7ab86a', -6.25 + Math.cos(i * .9) * .14, .95, .9 + Math.sin(i * .9) * .14, { rz: Math.cos(i * .9) * -.45, rx: Math.sin(i * .9) * .45 }); box(-6.25, .9, .36, .36);
         for (let i = 0; i < 12; i++) { const x = 1.9 + i * .43; if (x > 6.6) break; A(Co(.14, .3, 3), CLOTH[i % 12], x, 4.12 - Math.sin(i / 11 * PI) * .12, z0 + .16, { rx: PI, sz: .2 }); }
         R.mirror = { x: MX, z: z0 + 1.3 };
+        lb('Dressing room', MX, 3.86, z0 + .2, { h: .36 });
+        R.pts.push({ x: MX, z: z0 + 1.6, r: 1.25, pri: .3, label: 'Dressing room', tap: [MX, 1.9, z0 + .1], tr: 80, go: () => { X.AU.sfx('ui'); const go = () => openDress('tailor'); if (Math.hypot(G.px - MX, G.pz - (z0 + 1.3)) < .8) { G.yaw = .38; return go(); } G.px = MX; G.pz = z0 + 1.3; G.ry = 0; G.yaw = .38; G.snapCam = true; go(); },
+          card: () => `<b>The dressing room</b><small>everything you own: hats, outfits, accessories, hair and colours</small>` });
         return { windows: [[wx, wy, z0 + .03, ww, wh, 'street']],
           /* your reflection: a second you behind the glass, only while you stand at the mirror */
           tick() { const near = Math.abs(G.px - MX) < 1.9 && G.pz - z0 < 2.45, me = X.me; if (!near || !me) { if (ref) ref.visible = false; return; }
@@ -764,20 +778,23 @@
       layout(R, S, items, t) { const { Cy, Sp, Co } = t, K = t.kit(), L = X.save.look || {};
         const ord = items.filter(i => i.season || i.festival).concat(items.filter(i => !i.season && !i.festival && !i.staple), items.filter(i => i.staple && !i.season && !i.festival)), n = Math.min(ord.length, SLOTS.length), stands = Math.max(n, MIN);
         S.more = ord.length - n;
-        for (let i = 0; i < stands; i++) { const x = SLOTS[i][0], z = SLOTS[i][1], it = ord[i], st = it ? stateOf(it) : 'more', hat = it && it.slot === 'hat';
+        for (let i = 0; i < stands; i++) { const x = SLOTS[i][0], z = SLOTS[i][1], it = ord[i], st = it ? stateOf(it) : 'more';
+          const hd = it && it.slot === 'acc' && ['face', 'ears'].includes(AA().spotOf(it.id)), hat = (it && it.slot === 'hat') || hd;
           K(Cy(.32, .38, .1, 14), '#8a6240', x, .05, z)(Cy(.05, .07, hat ? 1.15 : 1.5, 8), '#c89a64', x, hat ? .62 : .8, z); S.box(x, z, .36, .36);
           if (!it) { aCard(S, x, 1.5, z + .05, 1.25); K(Sp(.1, 8, 6), '#c89a64', x, 1.6, z); continue; }
           S.piece(it, x, z, 1.45, [x, 1.3, z]);
           if (st === 'sold') { soldCard(S, it, x, 1.5, z + .05, 1.4); continue; }
           S.tag(it, x, .3, z + .66, { rx: -.75 });
-          S.jobs.push(() => { if (S.dead) return; const tint = STAND_COLS[standHash(it.id) % STAND_COLS.length], look = hat ? { hat: tint, skin: LINEN } : it.slot === 'body' ? { shirt: L.shirt || '#e9e2cf', overalls: L.overalls || '#3f6fb0', skin: LINEN } : { skin: LINEN, shirt: '#f3ead6', overalls: '#d9ccb4', hat: tint };
+          S.jobs.push(() => { if (S.dead) return; const tint = STAND_COLS[standHash(it.id) % STAND_COLS.length], hat = it.slot === 'hat', look = hat ? { hat: tint, skin: LINEN } : it.slot === 'body' ? { shirt: L.shirt || '#e9e2cf', overalls: L.overalls || '#3f6fb0', skin: LINEN } : { skin: LINEN, shirt: '#f3ead6', overalls: '#d9ccb4', hat: tint };
             const m = model(it.key, look); if (!m) return; m.updateMatrixWorld(true); const U = m.userData, list = [];
-            const walk = (o, skip, pre) => { if (!o.visible || o === skip) return; if (o.isMesh && o.material && !o.material.transparent && o.geometry) list.push({ geo: o.geometry, m: pre ? pre.clone().multiply(o.matrixWorld) : o.matrixWorld.clone(), c: o.material.color }); for (const ch of o.children) walk(ch, skip, pre); };
-            if (hat && U.head && U.hat) { walk(U.hat, null, new T.Matrix4().copy(U.head.matrixWorld).invert()); list.push({ geo: Sp(.54, 16, 12), m: t.M(0, 0, 0, { sx: 1.04, sy: .96 }), c: t.col(LINEN) }); }
+            const walk = (o, skip, pre, only) => { if (!o.visible || o === skip) return; if (o.isMesh && o.material && !o.material.transparent && o.geometry && (!only || o.userData.src === only)) list.push({ geo: o.geometry, m: pre ? pre.clone().multiply(o.matrixWorld) : o.matrixWorld.clone(), c: o.material.color }); for (const ch of o.children) walk(ch, skip, pre, only); };
+            const sp = it.slot === 'acc' ? AA().spotOf(it.id) : null, onHead = sp === 'face' || sp === 'ears';
+            if (onHead && U.head) { walk(U.head, U.hat, new T.Matrix4().copy(U.head.matrixWorld).invert(), 'acc'); list.push({ geo: Sp(.54, 16, 12), m: t.M(0, 0, 0, { sx: 1.04, sy: .96 }), c: t.col(LINEN) }); }
+            else if (hat && U.head && U.hat) { walk(U.hat, null, new T.Matrix4().copy(U.head.matrixWorld).invert()); list.push({ geo: Sp(.54, 16, 12), m: t.M(0, 0, 0, { sx: 1.04, sy: .96 }), c: t.col(LINEN) }); }
             else walk(U.body || m, it.slot === 'hat' ? null : U.head || null, null);
             if (!list.length) { freeModel(m); return; }
             const geo = t.merge(list), mesh = new T.Mesh(geo, t.lamD); freeModel(m);
-            if (hat) { mesh.position.set(x, 1.62, z); mesh.rotation.y = (i % 2 ? -.25 : .25); }
+            if (hat || onHead) { mesh.position.set(x, 1.62, z); mesh.rotation.y = onHead ? (sp === 'ears' ? .6 : .2) : (i % 2 ? -.25 : .25); }
             else { mesh.position.set(x, .1, z); geo.computeBoundingBox(); mesh.rotation.y = it.slot !== 'body' && geo.boundingBox.min.z < -.5 ? 2.55 : (i % 2 ? -.2 : .2); }
             S.add(mesh); });
           if (!hat) K(Cy(.1, .13, .2, 8), '#c89a64', x, 1.56, z)(Sp(.11, 8, 6), '#c89a64', x, 1.7, z); }
@@ -793,7 +810,15 @@
       floor: t.ctex(256, 256, (g, s) => { boards('#e2c08c', 'rgba(110,70,30,.4)', 5, true)(g, s); for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(255,240,200,.5)'; g.fillRect(((i * 61) % 97) / 97 * s, ((i * 37) % 89) / 89 * s, 2, 2); } }, true), fr: 5,
       wall: t.ctex(256, 256, boards('#d8b584', 'rgba(90,55,25,.45)', 6, true), true), wr: 4.8,
       dl: 19, pl: .6, tz: -.6, pu: .82, near: .88, see: 12, lead: 1.2, sign: [-2.6, 5.5], keeper: [DESK.x, -5.35, -2.85], book: [7.0, 1.05, -3.95, -2.85],
-      dress(A, GL, R, t, box) { const { Bx, Cy, Sp, Co, To } = t;
+      dress(A, GL, R, t, box, lb) { const { Bx, Cy, Sp, Co, To } = t;
+        /* the paint corner, front right: an easel of colour swatches, a stack of floor samples and two paint pots */
+        { const px = 11.0, pz = 5.1, SW = ['#e8604c', '#f4c95a', '#6fae7a', '#5a9bd0', '#b889d6', '#f2a25c', '#fbf6ea', '#4fb0a8', '#e88aa8'];
+          A(Bx(1.5, 1.7, .08), '#f6e6c8', px, 1.55, pz - .3, { rx: -.16 })(Bx(1.62, .1, .12), '#8a6240', px, .68, pz - .16)(Bx(.08, 2.3, .08), '#8a6240', px - .6, 1.15, pz - .42, { rx: -.16 })(Bx(.08, 2.3, .08), '#8a6240', px + .6, 1.15, pz - .42, { rx: -.16 })(Bx(.08, 2.1, .08), '#8a6240', px, 1.0, pz - .95, { rx: .3 });
+          SW.forEach((c, i) => A(Bx(.36, .4, .03), c, px - .44 + (i % 3) * .44, 2.08 - Math.floor(i / 3) * .5, pz - .33 + Math.floor(i / 3) * .08, { rx: -.16 }));
+          ['#e2c08c', '#b88858', '#8aa878', '#d8c8b0'].forEach((c, i) => A(Bx(.8, .07, .8), c, px - 1.25, .04 + i * .075, pz + .1, { ry: i * .25 }));
+          A(Cy(.2, .18, .3, 10), '#c8c8d0', px + 1.0, .15, pz + .2)(Cy(.19, .19, .03, 10), '#5a9bd0', px + 1.0, .305, pz + .2)(Cy(.16, .14, .24, 10), '#c8c8d0', px + .75, .12, pz + .6)(Cy(.15, .15, .03, 10), '#e8604c', px + .75, .245, pz + .6);
+          box(px, pz - .5, .8, .5); if (lb) lb('Paint & floors', px, 2.95, pz - .4, { h: .34 });
+          R.pts.push({ x: px, z: pz + .55, r: 1.35, label: 'Paint & floors', tap: [px, 1.6, pz - .3], tr: 80, go: () => { X.AU.sfx('ui'); openHome('workshop', 'cabin'); }, card: () => '<b>Paint & floors</b><small>paint for your cabin, and the walls and floors of your rooms</small>' }); }
         A(Bx(15.8, .06, 2.9), '#6a8a5a', -3.9, .03, z0 + 1.5)(Bx(15.4, .07, 2.5), '#8aa878', -3.9, .032, z0 + 1.5);
         /* Oakley's drawing desk and the tool board */
         A(Bx(4.6, .95, .9), '#b88858', DESK.x, .475, DESK.z)(Bx(4.8, .1, 1.1), '#e0c08a', DESK.x, 1.0, DESK.z); for (let i = 0; i < 4; i++) A(Bx(1.0, .7, .03), '#c89a64', DESK.x - 1.65 + i * 1.1, .5, DESK.z + .46);
@@ -941,7 +966,7 @@
           A(Bx(.26, .05, .08), '#7a4a28', x - .02, y - .08, z)(Cy(.008, .008, .2, 4), '#3a2416', x - .02, y + .03, z)(Co(.07, .16, 3), '#fffaf0', x + .02, y + .03, z, { sz: .3 })(Co(.05, .1, 3), '#fffaf0', x - .09, y + .01, z, { sz: .3 })(Bx(.3, .02, .14), '#5a9ad0', x - .02, y - .12, z); }
         box(CT.x, CT.z - .45, CT.w / 2 + .1, .92);
         pts.push({ x: CT.x - 1.35, z: CT.z + 1.05, r: 1.45, label: 'Sell', tap: [CT.x - 1.7, 1.25, CT.z], tr: 70, go: () => { X.AU.sfx('ui'); X.openShop('sell'); },
-          card: () => { const s = X.save, n = (s.bag || []).length + Object.values(s.pack || {}).reduce((a, b) => a + b, 0); return `<b>The selling counter</b><small>${n ? `${n} thing${n > 1 ? 's' : ''} in your bag and pockets to weigh` : 'nothing in your bag or pockets just now'}</small>`; } });
+          card: () => { const s = X.save, n = (s.bag || []).length + Object.values(s.pack || {}).reduce((a, b) => a + b, 0); return `<b>The selling counter</b><small>${n ? `${n} thing${n > 1 ? 's' : ''} in your bag to weigh` : 'nothing in your bag just now'}</small>`; } });
         /* shelves behind the counter: tins, boxes, jars, a lantern or two */
         for (const y of [2.1, 3.0]) { A(Bx(5.2, .08, .44), '#8a5a34', CT.x, y, z0 + .25); for (const ex of [-2.55, 0, 2.55]) A(Bx(.08, .3, .36), '#6a4428', CT.x + ex, y - .18, z0 + .22);
           for (let i = 0; i < 11; i++) { const c = CLOTH[(i * 5 + (y > 2.5 ? 3 : 0)) % 12], x = CT.x - 2.3 + i * .46, k = (i + (y > 2.5 ? 1 : 0)) % 4;
@@ -966,6 +991,12 @@
         box(BR.x, BR.z, .52, .52); lb('Bait', BR.x, 1.62, BR.z, { h: .28 });
         pts.push({ x: BR.x, z: BR.z + 1.1, r: 1.1, label: 'Buy', tap: [BR.x, .8, BR.z], go: () => { X.AU.sfx('ui'); X.openShop('buy', 'bait'); },
           card: () => { const I = genInfo(); return I ? `<b>Wriggly bait</b><span class="sc-price${X.wallet.canPay(I.bait) ? '' : ' short'}">\ud83d\udc1a ${I.bait.toLocaleString()}</span><i class="sc-own">you have ${I.have}</i><small>five for \ud83d\udc1a ${I.bait5.toLocaleString()} \u00b7 draws fish, and raises rare odds for a minute</small>` : ''; } });
+        /* bags on a low bench under the chalkboard: the two bigger bags (game.js Buy screen, 'bag') */
+        { const BG = { x: -2.55, z: z0 + .5 }; A(Bx(1.5, .1, .62), '#a8784a', BG.x, .46, BG.z); for (const sx of [-.62, .62]) A(Bx(.1, .42, .56), '#8a5a34', BG.x + sx, .21, BG.z);
+          for (const [dx, c, c2, s] of [[-.48, '#c8683a', '#8a3a1a', .8], [0, '#4a8a6a', '#2a5a44', 1], [.5, '#3f74b8', '#274a78', 1.18]]) { const y = .51 + .2 * s; A(Sp(.24 * s, 10, 8), c, BG.x + dx, y, BG.z, { sy: .95, sz: .7 })(Bx(.34 * s, .2 * s, .08), c2, BG.x + dx, y + .08 * s, BG.z + .16 * s)(Sp(.03, 6, 5), '#f0c040', BG.x + dx, y, BG.z + .21 * s)(To(.1 * s, .02, 8, PI), c2, BG.x + dx, y + .2 * s, BG.z); }
+          box(BG.x, BG.z, .78, .34); lb('Bags', BG.x, 1.22, BG.z, { h: .28 });
+          pts.push({ x: BG.x, z: BG.z + 1.05, r: 1.0, label: 'Buy', tap: [BG.x, .7, BG.z], tr: 56, go: () => { X.AU.sfx('ui'); X.openShop('buy', 'bag'); },
+            card: () => { const I = genInfo(), n = I && I.bagNext; return I ? (n ? `<b>${n.name}</b><span class="sc-price${X.wallet.canPay(n.cost) ? '' : ' short'}">\ud83d\udc1a ${n.cost.toLocaleString()}</span><i class="sc-own">yours holds ${I.bagSize}</i><small>room for more fish, finds, packed clothes and maps</small>` : `<b>Bags</b><i class="sc-own">yours holds ${I.bagSize}</i><small>the biggest bag there is</small>`) : ''; } }); }
         /* the Hourglass Spell: on velvet, under a glass dome, glowing */
         A(Cy(.3, .4, .86, 10), '#6a4a2a', SP.x, .43, SP.z)(Cy(.5, .6, .42, 14), '#6a3a9a', SP.x, .74, SP.z)(To(.6, .028, 16), '#f0c040', SP.x, .54, SP.z, { rx: PI / 2 })(Cy(.5, .5, .05, 14), '#7a44ae', SP.x, .96, SP.z)(Sp(.3, 10, 6), '#8a4ac0', SP.x, .99, SP.z, { sy: .22 })(To(.45, .03, 16), '#f0c040', SP.x, .99, SP.z, { rx: PI / 2 });
         A(Cy(.2, .2, .05, 10), '#e8b040', SP.x, 1.09, SP.z)(Cy(.2, .2, .05, 10), '#e8b040', SP.x, 1.75, SP.z)(Sp(.05, 6, 5), '#e8b040', SP.x, 1.81, SP.z); for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5; A(Cy(.018, .018, .62, 5), '#e8b040', SP.x + Math.cos(a) * .17, 1.42, SP.z + Math.sin(a) * .17); }
@@ -1042,21 +1073,259 @@
     X.addRoom(RID('general'), { place: 'shop', area: RID('general'), status: 'in Barnaby\u2019s General Store', out: () => { const B = window.NNBuildings, d = B && B.doors && B.doors.general, p = X.Wd.SPOTS.shop; return d || (p && (p.door || p)) || X.Wd.SPOTS.plaza; }, build: () => (ROOMS.general = shell('general', generalDef())) });
     X.on('roomtap', (cx, cy) => { const R = G.interior; if (!R || R.kind !== 'shop' || !R.pick || G.view) return; const p = R.pick(cx, cy); if (p) p.go(); });
     X.on('shop', (what, key) => { if (what !== 'bought') return; const it = item(key); if (it && (it.type !== 'decor' || it.once)) markSold(key); const R = G.interior; if (R && R.kind === 'shop') R.checkAt = 0; });
-    X.on('room', id => { if (!id || String(id).indexOf('shop:') !== 0) card('', ''); });
+    X.on('room', id => { if (!id || String(id).indexOf('shop:') !== 0) nameCard('', ''); });
   }
+
+  /* ================= dressing, closets and home style (twenty-first pass) =================
+     Clothes are changed in the world, not in the menu: at the Tailor's mirror ("Dressing room") and at a closet at home
+     (the Plain Closet everyone is given once, or a Painted Wardrobe). Both open the same screen. Paint for the cabin and
+     looks for the rooms are chosen at home (a paint pot by your own front door; the decorator's Room tab) or at the
+     Workshop's paint corner; both open the same Home style screen. Menu > Me only shows what you are wearing.
+     Saved: look.accs / look.acc (actors.js), save.outfits (four saved looks), save.nook.closet (1 given, 2 opened),
+     save.told21 (bits: 1 dressing moved, 2 paint moved). */
+  const AA = () => X.A, D = () => (window.NN_DECORINFO && NN_DECORINFO.byId) || {};
+  const CLOSETS = ['f_closet', 'f_wardrobe'], OUTFITS = 4;
+  const SPOT_SAY = { face: 'on your face', ears: 'by your ears', neck: 'round your neck', shoulder: 'on your shoulders', back: 'on your back', waist: 'at your waist', hands: 'on your hands and wrists', held: 'in your hand', feet: 'on your feet', float: 'along beside you' };
+  const ownsW = (slot, it) => (!it.price && !it.src) || (X.save.wear || []).includes(slot + ':' + it.id);
+  const wornMap = look => AA().worn(look || X.save.look), wearsAcc = id => AA().accIds(X.save.look).includes(id);
+  const spotName = sp => (AA().SPOTS.find(s => s.id === sp) || {}).name || '';
+  const accName = id => (AA().WEAR.acc.find(r => r.id === id) || {}).name || id;
+  /* clothes packed in the bag: save.packed = ['slot:id'], one bag place each (game.js X.bagFree counts them); never a piece being worn */
+  const packed = () => (Array.isArray(X.save.packed) ? X.save.packed : []), isPacked = k => packed().includes(k);
+  const wearRow = k => { const q = String(k).split(':'); return (AA().WEAR[q[0]] || []).find(r => r.id === q[1]) || null; };
+  const isWorn = k => { const q = String(k).split(':'), L = X.save.look; return q[0] === 'hat' ? L.hatK === q[1] : q[0] === 'body' ? L.body === q[1] : wearsAcc(q[1]); };
+  const setPacked = list => { const l = [...new Set(list)].filter(k => !isWorn(k)); if (l.length) X.save.packed = l; else delete X.save.packed; };
+  const bagFree = () => (X.bagFree ? X.bagFree() : 0);
+  function pack(k) { const r = wearRow(k), slot = String(k).split(':')[0]; if (!r || r.id === 'none' || !ownsW(slot, r) || isWorn(k) || isPacked(k)) return false; if (bagFree() <= 0) { X.toast('Your bag is full. Sell or let go of something first, then there is room to pack it.', 3200); return false; } setPacked(packed().concat(k)); return true; }
+  function unpack(k) { if (!isPacked(k)) return false; setPacked(packed().filter(x => x !== k)); return true; }
+  /* what is worn in the place a piece would go ('slot:id', or null for nothing or "No hat") */
+  function wornAt(k) { const q = String(k).split(':'), L = X.save.look; if (q[0] === 'hat') return L.hatK && L.hatK !== 'none' ? 'hat:' + L.hatK : null; if (q[0] === 'body') return 'body:' + (L.body || 'overalls'); const id = wornMap()[AA().spotOf(q[1])]; return id ? 'acc:' + id : null; }
+  function putOn(look, id) { const sp = AA().spotOf(id); if (!sp) return look; const w = AA().worn(look); w[sp] = id; return AA().dress(look, w); }
+  function takeOff(look, sp) { const w = AA().worn(look); delete w[sp]; return AA().dress(look, w); }
+  /* the look with one more piece on, for a try-on or a picture */
+  function lookWith(b, alone) { const l = Object.assign({}, X.save.look); if (b.slot !== 'acc') { l[LOOK_KEY(b.slot)] = b.id; return l; } if (alone) { l.accs = b.id; l.acc = b.id; return l; } return putOn(l, b.id); }
+  /* a small burst of sparkles over you (a whole set put on): six sprites, gone in under two seconds */
+  let spark = null;
+  function sparkle() { const me = X.me, tx = X.Wd.TX && (X.Wd.TX.glow || X.Wd.TX.dot); if (!me || !me.parent || !tx || !T) return; sparkEnd(); const m = new T.SpriteMaterial({ map: tx, color: '#ffe890', transparent: true, depthWrite: false }), g = new T.Group(); for (let i = 0; i < 6; i++) { const s = new T.Sprite(m); s.scale.setScalar(.34); g.add(s); } g.position.copy(me.position); me.parent.add(g); spark = { g, m, t: 0 }; }
+  function sparkEnd() { if (!spark) return; if (spark.g.parent) spark.g.parent.remove(spark.g); spark.m.dispose(); spark = null; }
+  function sparkStep(dt) { if (!spark) return; spark.t += dt; const k = spark.t / 1.6; if (k >= 1) return sparkEnd(); spark.g.children.forEach((s, i) => { const a = i / 6 * 6.283 + k * 2.2; s.position.set(Math.cos(a) * (.7 + k * .3), .5 + k * 2.6 + (i % 2) * .3, Math.sin(a) * (.7 + k * .3)); }); spark.m.opacity = 1 - k * k; }
+  /* after any change of clothes: rebuild, save, tell family, and notice a whole set */
+  function changed(before) {
+    const L = X.save.look; AA().normLook(L); setPacked(packed()); X.rebuildMe(); X.writeSave(); postLater();
+    const now = AA().fullSets(L).filter(n => !(before || []).includes(n)); if (now.length) { sparkle(); try { X.AU.sfx('rare'); } catch (e) {} setTimeout(() => X.toast(`\u2728 The whole ${now[0]} set, all at once. It suits you.`, 3600), 200); }
+  }
+  let dr = null;   // the dressing screen: { at: 'tailor' | 'closet', tab }
+  const DTABS = [['acc', 'Accessories'], ['hat', 'Hat'], ['body', 'Outfit'], ['me', 'Hair'], ['out', 'Saved'], ['pack', '\ud83c\udf92 Pack']];
+  const swatch = (key, cols) => { const L = X.save.look; return `<div class="sws">${cols.map(c => `<button class="sw ${L[key] === c ? 'on' : ''}" style="background:${c}" data-dlook="${key}:${c}" aria-label="${c}"></button>`).join('')}</div>`; };
+  function outfitWords(l) { const W = AA().WEAR, hat = W.hat.find(r => r.id === l.hatK), body = W.body.find(r => r.id === l.body), n = AA().accIds(l).length; return [hat && hat.id !== 'none' ? hat.name : 'No hat', body ? body.name : 'Overalls', n ? `${n} accessor${n > 1 ? 'ies' : 'y'}` : 'no accessories'].join(' \u00b7 '); }
+  function dressHTML(tab) {
+    const W = AA().WEAR, L = X.save.look, w = wornMap(L); let h = '<div class="dr">';
+    if (tab === 'acc') {
+      const n = Object.keys(w).length; h += `<p class="dr-note">One piece for each place, all of them at once if you like. Tap to wear, tap again to take off.</p>`;
+      const empty = [];
+      for (const sp of AA().SPOTS) { const mine = W.acc.filter(r => r.spot === sp.id && ownsW('acc', r)); if (!mine.length) { empty.push(sp.name); continue; }
+        h += `<div class="dr-spot"><div class="dr-h"><b>${sp.name}</b><small>${w[sp.id] ? esc(accName(w[sp.id])) : 'nothing'}</small></div><div class="chips"><button class="chip2 none ${w[sp.id] ? '' : 'on'}" data-dspot="${sp.id}">Nothing</button>${mine.map(r => `<button class="chip2 ${w[sp.id] === r.id ? 'on' : ''}" data-dacc="${r.id}">${isPacked('acc:' + r.id) ? '\ud83c\udf92 ' : ''}${esc(r.name)}</button>`).join('')}</div></div>`; }
+      if (empty.length) h += `<div class="dr-spot"><p class="dr-none">Nothing yet for: ${empty.join(', ').toLowerCase()}. ${dr && dr.at === 'tailor' ? 'Have a look along the rail.' : 'Fennel has pieces for every place at the Tailor.'}</p></div>`;
+      const cl = AA().clashes(L); if (cl.length) h += `<p class="dr-clash">${cl.slice(0, 3).map(c => `\u26a0 ${esc(c.a)} and ${esc(c.b)}: ${esc(c.why)}.`).join('<br>')}</p>`;
+      h += `<p class="dr-note">Pieces that take a colour follow your hat\u2019s colour.</p><div class="btns"><button class="btn" data-doff ${n || L.hatK !== 'none' ? '' : 'disabled'}>Take everything off</button></div>`;
+    } else if (tab === 'hat' || tab === 'body') {
+      const key = tab === 'hat' ? 'hatK' : 'body';
+      h += `<div class="chips">${W[tab].map(it => ownsW(tab, it) ? `<button class="chip2 ${L[key] === it.id ? 'on' : ''}" data-dlook="${key}:${it.id}">${isPacked(tab + ':' + it.id) ? '\ud83c\udf92 ' : ''}${esc(it.name)}</button>` : it.src && !it.visitor ? `<button class="chip2 lock" disabled>\ud83d\udd12 ${esc(it.name)}</button>` : '').join('')}</div>`;
+      h += tab === 'hat' ? `<div class="sec">Hat colour</div>${swatch('hat', W.colors)}<p class="dr-note">Some accessories take this colour too.</p>` : `<div class="sec">Top</div>${swatch('shirt', W.colors)}<div class="sec">Bottom</div>${swatch('overalls', W.colors)}`;
+      h += `<p class="dr-note">\ud83d\udd12 A locked one is a prize. ${dr && dr.at === 'tailor' ? 'Everything else is on the rail or in Fennel\u2019s catalogue.' : 'Fennel sells more at the Tailor.'}</p>`;
+    } else if (tab === 'me') {
+      h += `<div class="sec">Hair</div><div class="chips">${W.hs.map((n, i) => `<button class="chip2 ${(L.hs | 0) === i ? 'on' : ''}" data-dlook="hs:${i}">${n}</button>`).join('')}</div>${swatch('hair', W.hair)}<div class="sec">Skin</div>${swatch('skin', W.skin)}`;
+    } else if (tab === 'pack') {
+      const P = packed(), free = bagFree(), used = X.bagUsed ? X.bagUsed() : P.length, rowOf = (k, on) => { const r = wearRow(k), q = k.split(':'); return r ? `<div class="dr-pk${on ? ' on' : ''}"><div class="grow"><b>${on ? '\ud83c\udf92 ' : ''}${esc(r.name)}</b><small>${q[0] === 'hat' ? 'Hat' : q[0] === 'body' ? 'Outfit' : esc(spotName(r.spot))}</small></div><button class="btn${on ? '' : ' p'}" ${on ? 'data-dunpack' : 'data-dpack'}="${esc(k)}" ${!on && free <= 0 ? 'disabled' : ''}>${on ? 'Unpack' : 'Pack in bag'}</button></div>` : ''; };
+      h += `<p class="dr-note">Pack a few pieces and you can change into them anywhere, from the Bag. Each one takes a place in your bag, the same places your fish use. What you are wearing takes none.</p><p class="dr-bag"><b>${used}/${X.BAG_MAX || 20}</b> places used${free <= 0 ? ' \u00b7 the bag is full' : ''}</p>`;
+      if (P.length) h += '<div class="sec">In your bag</div>' + P.map(k => rowOf(k, true)).join('');
+      const rest = []; for (const slot of ['hat', 'body', 'acc']) for (const r of W[slot]) { const k = slot + ':' + r.id; if (r.id !== 'none' && ownsW(slot, r) && !isWorn(k) && !isPacked(k)) rest.push(k); }
+      h += '<div class="sec">In the closet</div>' + (rest.length ? rest.map(k => rowOf(k, false)).join('') : '<p class="dr-none">Everything you own is either on you or packed.</p>');
+    } else {
+      const O = X.save.outfits || []; h += '<p class="dr-note">Four hangers for whole looks: hat, outfit, accessories, hair and colours. Save what you have on, then put it back on with one tap.</p>';
+      for (let i = 0; i < OUTFITS; i++) { const o = O[i]; h += `<div class="dr-out${o ? '' : ' empty'}"><input class="dr-name" data-oname="${i}" maxlength="18" placeholder="Hanger ${i + 1}" value="${o ? esc(o.n || '') : ''}" ${o ? '' : 'disabled'}><small>${o ? esc(outfitWords(o.look)) : 'Empty'}</small><div class="btns">${o ? `<button class="btn p" data-owear="${i}">Wear</button>` : ''}<button class="btn" data-osave="${i}">${o ? 'Save over' : 'Save this look'}</button></div></div>`; }
+    }
+    return h + '</div>';
+  }
+  const COLOR = /^#[0-9a-fA-F]{6}$/;
+  /* a saved look put back on: only what is still a real, owned piece; colours must be colours */
+  function wearOutfit(o) {
+    const W = AA().WEAR, L = X.save.look, q = (o && o.look) || {}; for (const k of ['skin', 'hair', 'shirt', 'overalls', 'hat']) if (COLOR.test(q[k] || '')) L[k] = q[k]; if (q.hs >= 0 && q.hs < W.hs.length) L.hs = q.hs | 0;
+    const hat = W.hat.find(r => r.id === q.hatK), body = W.body.find(r => r.id === q.body); if (hat && ownsW('hat', hat)) L.hatK = hat.id; if (body && ownsW('body', body)) L.body = body.id;
+    const w = {}; for (const id of AA().accIds(q)) { const r = W.acc.find(x => x.id === id); if (r && ownsW('acc', r)) w[r.spot] = id; } AA().dress(L, w);
+  }
+  function dressClick(e, rerender) {
+    const t = e.target.closest('[data-dacc],[data-dspot],[data-dlook],[data-doff],[data-owear],[data-osave],[data-dpack],[data-dunpack]'); if (!t || t.disabled) return; const ds = t.dataset, L = X.save.look, before = AA().fullSets(L), W = AA().WEAR;
+    if (ds.dpack || ds.dunpack) { if (ds.dpack ? pack(ds.dpack) : unpack(ds.dunpack)) { X.AU.sfx('pop'); X.writeSave(); keepScroll(rerender); } return; }
+    if (ds.dacc) { const r = W.acc.find(x => x.id === ds.dacc); if (!r || !ownsW('acc', r)) return; if (wearsAcc(r.id)) takeOff(L, r.spot); else putOn(L, r.id); }
+    else if (ds.dspot) takeOff(L, ds.dspot);
+    else if (ds.dlook) { const [k, v] = ds.dlook.split(/:(.*)/); if (k === 'hs') L.hs = clamp(+v | 0, 0, W.hs.length - 1); else if (k === 'hatK' || k === 'body') { const slot = k === 'hatK' ? 'hat' : 'body', r = W[slot].find(x => x.id === v); if (!r || !ownsW(slot, r)) return; L[k] = v; } else if (['skin', 'hair', 'hat', 'shirt', 'overalls'].includes(k) && COLOR.test(v)) L[k] = v; else return; }
+    else if (ds.doff !== undefined) { L.hatK = 'none'; AA().dress(L, {}); }
+    else if (ds.owear) { const o = (X.save.outfits || [])[+ds.owear]; if (!o) return; wearOutfit(o); X.toast(`${o.n || 'Hanger ' + (+ds.owear + 1)}: on it goes.`, 2200); }
+    else if (ds.osave) { const i = +ds.osave; if (!(i >= 0 && i < OUTFITS)) return; const O = X.save.outfits = Array.isArray(X.save.outfits) ? X.save.outfits : [], old = O[i], keep = {}; for (const k of ['skin', 'hair', 'hs', 'shirt', 'overalls', 'hat', 'hatK', 'body', 'acc', 'accs']) keep[k] = L[k];
+      while (O.length < OUTFITS) O.push(null); O[i] = { n: (old && old.n) || '', t: Date.now(), look: keep }; X.AU.sfx('pop'); X.writeSave(); keepScroll(rerender); X.toast('Saved on its hanger.', 2000); return; }
+    X.AU.sfx('pop'); changed(before); keepScroll(rerender);
+  }
+  function dressName(e) { const t = e.target; if (!dr || !t || !t.dataset || t.dataset.oname == null) return; const o = (X.save.outfits || [])[+t.dataset.oname]; if (!o) return; o.n = String(t.value || '').replace(/[<>&"]/g, '').slice(0, 18); o.t = Date.now(); X.writeSave(); }
+  /* NNShops.openDressing('tailor' | 'closet', tab?): the one screen where clothes, hair and colours are changed */
+  function openDress(at, tab) {
+    if (!X || !X.save.look) return false; if (trying) setTry(null); nav = null; AA().normLook(X.save.look);
+    dr = { at: at === 'tailor' ? 'tailor' : 'closet', tab: DTABS.some(t => t[0] === tab) ? tab : (dr && dr.tab) || 'acc' };
+    X.openPanel(dr.at === 'tailor' ? 'Dressing room' : 'Your closet', DTABS, dr.tab, t => { if (dr) dr.tab = t; return dressHTML(t); }, dressClick);
+    const p = $('panel'); p.classList.add('shop', 'dress'); X.cur.look = true; X.cur.dress = dr.at;
+    const b = $('pBody'); if (b && !b._nnDress) { b._nnDress = 1; b.addEventListener('change', dressName); }
+    const s = X.save; if (dr.at === 'closet' && s.nook && s.nook.closet !== 2) { s.nook.closet = 2; X.writeSave(); } s.told21 = (s.told21 | 0) | 1; return true;
+  }
+
+  /* ---------- the Bag screen's Clothes section (game.js bagHTML / menuClick call these) ---------- */
+  const busy = () => (G.fish ? 'Not while your line is out.' : G.deco || G.view || G.photo ? 'Not just now.' : '');
+  function bagClothes() {
+    if (!X || !X.save.look || !X.A.worn) return ''; const P = packed(), L = X.save.look, free = bagFree(), on = []; if (L.hatK && L.hatK !== 'none') on.push('hat:' + L.hatK); for (const id of AA().accIds(L)) on.push('acc:' + id);
+    if (!P.length && !(X.save.wear || []).length) return '';
+    const what = k => { const r = wearRow(k), q = k.split(':'); return r ? [r.name, q[0] === 'hat' ? 'Hat' : q[0] === 'body' ? 'Outfit' : spotName(r.spot)] : ['', '']; };
+    let h = `<div class="sec">Clothes in your bag</div>` + (P.length ? `<div class="bagc">${P.map(k => { const [n, sp] = what(k), at = wornAt(k), rn = at && wearRow(at); return `<div class="bagc-row">${pic('wear:' + k)}<div class="grow"><b>${esc(n)}</b><small>${esc(sp)}${rn && k.indexOf('body') ? ` \u00b7 swaps with your ${esc(rn.name)}` : rn ? ` \u00b7 swaps with your ${esc(rn.name)}` : ''}</small></div><button class="btn p" data-pkon="${esc(k)}">Put on</button></div>`; }).join('')}</div>` : '<p class="dim small">None packed. At your closet or in the Tailor\u2019s dressing room, the \ud83c\udf92 Pack tab puts pieces in here so you can change anywhere.</p>');
+    if (on.length) h += `<div class="sec">Wearing</div><p class="dim small">${free > 0 ? 'Take a piece off and it goes into your bag.' : 'Your bag is full, so there is nowhere to put a piece you take off.'}</p><div class="chips bagc-on">${on.map(k => `<button class="chip2" data-pkoff="${esc(k)}" ${free > 0 ? '' : 'disabled'}>${esc(what(k)[0])} \u2715</button>`).join('')}</div>`;
+    setTimeout(paintPics, 0); return h;
+  }
+  function bagClick(d, rerender) {
+    const why = busy(); if (why) { X.toast(why, 2200); return; } const L = X.save.look, before = AA().fullSets(L);
+    if (d.pkon !== undefined) { const k = d.pkon, q = k.split(':'), r = wearRow(k); if (!isPacked(k) || !r || !ownsW(q[0], r)) return; const old = wornAt(k), list = packed().filter(x => x !== k); if (old && old !== k) list.push(old);
+      if (q[0] === 'acc') putOn(L, q[1]); else L[LOOK_KEY(q[0])] = q[1]; X.save.packed = list; X.toast(old ? `${r.name} on; your ${(wearRow(old) || {}).name || 'other one'} is in the bag.` : `${r.name}: on it goes.`, 2600); }
+    else { const k = d.pkoff, q = k.split(':'); if (!isWorn(k) || q[0] === 'body') return; if (bagFree() <= 0) { X.toast('Your bag is full: there is nowhere to put it.', 2600); return; } if (q[0] === 'hat') L.hatK = 'none'; else takeOff(L, AA().spotOf(q[1])); X.save.packed = packed().concat(k); }
+    X.AU.sfx('pop'); changed(before); const c = X.cur; c.look = true; setTimeout(() => { if (X.cur === c) delete c.look; }, 2200); keepScroll(rerender);
+  }
+
+  /* ---------- the closet at home ---------- */
+  const inNook = () => G.interior && G.interior.kind === 'nook' && String(G.area).indexOf('nook') === 0;
+  const hasCloset = nook => [nook, nook && nook.loft].some(rm => rm && Array.isArray(rm.items) && rm.items.some(it => it && CLOSETS.includes(it.id)));
+  function giveCloset() {
+    const s = X.save, nook = s && s.nook, N = window.NNNook; if (!nook || nook.v !== 2 || nook.closet || !D().f_closet || !N) return; nook.closet = 1; s.decor = s.decor || {}; s.decor.f_closet = Math.max(s.decor.f_closet || 0, 1);
+    if (!hasCloset(nook) && N.freeSpot) { const [w, dp] = (N.SIZES && N.SIZES[nook.size]) || [12, 9]; let it = null; try { it = N.freeSpot(nook, 'f_closet', [[w / 2 - 1.25, -dp / 2 + .5], [-(w / 2 - 1.25), -dp / 2 + .5], [w / 2 - .75, 0]]); } catch (e) {} if (it) { nook.items.push(it); if (inNook() && !G.visiting && N.stepsChanged) try { N.stepsChanged(); } catch (e) {} } }
+    try { X.writeSave(); } catch (e) {}
+  }
+  const hookAt = R => ({ x: R.W / 2 - .06, z: R.Dp / 2 - 1.4 });
+  function closetNear(R) { let best = null, bd = 1.2; for (const o of R.objs || []) { if (!o.it || !CLOSETS.includes(o.it.id)) continue; const w = (o.it.r & 1) ? o.d.d : o.d.w, dd = (o.it.r & 1) ? o.d.w : o.d.d, d = Math.hypot(Math.max(o.it.x - w / 2 - G.px, 0, G.px - o.it.x - w / 2), Math.max(o.it.z - dd / 2 - G.pz, 0, G.pz - o.it.z - dd / 2)); if (d < bd) { bd = d; best = o; } } return best; }
+  function openCloset(o) { X.AU.sfx('door'); if (o) { const p = o.g.position, a = o.g.rotation.y; let x = p.x + Math.sin(a) * 1.25, z = p.z + Math.cos(a) * 1.25; const b = G.interior.bounds; if (b) { x = clamp(x, b.x0, b.x1); z = clamp(z, b.z0, b.z1); } if (Math.hypot(G.px - x, G.pz - z) < 2.5) { G.px = x; G.pz = z; } G.yaw = a + .35; } openDress('closet'); }
+  function homeInteract() {
+    if (!inNook() || G.deco || G.view) return null; const R = G.interior, o = closetNear(R);
+    if (o) return G.visiting ? { label: 'Their closet', go: () => X.toast('That closet is theirs. Yours is waiting at home.', 2600) } : { label: 'Open closet', go: () => openCloset(o) };
+    if (!G.visiting && R.nnHook && R.nnHook.visible) { const h = hookAt(R); if (Math.hypot(G.px - (h.x - .7), G.pz - h.z) < 1.15) return { label: 'Open closet', go: () => openCloset(null) }; }
+    return null;
+  }
+  /* the little things this file keeps in your own nook: a coat hook by the door while no closet stands in the house, and a
+     twinkle over the closet until it has been opened once. Checked a few times a second, only while you are at home. */
+  let homeT = 0, twk = null;
+  function hookModel() { const t = tools(), K = t.kit(), { Bx, Cy, Sp } = t; K(Bx(.06, .16, .9), '#8a6240', 0, 1.75, 0); for (const z of [-.3, 0, .3]) K(Cy(.025, .025, .16, 6), '#d8a040', -.08, 1.73, z, { rz: Math.PI / 2 }); K(Sp(.2, 10, 8), '#e8604c', -.16, 1.62, -.3, { sy: .55 })(Cy(.26, .26, .025, 12), '#e8604c', -.16, 1.56, -.3)(Bx(.05, .5, .16), '#5a8fc8', -.12, 1.42, .3);
+    const g = new T.Group(); g.add(new T.Mesh(K.geo(), t.lamV)); const l = X.A.label('Closet', { h: .36, bg: '#f6e6b4', fg: '#4a3526', border: '#4a3526' }); l.position.set(-.3, 2.25, 0); g.add(l); return g; }
+  function homeStep(dt) {
+    sparkStep(dt); homeT -= dt; if (homeT > 0) { if (twk && twk.g.visible) { const tt = performance.now() / 1000; twk.g.children.forEach((s, i) => { s.position.set(Math.cos(tt * 1.3 + i * 2.1) * .7, 2.2 + Math.sin(tt * 2 + i * 1.7) * .45, Math.sin(tt * 1.1 + i * 2.1) * .5); s.material.opacity = .55 + .45 * Math.sin(tt * 3 + i * 2); }); } return; } homeT = .3;
+    const s = X.save; if (s && s.nook && !s.nook.closet) giveCloset();
+    const R = inNook() && !G.visiting ? G.interior : null;
+    if (!R || !R.scene || !R.layout) { if (twk) twk.g.visible = false; return; }
+    const want = !R.up && !hasCloset(s.nook);
+    if (want && (!R.nnHook || R.nnHook.parent !== R.scene)) { try { R.nnHook = hookModel(); R.scene.add(R.nnHook); } catch (e) { console.error(e); R.nnHook = null; } }
+    if (R.nnHook) { R.nnHook.visible = want; const h = hookAt(R); R.nnHook.position.set(h.x, 0, h.z); }
+    const fresh = s.nook.closet === 1, o = fresh ? (R.objs || []).find(q => q.it && CLOSETS.includes(q.it.id)) : null, at = o ? o.g.position : fresh && want && R.nnHook ? R.nnHook.position : null;
+    if (at && !twk) { const tx = X.Wd.TX && (X.Wd.TX.glow || X.Wd.TX.dot); if (tx) { const g = new T.Group(); for (let i = 0; i < 4; i++) { const sp = new T.Sprite(new T.SpriteMaterial({ map: tx, color: '#ffe890', transparent: true, depthWrite: false })); sp.scale.setScalar(.3); g.add(sp); } twk = { g }; } }
+    if (twk) { twk.g.visible = !!at && !G.deco; if (at) { if (twk.g.parent !== R.scene) R.scene.add(twk.g); twk.g.position.set(at.x, 0, at.z); } }
+  }
+
+  /* ---------- Menu > Me: what you are wearing, and where to change it ---------- */
+  function nearestDress() { const S = X.Wd.SPOTS, B = window.NNBuildings, home = S.nook && (S.nook.door || S.nook), tp = (B && B.doors && B.doors.tailor) || (X.Wd.place && X.Wd.place('tailor')), tl = tp && (tp.door || tp); const ref = G.interior ? (G.lastOut || home) : { x: G.px, z: G.pz };
+    const dh = home ? Math.hypot(home.x - ref.x, home.z - ref.z) : 1e9, dt = tl ? Math.hypot(tl.x - ref.x, tl.z - ref.z) : 1e9; return dt < dh ? { x: tl.x, z: tl.z, label: 'The Tailor\u2019s dressing room' } : home ? { x: home.x, z: home.z, label: 'Your closet, at home' } : null; }
+  function showWhere(p, words) { if (!p) return; const ok = !G.interior && window.NNMap && NNMap.show; if (ok) { X.closeAll(); if (NNMap.show(p.x, p.z, p.label)) return; } X.toast(words, 4200); }
+  function meCard() {
+    const s = X.save, L = s.look, W = AA().WEAR, w = wornMap(L), hat = W.hat.find(r => r.id === L.hatK), body = W.body.find(r => r.id === L.body), first = !((s.told21 | 0) & 1), firstP = !((s.told21 | 0) & 2);
+    const row = (a, b) => `<div class="lc-row"><small>${a}</small><b>${esc(b)}</b></div>`; let rows = row('Hat', hat && hat.id !== 'none' ? hat.name : 'No hat') + row('Outfit', body ? body.name : 'Overalls');
+    for (const sp of AA().SPOTS) if (w[sp.id]) rows += row(sp.name, accName(w[sp.id])); if (!Object.keys(w).length) rows += row('Accessories', 'None just now');
+    let title = ''; try { const P = window.NNProgress; if (s.title && P && P.TITLES && P.TITLES[s.title]) title = row('Title', P.TITLES[s.title]); } catch (e) {}
+    if (first || firstP) { s.told21 = 3; try { X.writeSave(); } catch (e) {} }
+    return `<div class="lookcard">${first ? '<p class="lc-new">\u2728 Getting dressed has moved out of the menu and into the island: your own closet at home, and the dressing room at the Tailor\u2019s mirror.</p>' : ''}<p class="lc-where">Change your clothes, hair and colours at <b>your closet at home</b> or in <b>the Tailor\u2019s dressing room</b>.</p><div class="btns"><button class="btn p" data-lcgo="dress">\ud83d\udccd Show me the nearer one</button></div><p class="lc-where">Clothes you have packed (\ud83c\udf92 Pack, at either place) can be changed anywhere from the <b>Bag</b>.</p>
+      <div class="lc-rows">${rows}${title}</div>
+      <p class="lc-where">${firstP ? '\u2728 Paint has moved too. ' : ''}Paint and floors: <b>at home</b> (the paint pot by your front door, and the \ud83d\udee0 button indoors) or at <b>Oakley\u2019s Workshop</b>.</p><div class="btns"><button class="btn" data-lcgo="home">\ud83d\udccd Show me home</button></div></div>`;
+  }
+  function meClick(e) { const t = e.target.closest('[data-lcgo]'); if (!t) return; X.AU.sfx('ui'); const S = X.Wd.SPOTS, home = S.nook && (S.nook.door || S.nook);
+    if (t.dataset.lcgo === 'dress') showWhere(nearestDress(), 'Your closet is at home; the dressing room is at the Tailor\u2019s mirror on Makers\u2019 Row.'); else showWhere(home ? { x: home.x, z: home.z, label: 'Home: paint pot by the door' } : null, 'The paint pot stands by your own front door. Oakley\u2019s Workshop has a paint corner too.'); }
+
+  /* ---------- home style: the cabin's paint, and the walls and floors of your rooms ---------- */
+  const DOOR_BASE = 7, porchOn = () => { try { return !!(window.NNHome && NNHome.has && NNHome.has('porch')); } catch (e) { return false; } };
+  let hs = null;   // { at: 'home' | 'workshop', tab }
+  function cabinPic() { const C = X.Wd.CABIN, cb = X.save.cabin || {}, c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d'), wall = C.wall[cb.wall | 0] || C.wall[0], roof = C.roof[cb.roof | 0] || C.roof[0], door = C.door[cb.door | 0] || C.door[0];
+    const sky = g.createLinearGradient(0, 0, 0, 200); sky.addColorStop(0, '#bfe4f2'); sky.addColorStop(1, '#f6ecd0'); g.fillStyle = sky; g.fillRect(0, 0, 320, 200); g.fillStyle = '#8fc46a'; g.fillRect(0, 150, 320, 50); g.lineJoin = 'round'; g.strokeStyle = '#4a3526'; g.lineWidth = 4;
+    g.fillStyle = '#c8b090'; g.fillRect(212, 34, 22, 40); g.strokeRect(212, 34, 22, 40); g.fillStyle = wall; g.fillRect(70, 84, 180, 82); g.strokeRect(70, 84, 180, 82); g.fillStyle = roof; g.beginPath(); g.moveTo(52, 90); g.lineTo(160, 22); g.lineTo(268, 90); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = door; g.fillRect(142, 110, 36, 56); g.strokeRect(142, 110, 36, 56); g.fillStyle = '#f0c850'; g.beginPath(); g.arc(170, 140, 3.5, 0, 7); g.fill(); g.fillStyle = '#ffe8a8'; for (const x of [88, 198]) { g.fillRect(x, 106, 32, 28); g.strokeRect(x, 106, 32, 28); }
+    const k = cb.garden | 0; if (k) { g.fillStyle = '#4a3526'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,250,240,.85)'; g.fillRect(90, 172, 140, 22); g.fillStyle = '#4a3526'; g.fillText('Garden: ' + (C.gardenN[k] || ''), 160, 188); } return c.toDataURL(); }
+  /* the cabin's sign: save.cabin.sign = { k, t, e } (left out when it is the plain default), cleaned by NNWorld.SIGN.clean */
+  let signT = 0;
+  const signDefault = () => { try { return X.Wd.myCabin.sign().def; } catch (e) { return 'My Nook'; } };
+  function signStore(o) { const cb = X.save.cabin || (X.save.cabin = {}); if (o.k === 0 && !o.t && !o.e) delete cb.sign; else { cb.sign = { k: o.k }; if (o.t) cb.sign.t = o.t; if (o.e) cb.sign.e = o.e; } }
+  function signPrev() { const c = $('pBody') && $('pBody').querySelector('[data-sgprev]'); if (!c || !X.Wd.SIGN) return; const g = c.getContext('2d'), s = X.Wd.SIGN.clean((X.save.cabin || {}).sign); g.setTransform(1.5, 0, 0, 1.5, 0, 0); g.clearRect(0, 0, 256, 120);
+    if (s.k < 0) { g.fillStyle = '#9a8670'; g.font = 'bold 18px "Trebuchet MS", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('No sign', 128, 60); return; } let line = s.t; if (!line) try { line = X.Wd.myCabin.sign().line; } catch (e) { line = 'My Nook'; } X.Wd.SIGN.paint(g, 0, 0, 256, 120, s, line, false); }
+  function signApply(now) { try { X.Wd.myCabin.setSign((X.save.cabin || {}).sign); } catch (e) {} if (now) { X.writeSave(); postLater(); } }
+  /* typing: odd characters never get in (an iPhone's curly apostrophe becomes a plain one); the board in the world follows a moment later */
+  function signType(e) { const t = e.target; if (!hs || !t || !t.dataset || t.dataset.sgtext == null) return; const SG = X.Wd.SIGN; let v = String(t.value || '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[^\p{L}\p{N} .,!?'&-]/gu, '').slice(0, SG.MAX); if (v !== t.value) t.value = v;
+    const o = SG.clean((X.save.cabin || {}).sign); o.t = SG.text(v); signStore(o); signPrev(); clearTimeout(signT); if (e.type === 'change') signApply(true); else signT = setTimeout(() => signApply(true), 450); }
+  function homeHTML(tab) {
+    const s = X.save, C = X.Wd.CABIN, cb = s.cabin || (s.cabin = {}), away = hs && hs.at === 'workshop'; let h = '<div class="dr hs">';
+    if (tab === 'cabin') { const porch = porchOn(), doors = C.door.length > DOOR_BASE && !porch ? DOOR_BASE : C.door.length;
+      const cab = (key, names, cols) => `<div class="sws">${names.map((n, i) => cols ? `<button class="sw ${(cb[key] | 0) === i ? 'on' : ''}" style="background:${cols[i]}" data-hcab="${key}:${i}" aria-label="${esc(n)}"></button>` : `<button class="chip2 ${(cb[key] | 0) === i ? 'on' : ''}" data-hcab="${key}:${i}">${esc(n)}</button>`).join('')}</div>`;
+      h += (away ? `<div class="hs-pic"><img src="${cabinPic()}" alt=""></div><p class="dr-note">Oakley paints it while you walk home. Family see it too.</p>` : '<p class="dr-note">Paint is free. Step back and look: the cabin changes as you choose.</p>') + `<div class="sec">Walls</div>${cab('wall', C.wallN, C.wall)}<div class="sec">Roof</div>${cab('roof', C.roofN, C.roof)}<div class="sec">Door</div>${cab('door', C.doorN.slice(0, doors), C.door.slice(0, doors))}${C.door.length > DOOR_BASE && !porch ? '<p class="dr-note">\ud83d\udd12 A front porch brings two more door looks.</p>' : ''}<div class="sec">Garden</div>${cab('garden', C.gardenN)}`; }
+    else if (tab === 'sign') { const SG = X.Wd.SIGN, sg = SG.clean(cb.sign), EM = ['', '\ud83d\udc1f', '\ud83d\udc1a', '\u2b50', '\ud83c\udf3c', '\u2693', '\u2764\ufe0f', '\ud83e\udd80', '\ud83c\udf19'];
+      h += `<p class="dr-note">${away ? 'Oakley hangs it by your front path while you walk home. Signs are free, and family see yours.' : 'A sign for your front path. Signs are free, and family see yours.'}</p><div class="hs-pic sg-pic"><canvas data-sgprev width="384" height="180"></canvas></div>
+        <div class="sec">Style</div><div class="sws">${SG.styles.map((n, i) => `<button class="chip2 ${sg.k === i ? 'on' : ''}" data-hsign="k:${i}">${esc(n)}</button>`).join('')}<button class="chip2 none ${sg.k < 0 ? 'on' : ''}" data-hsign="k:-1">No sign</button></div>
+        <div class="sec">What it says</div><input class="dr-name sg-in" data-sgtext type="text" maxlength="${SG.MAX}" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="${esc(signDefault())}" value="${esc(sg.t)}"${sg.k < 0 ? ' disabled' : ''}><p class="dr-note" data-sgnote>Leave it empty for your name. Up to ${SG.MAX} letters, numbers, spaces and . , ! ? ' &amp; -</p>
+        <div class="sec">Emblem</div><div class="sws">${SG.emblems.map((n, i) => `<button class="chip2 ${i ? '' : 'none '}${sg.e === i ? 'on' : ''}" data-hsign="e:${i}"${sg.k < 0 ? ' disabled' : ''}>${i ? EM[i] + ' ' : ''}${esc(n)}</button>`).join('')}</div>`; }
+    else { const rooms = [['nook', 'Your room', s.nook]]; if (s.nook && s.nook.loft) rooms.push(['loft', 'Your loft', s.nook.loft]); const shelfKeys = away ? NNShops.stock('workshop').filter(it => (it.kind === 'paper' || it.kind === 'flr') && !it.owned) : [];
+      h += `<p class="dr-note">${away ? 'Every look you own. Tap one and it is on your walls or floor when you get home.' : 'Every look you own. The \ud83d\udee0 button indoors has these too, under Room.'}</p>`;
+      for (const [rk, rn, rm] of rooms) { if (!rm) continue; for (const [k, kn] of [['paper', 'walls'], ['flr', 'floor']]) { const ids = Object.keys(s.decor || {}).filter(id => s.decor[id] && D()[id] && D()[id].kind === k);
+        h += `<div class="sec">${rn}: ${kn}</div><div class="hs-grid">${ids.map(id => `<button class="hs-cell ${rm[k] === id ? 'on' : ''}" data-hroom="${rk}:${k}:${id}">${window.NNNook ? NNNook.thumbTag(id, 56) : ''}<span>${esc(D()[id].name)}</span></button>`).join('')}</div>`; } }
+      if (away) h += shelfKeys.length ? `<div class="sec">For sale today</div><div class="shp-grid">${shelfKeys.map(it => card(it.key)).join('')}</div>` : '<p class="dr-note">No new wallpaper or flooring on the floor today. Oakley\u2019s catalogue shows what comes round.</p>'; }
+    return h + '</div>';
+  }
+  function homeClick(e, rerender) {
+    const t = e.target.closest('[data-hcab],[data-hroom],[data-sitem],[data-hsign]'); if (!t || t.disabled) return; const s = X.save, ds = t.dataset;
+    if (ds.hsign) { const [k, v] = ds.hsign.split(':'), SG = X.Wd.SIGN, n = +v | 0, o = SG.clean((s.cabin || {}).sign); if (k === 'k' && n >= -1 && n < SG.styles.length) o.k = n; else if (k === 'e' && n >= 0 && n < SG.emblems.length) o.e = n; else return;
+      clearTimeout(signT); signStore(o); signApply(true); X.AU.sfx('pop'); keepScroll(rerender); signPrev(); return; }
+    if (ds.sitem) { X.AU.sfx('ui'); openItem(ds.sitem, { from: 'room', onClose: () => { if (G.interior && G.interior.kind === 'shop') openHome('workshop', 'room'); } }); return; }
+    if (ds.hcab) { const [k, v] = ds.hcab.split(':'), C = X.Wd.CABIN, n = +v | 0; if (!['wall', 'roof', 'door', 'garden'].includes(k) || n < 0 || n >= (k === 'garden' ? C.gardenN : C[k]).length || (k === 'door' && n >= DOOR_BASE && !porchOn())) return; s.cabin[k] = n; try { X.Wd.myCabin.setStyle(s.cabin); } catch (e2) {} }
+    else { const [rk, k, id] = ds.hroom.split(':'), rm = rk === 'loft' ? s.nook.loft : s.nook, d = D()[id]; if (!rm || !d || d.kind !== k || !(s.decor[id] > 0) || (k !== 'paper' && k !== 'flr')) return; rm[k] = id; if (window.NNNook && NNNook.stepsChanged && inNook() && !G.visiting) try { NNNook.stepsChanged(); } catch (e2) {} }
+    X.AU.sfx('pop'); X.writeSave(); postLater(); keepScroll(rerender); if (window.NNNook) NNNook.paintThumbs($('pBody'));
+  }
+  /* NNShops.openHomeStyle('home' | 'workshop', tab?) */
+  function openHome(at, tab) { if (!X) return false; if (trying) setTry(null); nav = null; dr = null; hs = { at: at === 'workshop' ? 'workshop' : 'home', tab: tab === 'room' || tab === 'sign' ? tab : 'cabin' };
+    X.openPanel(hs.at === 'workshop' ? 'Paint & floors' : 'Paint the cabin', [['cabin', 'Cabin outside'], ['room', 'Walls & floors']].concat(X.Wd.SIGN ? [['sign', 'Sign']] : []), hs.tab, t => { if (hs) hs.tab = t; setTimeout(() => { if (window.NNNook) NNNook.paintThumbs($('pBody')); paintPics(); signPrev(); }, 0); return homeHTML(t); }, homeClick);
+    { const b = $('pBody'); if (b && !b._nnSign) { b._nnSign = 1; b.addEventListener('input', signType); b.addEventListener('change', signType); } }
+    $('panel').classList.add('shop', 'hstyle'); if (hs.at === 'home') { $('panel').classList.add('athome'); const S = X.Wd.SPOTS.nook; if (S && S.door && !G.interior) G.yaw = Math.atan2(S.door.x - S.x, S.door.z - S.z); } X.cur.hstyle = hs.at; X.save.told21 = (X.save.told21 | 0) | 2; return true; }
+  /* the paint pot by your own front door */
+  let pot = null;
+  function potAt() { const S = X.Wd.SPOTS.nook, d = S && S.door; if (!d) return null; const dx = d.x - S.x, dz = d.z - S.z, l = Math.hypot(dx, dz) || 1; return { x: d.x + (dz / l) * 2.9 - (dx / l) * .6, z: d.z - (dx / l) * 2.9 - (dz / l) * .6 }; }
+  function potBuild() { const p = potAt(); if (!p || pot || !T || !X.island) return; const t = tools(), K = t.kit(), { Cy, Bx, Sp } = t; K(Cy(.24, .21, .34, 12), '#c8c8d0', 0, .17, 0)(Cy(.225, .225, .03, 12), '#e8604c', 0, .345, 0)(Bx(.05, .5, .05), '#8a6240', .12, .52, .02, { rz: -.35 })(Bx(.14, .16, .06), '#f6e6b4', .2, .78, .02, { rz: -.35 })(Sp(.07, 6, 5), '#e8604c', .3, .06, .2, { sy: .3 })(Cy(.16, .14, .22, 10), '#c8c8d0', -.42, .11, .12)(Cy(.15, .15, .03, 10), '#5a8fc8', -.42, .225, .12);
+    const g = new T.Group(), m = new T.Mesh(K.geo(), t.lamV); m.castShadow = true; g.add(m); m.scale.setScalar(1.35); const l = X.A.label('Paint', { h: .5, bg: '#f6e6b4', fg: '#4a3526', border: '#4a3526' }); l.position.y = 1.75; g.add(l); g.position.set(p.x, X.Wd.walkH ? X.Wd.walkH(p.x, p.z) : 0, p.z); X.island.add(g); pot = { g, x: p.x, z: p.z, l };
+    try { if (X.Wd.addCollider) X.Wd.addCollider({ x: p.x, z: p.z, r: .45 }); } catch (e) {} }
+  function potInteract() { if (G.interior || !pot || G.area !== 'island') return null; if (Math.hypot(G.px - pot.x, G.pz - pot.z) < 1.5) return { label: 'Paint the cabin', go: () => { X.AU.sfx('ui'); openHome('home', 'cabin'); } }; return null; }
 
   /* ================= start ================= */
   const dbg = { day: null, pools: () => pools(), waits, isleOf, ordinary, rare, cycleOf, state: () => ({ nav, trying, pics: PIC.size }) };
   window.NNShops = {
     shelf, catalogue, item, price, owned, buy, use, visit, news, today, line, picture, roomPicture: roomPic, model, freeModel,
     openItem, openShelf, openCatalogue, waits, dbg, rooms: ROOMS,
+    openDressing: openDress, openHomeStyle: openHome, meCard, meClick, CLOSETS, bagClothes, bagClick, pack, unpack,
     stock(shopId) { const sf = shelf(shopId); return sf ? sf.keys.map(item).filter(Boolean) : []; },
     /* the seen list only ever grows: a union of both sides */
-    merge(out, a, b) { const l = [...new Set([...((a && a.seen) || []), ...((b && b.seen) || [])])].filter(k => typeof k === 'string'); if (l.length) out.seen = l; else delete out.seen; },
-    init(x) {
+    merge(out, a, b) { const l = [...new Set([...((a && a.seen) || []), ...((b && b.seen) || [])])].filter(k => typeof k === 'string'); if (l.length) out.seen = l; else delete out.seen;
+      /* saved outfits: hanger by hanger, the one saved later wins; the "told once" bits are a union */
+      const oa = (a && Array.isArray(a.outfits) && a.outfits) || [], ob = (b && Array.isArray(b.outfits) && b.outfits) || [], okO = o => (o && typeof o === 'object' && o.look && typeof o.look === 'object' ? o : null), O = [];
+      for (let i = 0; i < OUTFITS; i++) { const p = okO(oa[i]), q = okO(ob[i]); O.push(p && q ? ((q.t || 0) > (p.t || 0) ? q : p) : p || q || null); } if (O.some(Boolean)) out.outfits = O; else delete out.outfits;
+      const tl = ((a && a.told21) | 0) | ((b && b.told21) | 0); if (tl) out.told21 = tl; },
+    init(x) { const init = NNShops.init;
       X = x; G = X.G; T = window.THREE; if (!E() || !E().SHOPS) return;
       if (window.NNBuildings && NNBuildings.setTalk) for (const id in E().SHOPS) NNBuildings.setTalk(E().SHOPS[id].keeper, talkOf(id));
       try { addRooms(); } catch (e) { console.error(e); if (window.NNSafe && NNSafe.oops) NNSafe.oops(e, 'shop rooms'); }
+      /* dressing and home style: an old look learns its places, the closet is given, the hooks are set */
+      try { if (X.save.look) X.A.normLook(X.save.look); giveCloset(); } catch (e) { console.error(e); }
+      X.hooks.interact.push(() => { try { return homeInteract() || potInteract(); } catch (e) { return null; } });
+      X.hooks.update.push(dt => { try { if (!pot) potBuild(); homeStep(typeof dt === 'number' ? dt : .016); if (dr && !($('panel').classList.contains('on') && X.cur.dress)) { dr = null; $('panel').classList.remove('dress'); } if (hs && !($('panel').classList.contains('on') && X.cur.hstyle)) { hs = null; $('panel').classList.remove('hstyle', 'athome'); } } catch (e) { if (!init.bad) { init.bad = 1; console.error(e); if (window.NNSafe) NNSafe.errors.push('dressing: ' + e); } } });
+      X.on('roomtap', (cx, cy) => { try { const R = G.interior; if (!inNook() || G.deco || G.view || X.uiOpen() || !R.objs) return; const v = new T.Vector3(); for (const o of R.objs) { if (!o.it || !CLOSETS.includes(o.it.id)) continue; v.set(o.g.position.x, 1.3, o.g.position.z).project(X.cam); if (v.z < 1 && Math.hypot((v.x * .5 + .5) * innerWidth - cx, (-v.y * .5 + .5) * innerHeight - cy) < 60) { if (G.visiting) X.toast('That closet is theirs. Yours is waiting at home.', 2600); else openCloset(o); return; } } } catch (e) {} });
       /* the one thing checked every frame: a sheet that was closed some other way (Esc, the ✕, a tap outside) takes the try-on off and tells whoever asked */
       X.hooks.update.push(() => { if (!nav) return; const p = $('panel'); if (!p.classList.contains('on') || X.cur.shop !== nav.shop || (nav.key ? X.cur.tab !== 'shopitem' : X.cur.tab !== 'shelf' && X.cur.tab !== 'cat')) ended(); });
     }

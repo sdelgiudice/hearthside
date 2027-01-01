@@ -528,7 +528,7 @@
       const b = e.target.closest('[data-swim],[data-give],[data-unsel]'); if (!b) return;
       if (b.dataset.unsel !== undefined) { exSel = null; renderEx(false); return; }
       if (b.dataset.swim) { const id = b.dataset.swim; closeWall(); swim(id); return; }
-      const id = b.dataset.give; if (X.BYID[id]) { const i = bagIdx(id); if (i >= 0) T.give(i, null); } else T.giveCrit(id, null); });
+      const id = b.dataset.give; if (X.BYID[id]) { const i = bagIdx(id); if (i >= 0) T.give(i, null, b); } else T.giveCrit(id, null); });
     /* two fingers (or Ctrl and the wheel) make the tiles bigger or smaller */
     let pd = 0, pt = 0; const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     grid.addEventListener('touchstart', e => { if (e.touches.length === 2) { pd = dist(e); pt = exTs; } }, { passive: true });
@@ -548,7 +548,7 @@
     if (on) { const by = (d.by[id] || []).map(n => { const q = ppl.find(p => p.name === n); return `<span class="aqx-by"><i style="background:${q ? q.col : '#888'}">${q ? q.ch : '?'}</i>${esc(n)}</span>`; }).join(' ');
       return `${pic}<div class="aqx-tx"><b>${gold ? '✨ Golden ' : ''}${esc(f.name)}${fresh.has(id) ? ' <span class="aqx-new">NEW</span>' : ''}</b><small class="rar${f.rarity}t">${stars(f.rarity)} ${X.RAR[f.rarity - 1]}</small><p>Given by ${by}<br>${where}${size}</p><button class="btn p" data-swim="${id}">🐟 See it swim</button></div>${x}`; }
     const have = fish ? bagIdx(id) >= 0 : !!(X.save.pack && X.save.pack[id]);
-    return `${pic}<div class="aqx-tx"><b>${esc(f.name)}</b><small class="rar${f.rarity}t">${stars(f.rarity)} ${X.RAR[f.rarity - 1]}</small><p><b>The family still needs this one.</b> ${have ? `You have one in your ${fish ? 'bag' : 'pockets'} right now!` : 'You have found it before, so you know where to look.'}<br>${where}${size}</p>${have ? `<button class="btn p" data-give="${id}">🎁 Give it to the family</button>` : ''}</div>${x}`;
+    return `${pic}<div class="aqx-tx"><b>${esc(f.name)}</b><small class="rar${f.rarity}t">${stars(f.rarity)} ${X.RAR[f.rarity - 1]}</small><p><b>The family still needs this one.</b> ${have ? `You have one in your bag right now!` : 'You have found it before, so you know where to look.'}<br>${where}${size}</p>${have ? `<button class="btn p" data-give="${id}">🎁 Give it to the family</button>` : ''}</div>${x}`;
   }
   function renderEx(full) {
     if (!ex || !ex.classList.contains('on')) return; const d = fam(), ppl = people(), order = wallOrder(), grid = $('aqxG');

@@ -44,18 +44,23 @@
     s.shells = to; s.econ = 1; s.reset = { v: 1, at: Date.now(), was, to, told: 0 };
     X.emit('bank', 'reset', was); X.writeSave(true); return true;
   }
-  /* Penny's apology: honest about the old amount, said once */
+  /* Penny's words about the recount: honest about the old amount, said once by herself and readable again at the bank.
+     Somebody who had more than the new purse lost shells and gets the apology. Somebody who had less (or exactly the
+     same) lost nothing: their purse was topped up, and she says that instead of being sorry for a gift. */
   function sorryText() {
     const r = rec() || {}, was = whole(r.was), to = whole(r.to == null ? startPurse() : r.to);
+    if (was <= to) return `Good news from my ledgers, and I have checked my sums three times.\n\nWhen the new shops, the bank and the family projects opened, every shell on the island was recounted, and everyone starts again from the same purse of 🐚 ${fmt(to)}. ${was === to ? `You had exactly 🐚 ${fmt(was)} already, so nothing changed for you at all.` : `You had 🐚 ${fmt(was)}, so I have topped your purse up by 🐚 ${fmt(to - was)}. Nothing was taken from you.`}\n\nEverything you own is exactly as you left it: your gear, clothes, furniture, home and collections.`;
     return `Oh dear. I owe you an apology, and I have checked my sums three times.\n\nWhen the new shops, the bank and the family projects opened, every shell on the island was recounted. ${was > 0 ? `Your 🐚 ${fmt(was)} ${was === 1 ? 'has' : 'have'} gone back into the island\u2019s purse, and everyone` : 'Everyone'} starts again from the same purse of 🐚 ${fmt(to)}. It is for the good of the island\u2019s economy.\n\nEverything you own is exactly as you left it: your gear, clothes, furniture, home and collections. I am truly sorry.`;
   }
+  const okWord = () => { const r = rec() || {}; return whole(r.was) <= whole(r.to == null ? startPurse() : r.to) ? 'Thank you, Penny' : 'I understand'; };
+  const recounted = () => { const r = rec(); return !!(r && r.at > 0); };
   const owesSorry = () => { const r = rec(); return !!(r && r.at > 0 && !r.told); };
   const saidSorry = () => { const r = rec(); if (r && !r.told) { r.told = 1; X.writeSave(true); } };
   /* shown as a dialog when the player is free to read it: on the open island, after the welcome, nothing else up */
   function tell() {
     if (!owesSorry() || !G.started || G.area !== 'island' || G.interior || G.fish || G.aim || G.guide || X.uiOpen() || !X.welcomed()) return false;
     saidSorry(); sfx('chime');
-    X.say(PENNY, sorryText(), [{ t: 'I understand', p: true }]); return true;
+    X.say(PENNY, sorryText(), [{ t: okWord(), p: true }]); return true;
   }
 
   /* ---------- interest ---------- */
@@ -109,7 +114,8 @@
     return `<div class="bk-two"><div class="bk-bal"><small>In your pocket</small><b>🐚 ${fmt(s.shells)}</b></div><div class="bk-bal sav"><small>In savings</small><b>🐚 ${fmt(b.sav)}</b></div></div>
       <div class="bk-act half"><b>Put in</b><div class="bk-amts">${chips('put', whole(s.shells), [100, 1000, 10000], 'All') || '<span class="bk-none">Your pocket is empty.</span>'}</div></div>
       <div class="bk-act half"><b>Take out</b><div class="bk-amts">${chips('take', b.sav, [100, 1000, 10000], 'All') || '<span class="bk-none">Nothing in savings yet.</span>'}</div></div>
-      <p class="bk-note">${b.sav > 0 ? `Savings grow a little each day${day > 0 ? `: about 🐚 ${fmt(day)} a day just now` : ' once there is a bit more in them'}. ` : 'Shells in savings grow a little each day. '}Shops can take what they need from savings, so there is no need to carry everything.</p>`;
+      <p class="bk-note">${b.sav > 0 ? `Savings grow a little each day${day > 0 ? `: about 🐚 ${fmt(day)} a day just now` : ' once there is a bit more in them'}. ` : 'Shells in savings grow a little each day. '}Shops can take what they need from savings, so there is no need to carry everything.</p>` +
+      (recounted() ? '<div class="bk-act"><b>What happened to my shells?</b><div class="bk-amts"><button class="btn" data-why>Ask Penny about the recount</button></div></div>' : '');
   }
   function homeHTML() {
     const b = bk(), s = sv(), owed = loan(), of = Math.max(owed, whole(b.of)), share = +b.share || 0, opts = E().HOME_SHARE || [0, .1, .25, .5];
@@ -131,7 +137,8 @@
     ensure(); if (!bk()) { X.say(PENNY, 'Your savings book is nearly ready. Come back in a little while.'); return; }
     const tab = row === 'home' || row === 'give' ? row : 'savings';
     X.openPanel('Shell Bank', [['savings', 'Savings'], ['home', 'Home book'], ['give', 'Give to the island']], tab, t => `<div class="bk">${t === 'home' ? homeHTML() : t === 'give' ? giveHTML() : savingsHTML()}</div>`, (e, rerender) => {
-      const b = e.target.closest('[data-put],[data-take],[data-payp],[data-pays],[data-share],[data-give]'); if (!b || b.disabled) return; const ds = b.dataset;
+      const b = e.target.closest('[data-put],[data-take],[data-payp],[data-pays],[data-share],[data-give],[data-why]'); if (!b || b.disabled) return; const ds = b.dataset;
+      if (ds.why !== undefined) { sfx('ui'); saidSorry(); X.say(PENNY, sorryText(), [{ t: okWord(), p: true }]); return; }
       if (ds.put) { if (!X.wallet.move(+ds.put, 'savings')) return; sfx('coin'); }
       else if (ds.take) { if (!X.wallet.move(+ds.take, 'pocket')) return; sfx('coin'); }
       else if (ds.payp || ds.pays) { const n = payLoan(+(ds.payp || ds.pays), ds.payp ? 'pocket' : 'savings'); if (!n) return; if (loan() <= 0) { sfx('rare'); X.toast('🏡 Your home book is clear! Oakley can start the next step.', 3600); } else sfx('coin'); }
@@ -143,7 +150,7 @@
   /* what Penny says and offers when you talk to her (buildings.js keeps her on the island; NNBuildings.setTalk) */
   function pennyTalk() {
     if (!X.welcomed()) return null; ensure();
-    if (owesSorry()) { saidSorry(); return { line: sorryText(), buttons: [{ t: 'I understand', p: true }] }; }   // she says it herself if you reach her first
+    if (owesSorry()) { saidSorry(); return { line: sorryText(), buttons: [{ t: okWord(), p: true }] }; }   // she says it herself if you reach her first
     let i = Math.floor(Math.random() * LINES.length); if (i === lastLine) i = (i + 1) % LINES.length; lastLine = i;
     const owed = loan(), line = owed > 0 ? `${LINES[i]} Your home book has 🐚 ${fmt(owed)} left on it, whenever it suits.` : LINES[i];
     return { line, buttons: [{ t: 'Savings', p: true, go: () => open('savings') }, { t: 'Home book', go: () => open('home') }, { t: 'Give', go: () => open('give') }] };

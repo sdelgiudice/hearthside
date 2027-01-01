@@ -206,12 +206,12 @@
     if (helpOnly || save.haulRun === r.key) { X.toast(`🥅 You helped ${X.esc(name)} haul the net!`, 4200); return; }
     save.haulRun = r.key; const f = r.f, n = HAUL_MIN + Math.floor(Math.random() * (HAUL_MAX - HAUL_MIN + 1)), now = Date.now(); let kept = 0, sold = 0, extra = '';
     for (let i = 0; i < n; i++) { const cm = X.rollSize(f);
-      if (save.bag.length < X.BAG_MAX) { save.bag.push({ f: f.id, cm }); kept++; const j = save.journal[f.id];
+      if (X.bagFree() > 0) { save.bag.push({ f: f.id, cm }); kept++; const j = save.journal[f.id];
         save.journal[f.id] = j ? Object.assign(j, { n: j.n + 1, best: Math.max(j.best, cm), small: Math.min(j.small || j.best, cm), last: now }) : { n: 1, best: cm, small: cm, first: now, last: now }; save.stats.caught++; }
       else sold += X.sellBase ? X.sellBase(f.id) : f.price; }
     sold = Math.round(sold); X.wallet.earn(sold, 'sell'); const roll = Math.random();
     if (roll < HAUL_CHARM && window.NNTackle && NNTackle.giveCharm) { let c = null; try { c = NNTackle.giveCharm(); } catch (e) {} if (c) extra = ` And tangled in the net: a rod charm, the ${c}!`; }
-    else if (roll < HAUL_CHARM + HAUL_RARE && save.bag.length < X.BAG_MAX) { const rares = X.FISH.filter(o => (o.water === 'river' || o.water === 'mouth') && o.rarity === 3 && o.rod <= save.rod && X.isOut(o)), o = rares[Math.floor(Math.random() * rares.length)];
+    else if (roll < HAUL_CHARM + HAUL_RARE && X.bagFree() > 0) { const rares = X.FISH.filter(o => (o.water === 'river' || o.water === 'mouth') && o.rarity === 3 && o.rod <= save.rod && X.isOut(o)), o = rares[Math.floor(Math.random() * rares.length)];
       if (o) { const cm = X.rollSize(o), j = save.journal[o.id]; save.bag.push({ f: o.id, cm }); save.journal[o.id] = j ? Object.assign(j, { n: j.n + 1, best: Math.max(j.best, cm), small: Math.min(j.small || j.best, cm), last: now }) : { n: 1, best: cm, small: cm, first: now, last: now }; save.stats.caught++; extra = ` And something special came up with them: a ${o.name}!`; } }
     X.writeSave(); X.AU.sfx('rare'); if (X.buzz) X.buzz([30, 60, 30]);
     X.say('The shared net', `You and ${name} hauled the net together! ${n} ${f.name}${kept ? `: ${kept} in your bag` : ''}${sold ? `${kept ? ', and' : ':'} ${n - kept} sold to Barnaby for 🐚 ${sold.toLocaleString()} because your bag is full` : ''}.${extra}`, [{ t: 'Hooray!', p: true }]);

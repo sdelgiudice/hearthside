@@ -262,9 +262,19 @@
     if (np || nm) { try { X.writeSave(); } catch (e) {} if (np) setTimeout(() => X.toast('Your crab pots drifted with the tide. They are marked on the map.', 4600), 5000); if (nm) setTimeout(() => X.toast('The island grew, so your treasure maps were redrawn. Each ❌ is on your map.', 4600), np ? 10500 : 5000); }
     return { pots: np, maps: nm };
   }
+  /* The Fallen Star (a glowing piece for the nook) is given once, when STAR_GIFT star pieces have been picked up in all.
+     save.gifts.fallenStar marks it; somebody who already had that many gets it the next time they play. */
+  const STAR_GIFT = 3;
+  const starCount = () => { let n = 0; for (const id in save.finds) { const f = X.FINDS[id]; if (f && f.where === 'star') n += Math.max(0, Math.floor(+save.finds[id].n) || 0); } return n; };
+  function starGift(wait) { if (!save.gifts || save.gifts.fallenStar || starCount() < STAR_GIFT || !(window.NN_DECORINFO && NN_DECORINFO.byId.o_star)) return false; save.gifts.fallenStar = 1;
+    X.giveDecor('o_star', 1, true); setTimeout(() => { try { X.AU.sfx('rare'); } catch (e) {} X.toast('🌠 Three star pieces found! One of them is still glowing: a Fallen Star for your nook.', 5200); }, wait || 0); return true; }
+  /* The bag (game.js X.bagRoom): a find needs a free slot unless its kind already has a stack with room. When there is
+     none the thing is simply left where it is, with a kind line; nothing is ever thrown away. */
+  function noRoom(f, stays, what) { if (!f || !X.bagRoom || X.bagRoom(f.id)) return false; X.toast(`Your bag is full, so ${save.finds[f.id] ? 'the ' + f.name : what || 'it'} ${stays}. Make some room and come back for it.`, 3400); try { X.AU.sfx('escape'); } catch (e) {} return true; }
   function got(f, quiet) {
     const j = save.finds[f.id], first = !j; save.finds[f.id] = { n: (j ? j.n : 0) + 1, first: j ? j.first : Date.now() }; save.pack[f.id] = (save.pack[f.id] || 0) + 1;
-    if (f.where === 'star' && !save.wear.includes('hat:star')) { save.wear.push('hat:star'); setTimeout(() => X.toast('⭐ A Star Clip is in your wardrobe!', 3500), 2600); }
+    if (f.where === 'star' && !save.wear.includes('hat:star')) { save.wear.push('hat:star'); setTimeout(() => X.toast('⭐ A Star Clip is waiting in your closet!', 3500), 2600); }
+    if (f.where === 'star') starGift(5200);
     X.writeSave(); X.emit('foundme', f); if (window.ONLINE) ONLINE.event('find', { find: f, first, count: count() });
     if (f.rarity >= 3 && X.NET) X.NET.event('found', { id: f.id }); X.requestsCheck(f.id);
     if (!quiet) card(f, first); return first;
@@ -287,15 +297,17 @@
   /* ---------- bottles, maps and digging ---------- */
   function openBottle(b) {
     if (!b || !bottles.includes(b)) return; for (const o of bottles) free(o.s); bottles = []; save.bottleDay = b.day; const r = rng(b.seed), note0 = NOTES[Math.floor(r() * NOTES.length)], note = note0; X.AU.sfx('pop');
-    const p = save.maps.length < 3 && r() < .65 ? mapSpot(b.x, b.z, r) : null;
+    const p = save.maps.length < 3 && (!X.bagFree || X.bagFree() > 0) && r() < .65 ? mapSpot(b.x, b.z, r) : null;   // a map takes a slot in the bag: with none free the bottle holds shells instead
     if (p) { save.maps.push({ x: +p[0].toFixed(1), z: +p[1].toFixed(1) }); digs(); X.writeSave();
       X.say('Message in a bottle', `${note}\n\n🗺️ There's a treasure map rolled up inside! An ❌ is now on your map (press M).`, [{ t: 'Ooh!', p: true }]); }
     else { const sh = 60 + Math.floor(r() * 10) * 20, note = /map|the X/.test(note0) ? NOTES[0] : note0; X.wallet.earn(sh, 'find'); save.bait += 2; X.writeSave(); X.say('Message in a bottle', `${note}\n\nTucked inside: 🐚 ${sh} and a pinch of bait.`, [{ t: 'Lovely', p: true }]); }
   }
   function digs() { for (const m of digMeshes) X.island.remove(m); digMeshes = save.maps.map(p => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshBasicMaterial({ map: xTex, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.set(p.x, Wd.H(p.x, p.z) + .06, p.z); m.renderOrder = 2; X.island.add(m); return m; }); }
   function dig(i) {
-    const p = save.maps[i]; save.maps.splice(i, 1); digs(); X.AU.sfx('splash'); X.buzz([30, 30, 60]);
-    const f = weighted(LIST.filter(x => x.where === 'dig'), Math.random(), 1.6), sh = 50 + Math.floor(Math.random() * 11) * 20; X.wallet.earn(sh, 'find');
+    const p = save.maps[i]; if (!p) return;
+    const f = weighted(LIST.filter(x => x.where === 'dig'), X.hash32(Math.round(p.x * 31 + p.z * 17) * 7 + 3), 1.6); if (X.bagFree && X.bagFree() < 0 && noRoom(f, 'stays buried', 'the treasure')) return;   // the map's own slot is freed by digging, so the treasure always fits unless the bag is over-full; what lies under an X is settled by the map, so it can wait
+    save.maps.splice(i, 1); digs(); X.AU.sfx('splash'); X.buzz([30, 30, 60]);
+    const sh = 50 + Math.floor(Math.random() * 11) * 20; X.wallet.earn(sh, 'find');
     const ex = (window.NN_DECOR || []).filter(d => d.src === 'treasure' && !save.decor[d.id]);
     got(f, true); card(f, save.finds[f.id].n === 1, { after: () => { X.toast(`Also in the chest: 🐚 ${sh}`, 2600); if (ex.length && Math.random() < .4) setTimeout(() => X.giveDecor(ex[Math.floor(Math.random() * ex.length)].id), 1800); } });
   }
@@ -316,7 +328,7 @@
      Tuning: speeds in startMove; REST, MOVING, SPOOKS, HOPS, PERCH, OUT_T below are by rarity 1..5. */
   const SIDE = { bee: 1, cricket: 1, snail: 1, caterpillar: 1, hopper: 1, slug: 1, mantis: 1, flea: 1 };
   const SLOW = { snail: 1, hide: 1, rustle: 1 }, GND = { crawl: 1, snail: 1, hop: 1, hide: 1, rustle: 1 };
-  const MAX_LIVE = 1, MAX_SLOW = 1, MAX_ALL = 2, NUDGE_R = 2.2, CLIMB_REACH = 2.05, PROP_SEED = 6161;
+  const MAX_LIVE = 1, MAX_SLOW = 1, MAX_ALL = 1, NUDGE_R = 2.2, CLIMB_REACH = 2.05, PROP_SEED = 6161;
   const REST = [2.6, 2.2, 1.7, 1.3, 1.0], MOVING = [.1, .18, .25, .3, .35], SPOOKS = [4, 3, 3, 2, 2], HOPS = [2, 3, 4, 5, 6], PERCH = [6, 5, 3.6, 2.8, 2.2], OUT_T = [5, 4.2, 3.4, 2.8, 2.3];
   const WHY = { high: 'Too high to reach. Wait for it to climb down.', far: 'It is round the far side of the trunk. Wait, or tiptoe round.', tuck: 'It has tucked itself in. Keep still a moment.', air: 'Wait for it to come down.' };
   const MOVE_SAY = { crawl: 'It walks about in little runs. Get ahead of it, or wait for it to pause.', snail: 'Slow and shy: rush it and it tucks itself in for a while.', climb: 'It climbs up, down and round the trunk. Wait until it is low and on your side.',
@@ -506,7 +518,7 @@
      camera is, a ring on the ground shows where it is (white, green when your net can reach, orange when it is
      getting nervous), a ❗ pops up before it flees so you have time to slow down, the camera leans in when one is
      close, and near a bug you tiptoe by yourself. Jumpy bugs notice you from further off than the tiptoe zone. */
-  const REACH_B = 2.6, TIP_R = 3.2, WALK_BUG = 30, BUG_SAVED = 1.5, BUG_GAP = [9, 18], BUG_AT = [10, 26]; let bugFrom = null, bugCred = 0;
+  const REACH_B = 2.6, TIP_R = 3.2, WALK_BUG = 70, BUG_SAVED = 1, BUG_GAP = [25, 50], BUG_AT = [10, 26]; let bugFrom = null, bugCred = 0;
   /* Running (game.js: G.running is true while the run button is on and you are moving) is the quick way about, and the
      price is that it startles things. A runner within RUN_R (a little more for rarer bugs) makes a bug nervous at once;
      fright builds faster the nearer you are and at RUN_FR it is gone for good, each kind in its own way. Hidden bugs
@@ -557,7 +569,7 @@
   function updateBugs(dt, c) {
     if (G.area !== 'island') { bugFrom = null; G.netOut = false; G.tiptoe = false; G.bugHint = ''; G.bugK = focusK = 0; return; }
     // like fish, new bugs only turn up as you walk (not run): one for every WALK_BUG steps, up to BUG_SAVED saved up (arriving somewhere gives one)
-    { const mv = bugFrom ? Math.hypot(G.px - bugFrom.x, G.pz - bugFrom.z) : 99; bugFrom = { x: G.px, z: G.pz }; bugCred = mv > 6 ? Math.max(bugCred, 1) : G.running ? bugCred : Math.min(BUG_SAVED, bugCred + mv / WALK_BUG); }
+    { const mv = bugFrom ? Math.hypot(G.px - bugFrom.x, G.pz - bugFrom.z) : 99; bugFrom = { x: G.px, z: G.pz }; bugCred = mv > 6 ? Math.max(bugCred, .5) : G.running ? bugCred : Math.min(BUG_SAVED, bugCred + mv / WALK_BUG); }
     /* one lively bug at a time, and at most one slow or hidden one beside it (snails, hiders, rustlers; a swarm is one lively bug); a slow one costs half a walking credit */
     if ((bugT -= dt) < 0) { bugT = 1; let nS = 0; for (const b of bugs) if (SLOW[b.mv]) nS++; const nL = bugs.length - nS, mode = nL < MAX_LIVE ? (nS < MAX_SLOW ? 0 : 1) : (nS < MAX_SLOW ? 2 : -1);
       if (bugs.length < MAX_ALL && mode >= 0 && bugCred >= .5 && !G.running) { const nb = spawnBug(c, null, mode, bugCred); if (nb) { bugCred -= SLOW[nb.mv] ? .5 : 1; bugT = BUG_GAP[0] + Math.random() * (BUG_GAP[1] - BUG_GAP[0]); } } }   // a bug is a small event: one now and then (owner: 1 or 2 near you)
@@ -591,6 +603,7 @@
     G.bugHint = near && free ? (near.alert > .05 ? (near.mv === 'hop' ? 'It is about to hop!' : 'Shh… slow down!') : near.mv ? hintFor(near, nd) : nd < REACH_B ? (X.TOUCH ? 'Tap the bug or press Net!' : 'Press Net! (E)') : 'A bug! Walk up until its ring turns green.') : '';
   }
   function swing(b) {
+    if (noRoom(b.f, 'is left in peace')) return;
     X.me.userData.swing = 1; X.AU.sfx('cast'); G.ry = Math.atan2(b.x - G.px, b.z - G.pz);
     setTimeout(() => { if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
       if (b.off || b.hid) { X.toast('Swish! ' + (WHY[b.why] || 'Not just yet.'), 2400); return; }
@@ -629,9 +642,10 @@
   function pullPot(i) {
     const p = save.pots[i], left = POT_MS - (Date.now() - p.t);
     if (left > 0) { X.say('Crab pot', `Nothing yet. Give it about ${Math.ceil(left / 60000)} more minute${left > 60000 ? 's' : ''}.`, [{ t: 'Leave it', p: true }, { t: 'Take the pot back', go: () => { save.pots.splice(i, 1); pots(); X.writeSave(); } }]); return; }
-    save.pots.splice(i, 1); pots(); X.AU.sfx('splash');
     const salt = ['sea', 'pier', 'reef', 'deep', 'cave', 'open'].includes(p.w), both = p.w === 'mouth', list = potOwn(p.w, LIST.filter(f => (f.where === 'pot_salt' && (salt || both)) || (f.where === 'pot_fresh' && (!salt || both)) || f.where === 'pot_' + p.w).filter(f => out(f, G.clock)));
-    const f = weighted(list.length ? list : LIST.filter(x => x.where === (salt ? 'pot_salt' : 'pot_fresh')), Math.random(), 1.3); if (!f) { X.toast('Empty! Try another spot.'); return; }
+    const f = weighted(list.length ? list : LIST.filter(x => x.where === (salt ? 'pot_salt' : 'pot_fresh')), X.hash32(Math.floor(p.t / 1000) % 1000003 + (G.clock ? G.clock.day * 4 + X.PARTS.indexOf(G.clock.part) : 0) * 13), 1.3);   // settled by the pot and the part of the day, so a full bag cannot be used to pull again for something better
+    if (f && noRoom(f, 'stays in the pot, safe in the water', 'whatever is inside')) return;
+    save.pots.splice(i, 1); pots(); X.AU.sfx('splash'); if (!f) { X.writeSave(); X.toast('Empty! Try another spot.'); return; }
     const first = got(f, true); card(f, first, { release: true, after: () => { if (Math.random() < .35) { save.bait += 2; X.writeSave(); X.toast('A few wrigglers came up with it: +2 bait.'); } } });
   }
 
@@ -739,8 +753,8 @@
     if (o.f) { o.shown = true; o.s.visible = true; if (SIDLES.test(o.f.art.shape)) sidle(o); }
     else { save.picked.ids.push(o.id); save.bait += 1; X.writeSave(); X.toast('Only a few sandhoppers under this one: +1 bait.', 2800); }
   }
-  function pickC(o) { o.taken = true; for (const k of ['s', 'halo']) if (o[k]) { X.island.remove(o[k]); o[k].material.dispose(); o[k] = null; } if (o.pile) o.shown = false; else crits = crits.filter(q => q !== o); save.picked.ids.push(o.id); got(o.f); }
-  function pickItem(it) { free(it.s); items = items.filter(o => o !== it); save.picked.ids.push(it.id); got(it.f); }
+  function pickC(o) { if (noRoom(o.f, 'stays where it is')) return; o.taken = true; for (const k of ['s', 'halo']) if (o[k]) { X.island.remove(o[k]); o[k].material.dispose(); o[k] = null; } if (o.pile) o.shown = false; else crits = crits.filter(q => q !== o); save.picked.ids.push(o.id); got(o.f); }
+  function pickItem(it) { if (noRoom(it.f, 'stays where it is')) return; free(it.s); items = items.filter(o => o !== it); save.picked.ids.push(it.id); got(it.f); }
   /* what the button does for a creature. Since pass 19 a sea creature is not simply picked up: the lively ones take a
      hand line and the still ones gentle hands (tpStart). Until the welcome is over it is still a plain pick-up. */
   function actC(o, isItem) {
@@ -1016,6 +1030,7 @@
   /* stretch a unit rod from a to b: returns the length, leaves the turn in kit.Q */
   function tpAim(a, b) { const K = kit, L = Math.max(.001, a.distanceTo(b)); K.d.copy(b).sub(a).divideScalar(L); K.Q.setFromUnitVectors(K.UP, K.d); return L; }
   function tpStart(o, isItem) {
+    if (noRoom(o.f, 'stays where it is')) return;
     if (tp || G.fish || X.uiOpen() || !o || !o.s || G.area !== 'island') return;
     const f = o.f, line = tpKind(f) === 'line', n0 = critsFound(), easy = n0 < 3, rushed = !!(o.ranT && G.t - o.ranT < 8), calm = !rushed && !(o.rushT && G.t - o.rushT < 6) && !(o.runs > 0);
     const bait = line && save.bait > 0; if (bait) save.bait--;
@@ -1164,6 +1179,7 @@
       X = x; G = X.G; Wd = X.Wd; save = X.save; if (!LIST.length || !window.NNFindArt) return;
       textures(); buoyGeo = new THREE.SphereGeometry(.2, 12, 8); buildKeep(); buildAnchors(); try { buildProps(); } catch (e) { propM = {}; } try { initC(); } catch (e) { console.error(e); } try { reseat(); } catch (e) { console.error(e); } pots(); digs();
       X.menuTabs.push({ k: 'finds', n: 'Finds', tab: 'coll', chip: 'Finds', order: 20, render: journalHTML, click(e, rerender) { const c = e.target.closest('[data-fj]'); if (c) detail(c.dataset.fj, rerender); } });
+      X.on('ready', () => { const go = () => { if (!G.started) { setTimeout(go, 4000); return; } try { save = X.save; if (starGift()) X.writeSave(); } catch (e) { console.error(e); } }; setTimeout(go, 7000); });
       X.hooks.update.push((dt, c) => {
         save = X.save; tend(dt, c);
         for (const it of items) { it.s.position.y = it.y + Math.sin(G.t * 2 + it.t0) * .05; }

@@ -609,7 +609,7 @@
       ['angler', '#1f1a30', '#8affea', '#4a3a6a', 'spots', true],
       'Far below the lighthouse it keeps a small green light of its own, and never lets it go out.'),
     /* -- Sea Cave (5) -- */
-    F('dripcurl_seapony', 'Dripcurl Seapony', 'cave', ALL, ['day', 'night'], null, 1, [6, 13], 1, 1, 95, 0,
+    F('dripcurl_seapony', 'Dripcurl Seapony', 'cave', ALL, ['day', 'evening', 'night'], null, 1, [6, 13], 1, 1, 95, 0,
       ['horse', '#c8c0d8', '#ffffff', '#8a80b0', 'gradient'],
       'It hooks its tail round a stalagmite and counts the drips until it falls asleep.'),
     F('quartz_scuttler', 'Quartz Scuttler', 'cave', ALL, ['morning', 'day'], null, 1, [14, 28], 2, 2, 100, 0,
@@ -618,7 +618,7 @@
     F('grotto_glowsquid', 'Grotto Glowsquid', 'cave', ALL, ['day', 'evening'], null, 2, [15, 30], 2, 3, 310, 0,
       ['squid', '#2a3a6a', '#6af2e0', '#3a5a9a', 'spots', true],
       'Its spots blink on one at a time, like somebody lighting candles along the cave wall.'),
-    F('amethyst_boxfin', 'Amethyst Boxfin', 'cave', [1, 2, 3], ['day', 'night'], null, 3, [16, 30], 2, 4, 700, 1,
+    F('amethyst_boxfin', 'Amethyst Boxfin', 'cave', [1, 2, 3], ['morning', 'day', 'night'], null, 3, [16, 30], 2, 4, 700, 1,
       ['box', '#8a5ad0', '#e8d0ff', '#5a3a9a', 'scales', true],
       'It looks so much like a cut gem that Odalie had to be told, twice, that it was a fish.'),
     F('stillpool_streamer', 'Stillpool Streamer', 'cave', [0, 3], ['night', 'morning'], null, 4, [120, 220], 4, 7, 2400, 2,

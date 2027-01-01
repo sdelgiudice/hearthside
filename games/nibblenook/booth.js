@@ -338,7 +338,7 @@
       for (const d of D) { const k = Math.hypot(d.x - G.px, d.z - G.pz); if (k < bd) { bd = k; best = d; } } return best ? `The player is in or near ${best.label}.` : ''; });
     add(() => { const R = X.RODS, own = (s.rods || [0]).map(i => R[i] && R[i].name).filter(Boolean); return `Rod in use: ${R[s.rod | 0].name}. Rods owned: ${own.join(', ') || R[0].name}.`; });
     add(() => `Kinds of fish caught: ${Object.keys(s.journal || {}).length} of ${X.FISH.length}. Kinds of finds (bugs, shells, sea creatures, treasures) found: ${Object.keys(s.finds || {}).length} of ${Object.keys(X.FINDS).length}. Given to the museum: ${(s.museum || []).length + (s.museumF || []).length}. Fish caught in all: ${num(soft(() => s.stats.caught, 0))}.`);
-    add(() => `In the bag: ${(s.bag || []).length} of ${X.BAG_MAX} fish, ${num(s.bait)} bait.`);
+    add(() => `In the bag: ${(s.bag || []).length} fish${(s.packed || []).length ? ' and ' + s.packed.length + ' packed clothes' : ''}, of ${X.BAG_MAX} places; ${num(s.bait)} bait.`);
     add(() => { const owe = soft(() => NNBank.loan(), 0) || 0; return `Shells in pocket: ${num(soft(() => X.wallet.pocket(), s.shells))}. Savings at the bank: ${num(soft(() => X.wallet.savings(), 0))}. ${owe > 0 ? 'Still owed in the home book: ' + num(owe) + ' shells.' : 'Nothing is owed in the home book.'}`; });
     add(() => { const h = NNHome.next(); return h ? `Next step for the home: ${h.name}, ${num(h.price)} shells${h.ready ? '' : ' (it opens once the home book is clear)'}.` : 'Every step of the home is built.'; });
     add(() => { const p = NNProjects.current(); if (!p) return ''; const ls = (p.lines || []).map(l => `${num(l.have)} of ${num(l.n)} ${l.name}`);

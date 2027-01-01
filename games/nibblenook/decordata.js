@@ -62,7 +62,7 @@
   O('o_lighthouse', 'Tiny Lighthouse', 550, 2, 'shop', { glow: true }, 'Its little lamp guides lost minnows home.');
   O('o_anchor', 'Lost Anchor', 280, 2, 'shop', {}, 'Some boat is surely still looking for this.');
   O('o_stonehead', 'Sleepy Stone Face', 1200, 2, 'treasure', {}, 'An old carved face, dozing peacefully under the moss.');
-  O('o_star', 'Fallen Star', 2000, 1, 'event', { glow: true }, 'It fell from the sky one special night and still glows softly.');
+  O('o_star', 'Fallen Star', 2000, 1, 'event', { glow: true }, 'It fell from the sky one special night and still glows softly. Yours when you have picked up three star pieces on meteor nights.');
   O('o_crystal', 'Glow Crystals', 1500, 1, 'treasure', { glow: true }, 'Crystals that shimmer like a night-light for your fish.');
   O('o_goldfish', 'Golden Minnow Idol', 3000, 1, 'gold', { glow: true }, 'A gleaming golden minnow, for those with golden luck.');
 
@@ -116,7 +116,7 @@
   F('f_bench', 'Dock Bench', 2, 1, 200, 'shop', {}, 'A bench built from old pier planks, with room for two.');
   F('f_rodrack', 'Rod Rack', 1.5, 0.5, 240, 'shop', {}, 'Keeps your rods tidy and ready for the morning.');
   F('f_globe', 'Island Globe', 1, 1, 480, 'shop', {}, 'A globe of a world that is mostly sea and tiny islands.');
-  F('f_telescope', 'Star Telescope', 1, 1, 1500, 'event', {}, 'For watching shooting stars on special nights.');
+  F('f_telescope', 'Star Telescope', 1, 1, 1500, 'event', {}, 'For watching shooting stars on special nights. Cosimo the star-catcher leaves it with you the first time you help him on a meteor night.');
   F('f_fountain', 'Shell Fountain', 2, 2, 2400, 'shop', {}, 'Water trickles from shell to shell with a happy burble.');
   F('f_trophy_gold', 'Golden Derby Cup', 1, 1, 3000, 'derby', {}, 'First place in the fishing derby. Well done, champion!');
   F('f_trophy_silver', 'Silver Derby Cup', 1, 1, 1500, 'derby', {}, 'Second place in the fishing derby. So very close!');
@@ -263,6 +263,8 @@
   F('f_desk', 'Letter Desk', 2, 1, 480, 'shop', X({}), 'Four pigeonholes, a pot of pencils and a letter half written.');
   F('f_bunk', 'Bunk Beds', 2.5, 3.5, 950, 'shop', X({}, { spot: 'loft' }), 'Two beds, one ladder, and a bear who has bagged the top one.');
   F('f_wardrobe', 'Painted Wardrobe', 2, 1, 680, 'shop', X({}), 'Sea-green doors with a star on each, and a hat box on top.');
+  F('f_closet', 'Plain Closet', 1.5, 1, 60, 'start', {}, 'Pine doors, a brass knob on each, and a sleeve that never quite shuts in. Open it to change your clothes.');
+  F('f_storechest', 'Storage Chest', 1.5, 1, 60, 'start', {}, 'A broad sea chest with brass corners that never seems to fill. Open it to keep fish and finds safe at home.');
   F('f_drawers', 'Sweetshop Drawers', 1.5, 1, 420, 'shop', X({}), 'Three drawers in three sweet colours, with flowers and a picture on top.');
   F('f_rug_wave', 'Wave Rug', 3, 2, 260, 'shop', X({}, { solid: false }), 'Row upon row of little waves with foamy tops.');
   F('f_toy_horse', 'Rocking Seahorse', 1.5, 1, 480, 'shop', X({}), 'A sea-green seahorse on rockers. Hold on to the handles.');

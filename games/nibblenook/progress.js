@@ -168,7 +168,7 @@
   function ownTitle(id) { if (!TITLES[id] || arr('titles').includes(id)) return false; save.titles.push(id); return true; }
   /* stamp whatever has been reached; each stamp pays once, when it is stamped. Returns what was paid. */
   function stampCheck() {
-    const got = STAMPS.filter(s => !arr('stamps').includes(s.id) && s.cur() >= s.goal); if (!got.length) return null;
+    const got = STAMPS.filter(s => s.goal > 0 && !arr('stamps').includes(s.id) && s.cur() >= s.goal);   /* a goal of nothing is never reached: "0 of 0" means a list did not load, not a finished collection */ if (!got.length) return null;
     const sum = { shells: 0, bait: 0, titles: [], names: got.map(s => s.n) };
     for (const s of got) { save.stamps.push(s.id); sum.shells += stampShells(s.r.shells); sum.bait += s.r.bait || 0; if (s.r.title) { ownTitle(s.r.title); sum.titles.push(TITLES[s.r.title]); } }
     save.bait += sum.bait; earn(sum.shells, 'gift'); return sum;

@@ -1111,6 +1111,98 @@
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), lam({ map: t, transparent: true })); m.position.set(x, y, z); scene.add(m); return m;
   }
 
+  /* ---------------- house signs: one small board by each cabin's front path ----------------
+     A cabin's sign rides in its style as `sign: { k, t, e }` (k = style 0..5, or -1 for no sign; t = a short line of the
+     owner's own, empty for "<Name>'s Nook"; e = emblem 0..8). Whatever arrives is cleaned by signClean (family snapshots are
+     not trusted): wrong types, long text or odd characters fall back to the default. Text is only ever painted on a canvas.
+     One 256 x 256 sheet per sign: the front of the board, the back without words, and a strip of flat colours for the posts. */
+  const SIGN = { MAX: 22, styles: ['Plank on a post', 'Hanging shingle', 'Painted shell', 'Carved driftwood', 'Lantern sign', 'Flower-box sign'], emblems: ['None', 'Fish', 'Shell', 'Star', 'Flower', 'Anchor', 'Heart', 'Crab', 'Moon'],
+    LOOK: [
+      { bg: '#e6c184', edge: '#5a3a22', fg: '#3a2414', sw: ['#8a6240', '#5a3a22', '#b88a54'] },
+      { bg: '#2f5d4a', edge: '#f0d080', fg: '#ffe9a8', sw: ['#6a4a30', '#3a3a44', '#24483a'] },
+      { bg: '#f8c4b8', edge: '#a85a5a', fg: '#6a2438', sw: ['#b89a78', '#5a3a22', '#e8a89a', '#fff', '#fff', '#fff', '#5aa04a', '#bdb6a8'] },
+      { bg: '#d2c2a8', edge: '#7a6a58', fg: '#3e3024', sw: ['#9a8a74', '#5a4a3a', '#b8a890', '#fff', '#fff', '#fff', '#5aa04a', '#bdb6a8'] },
+      { bg: '#2c3e66', edge: '#f0c060', fg: '#ffe9b0', sw: ['#4a3020', '#2a2a34', '#22304e', '#ffe0a0'] },
+      { bg: '#fbf6ea', edge: '#4a8a4a', fg: '#2f5a2a', sw: ['#f6efe0', '#4a8a4a', '#8a6240', '#ff8ab0', '#ffe070', '#c8a8ff', '#4a8a3a'] }] };
+  function signText(t) { if (typeof t !== 'string' || t.length > SIGN.MAX || !/^[\p{L}\p{N} .,!?'&-]+$/u.test(t)) return ''; return t.replace(/ +/g, ' ').trim(); }
+  function signClean(raw) { const o = { k: 0, t: '', e: 0 }; if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return o;
+    if (Number.isInteger(raw.k) && raw.k >= -1 && raw.k < SIGN.styles.length) o.k = raw.k; if (Number.isInteger(raw.e) && raw.e > 0 && raw.e < SIGN.emblems.length) o.e = raw.e; o.t = signText(raw.t); return o; }
+  function signOwner(name, mine) {   // the default line: "<Name>'s Nook"
+    if (mine) { let n = ''; try { n = (window.ONLINE && ONLINE.myName && ONLINE.myName()) || ''; } catch (e) {} return n && n !== 'Angler' ? String(n).slice(0, 16) + "'s Nook" : 'My Nook'; }
+    return typeof name === 'string' && name ? name.slice(0, 24) : 'A Nook'; }
+  function signEmblem(g, e, cx, cy, s, col, bg) {   // eight little one-colour pictures, each drawn in a box s wide round (cx, cy)
+    const u = s / 100; g.save(); g.translate(cx, cy); g.scale(u, u); g.fillStyle = g.strokeStyle = col; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+    if (e === 1) { g.ellipse(-8, 0, 32, 20, 0, 0, 6.2832); g.moveTo(18, 0); g.lineTo(46, -22); g.lineTo(40, 0); g.lineTo(46, 22); g.closePath(); g.fill(); g.fillStyle = g.strokeStyle = bg; g.beginPath(); g.arc(-24, -5, 4.5, 0, 6.2832); g.fill(); }
+    else if (e === 2) { g.moveTo(-10, 40); g.lineTo(-44, 2); for (let i = 0; i < 5; i++) { const a0 = Math.PI + i * Math.PI / 5, a1 = a0 + Math.PI / 5, am = (a0 + a1) / 2; g.quadraticCurveTo(Math.cos(am) * 56, 2 + Math.sin(am) * 54, Math.cos(a1) * 44, 2 + Math.sin(a1) * 42); } g.lineTo(10, 40); g.closePath(); g.fill();
+      g.fillStyle = g.strokeStyle = bg; g.lineWidth = 3.5; g.beginPath(); for (let i = 1; i < 5; i++) { const a = Math.PI + i * Math.PI / 5; g.moveTo(0, 34); g.lineTo(Math.cos(a) * 40, 2 + Math.sin(a) * 38); } g.stroke(); }
+    else if (e === 3) { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i & 1 ? 19 : 44; g.lineTo(Math.cos(a) * r, Math.sin(a) * r + 3); } g.closePath(); g.fill(); }
+    else if (e === 4) { for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * 1.2566; g.moveTo(Math.cos(a) * 24 + 17, Math.sin(a) * 24); g.arc(Math.cos(a) * 24, Math.sin(a) * 24, 17, 0, 6.2832); } g.fill(); g.fillStyle = g.strokeStyle = bg; g.beginPath(); g.arc(0, 0, 9, 0, 6.2832); g.fill(); }
+    else if (e === 5) { g.lineWidth = 9; g.arc(0, -30, 9, 0, 6.2832); g.moveTo(0, -21); g.lineTo(0, 38); g.moveTo(-20, -6); g.lineTo(20, -6); g.moveTo(-34, 8); g.quadraticCurveTo(-30, 38, 0, 38); g.quadraticCurveTo(30, 38, 34, 8); g.stroke(); }
+    else if (e === 6) { g.moveTo(0, 38); g.bezierCurveTo(-58, -2, -36, -46, 0, -18); g.bezierCurveTo(36, -46, 58, -2, 0, 38); g.fill(); }
+    else if (e === 7) { g.ellipse(0, 12, 32, 19, 0, 0, 6.2832); g.fill(); g.lineWidth = 6; g.beginPath(); for (const sx of [-1, 1]) { g.moveTo(sx * 24, 6); g.quadraticCurveTo(sx * 44, 2, sx * 36, -16); for (let j = 0; j < 3; j++) { g.moveTo(sx * (26 - j * 6), 24 + j * 3); g.quadraticCurveTo(sx * (42 - j * 5), 26 + j * 5, sx * (40 - j * 6), 40); } g.moveTo(sx * 9, -4); g.lineTo(sx * 10, -16); } g.stroke();
+      g.beginPath(); for (const sx of [-1, 1]) { g.moveTo(sx * 36, -24); g.arc(sx * 36, -24, 14, sx > 0 ? -1.2 : -2.6, sx > 0 ? 5.7 - 1.2 : 5.7 - 2.6); g.closePath(); g.moveTo(sx * 10 + 5, -18); g.arc(sx * 10, -18, 5, 0, 6.2832); } g.fill(); }
+    else if (e === 8) { g.arc(0, 0, 40, 0, 6.2832); g.fill(); g.fillStyle = g.strokeStyle = bg; g.beginPath(); g.arc(18, -10, 34, 0, 6.2832); g.fill(); }
+    g.restore(); }
+  /* paints one board in the box (x, y, w, h): its shape, its face, and (unless back) the emblem and the line */
+  function signPaint(g, x, y, w, h, s, line, back) {
+    const k = s.k >= 0 && s.k < SIGN.LOOK.length ? s.k : 0, L = SIGN.LOOK[k], p = 6; let A = [p + 10, p + 6, w - 2 * p - 20, h - 2 * p - 12];   // A = where the words go
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); g.lineJoin = 'round'; const pth = new Path2D();
+    if (k === 1) { const b = h * .8; pth.moveTo(p + 12, p); pth.lineTo(w - p - 12, p); pth.quadraticCurveTo(w - p, p, w - p, p + 12); pth.lineTo(w - p, b); pth.quadraticCurveTo(w * .72, b + 2, w / 2, h - p); pth.quadraticCurveTo(w * .28, b + 2, p, b); pth.lineTo(p, p + 12); pth.quadraticCurveTo(p, p, p + 12, p); A = [p + 12, p + 8, w - 2 * p - 24, b - p - 12]; }
+    else if (k === 2) { const cx = w / 2, cy = h * .6, rx = w / 2 - p - 4, ry = cy - p - 5, n = 7; pth.moveTo(cx - 26, h - p); pth.quadraticCurveTo(cx - rx * .8, h - p - 2, cx - rx, cy);
+      for (let i = 0; i < n; i++) { const a1 = Math.PI + (i + 1) * Math.PI / n, am = a1 - Math.PI / n / 2; pth.quadraticCurveTo(cx + Math.cos(am) * (rx + 5), cy + Math.sin(am) * (ry + 9), cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry); }
+      pth.quadraticCurveTo(cx + rx * .8, h - p - 2, cx + 26, h - p); A = [w * .14, h * .24, w * .72, h * .52]; }
+    else if (k === 3) { const top = q => p + 7 + 3.5 * Math.sin(q / 21), bot = q => h - p - 7 + 3.5 * Math.sin(q / 16 + 1); pth.moveTo(p + 20, top(p + 20)); for (let q = p + 30; q <= w - p - 20; q += 10) pth.lineTo(q, top(q));
+      pth.lineTo(w - p - 6, h * .3); pth.lineTo(w - p - 14, h * .46); pth.lineTo(w - p, h * .62); pth.lineTo(w - p - 20, bot(w - p - 20)); for (let q = w - p - 30; q >= p + 20; q -= 10) pth.lineTo(q, bot(q)); pth.lineTo(p, h * .6); pth.lineTo(p + 12, h * .42); pth.lineTo(p + 4, h * .26); A = [p + 22, p + 14, w - 2 * p - 44, h - 2 * p - 28]; }
+    else pth.roundRect(p, p, w - 2 * p, h - 2 * p, k === 5 ? 18 : 10);
+    pth.closePath(); g.fillStyle = L.bg; g.fill(pth); g.save(); g.clip(pth); g.globalAlpha = .16; g.strokeStyle = L.edge; g.lineWidth = 2;
+    if (k === 3) { g.globalAlpha = .1; g.beginPath(); for (let i = 1; i < 5; i++) { const yy = h * i / 5; g.moveTo(p, yy); g.bezierCurveTo(w * .3, yy + 5, w * .7, yy - 5, w - p, yy); } g.stroke(); }
+    if (k === 2) { g.beginPath(); for (let i = 1; i < 7; i++) { const a = Math.PI + i * Math.PI / 7; g.moveTo(w / 2, h - p); g.lineTo(w / 2 + Math.cos(a) * w * .5, h * .6 + Math.sin(a) * h * .6); } g.stroke(); }
+    g.restore(); g.strokeStyle = L.edge; g.lineWidth = 5; g.stroke(pth);
+    if (k === 1 || k === 4) { g.save(); g.globalAlpha = .55; g.lineWidth = 1.5; g.beginPath(); if (k === 4) g.roundRect(p + 7, p + 7, w - 2 * p - 14, h - 2 * p - 14, 6); else { g.moveTo(p + 9, p + 8); g.lineTo(w - p - 9, p + 8); } g.stroke(); g.restore(); }
+    if (k === 0 && !back) { g.fillStyle = L.edge; for (const [nx, ny] of [[p + 9, p + 9], [w - p - 9, p + 9], [p + 9, h - p - 9], [w - p - 9, h - p - 9]]) { g.beginPath(); g.arc(nx, ny, 2.6, 0, 6.2832); g.fill(); } }
+    if (k === 5 && !back) for (const [nx, c] of [[p + 15, '#ff8ab0'], [w - p - 15, '#ffc040']]) { g.fillStyle = c; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(nx + Math.cos(i * 1.2566) * 4.5, p + 15 + Math.sin(i * 1.2566) * 4.5, 3.4, 0, 6.2832); g.fill(); } g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(nx, p + 15, 2.4, 0, 6.2832); g.fill(); }
+    if (!back) { let [ax, ay, aw, ah] = A; const e = s.e | 0;
+      if (e > 0) { const es = Math.min(ah * .72, 50); if (k === 5) { ax += 16; aw -= 32; } if (line) { signEmblem(g, e, ax + es / 2, ay + ah / 2, es, L.fg, L.bg); ax += es + 6; aw -= es + 6; } else signEmblem(g, e, ax + aw / 2, ay + ah / 2, Math.min(ah, 76), L.fg, L.bg); }
+      else if (k === 5) { ax += 20; aw -= 40; }
+      if (line) { const F = sz => `bold ${sz}px "Trebuchet MS", "Baloo 2", sans-serif`, fit = ls => { let sz = Math.min(46, Math.floor(ah / (ls.length * 1.1))); for (; sz > 12; sz -= 2) { g.font = F(sz); if (Math.max(...ls.map(l => g.measureText(l).width)) <= aw) break; } return sz; };
+        let ls = [line], sz = fit(ls); const sp = []; for (let i = 0; i < line.length; i++) if (line[i] === ' ') sp.push(i);
+        if (sp.length && sz < 40) { const at = sp.reduce((a, b) => Math.abs(b - line.length / 2) < Math.abs(a - line.length / 2) ? b : a), two = [line.slice(0, at), line.slice(at + 1)], s2 = fit(two); if (s2 > sz) { ls = two; sz = s2; } }
+        g.font = F(sz); g.fillStyle = L.fg; g.textAlign = 'center'; g.textBaseline = 'middle'; ls.forEach((l, i) => g.fillText(l, ax + aw / 2, ay + ah / 2 + (i - (ls.length - 1) / 2) * sz * 1.08 + 1, aw)); } }
+    g.restore(); }
+  /* where a cabin's sign stands (in the cabin's own measure, its front wall at z = 2.4): the first place in front of the house that is off the paths and clear of lamps,
+     trees, the garden plot and the pond; further out when there is a porch, because the garden steps forward with it. The same for everyone, since the island is. */
+  function signSpot(x, z, sc, porch, spot) {
+    const f = porch ? 6.55 : 5, C = [[-2.3, f], [2.3, f], [-2.3, f + 1.4], [2.3, f + 1.4], [-3.8, f], [3.8, f], [-2.3, f + 2.8], [2.3, f + 2.8], [-4.7, f - 1.5], [4.7, f - 1.5]]; let best = null, bs = -1;
+    for (const [lx, lz] of C) { const wz = z + lz * sc; let ok = true, d = 99;
+      for (const dx of [-1.3, 0, 1.3]) { const wx = x + lx * sc + dx; if (paved(wx, wz)) ok = false; d = Math.min(d, pathDist(wx, wz)); }
+      const wx = x + lx * sc; for (const c of COLLIDERS) if (c.r > 0 && Math.hypot(c.x - wx, c.z - wz) < c.r + 1.3) { ok = false; d = -1; break; }
+      if (spot) for (const q of [spot.plot, spot.pond, spot.door && { x: spot.door.x, z: spot.door.z + 1.2 }]) if (q && Math.hypot(q.x - wx, q.z - wz) < 2.6) { ok = false; d = -1; }
+      if (ok) return { x: lx, z: lz }; if (d > bs) { bs = d; best = { x: lx, z: lz }; } }
+    return best; }
+  /* the board, its posts and its snow, as one group: { g, tex, mat } */
+  function signBuild(s, line) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256; const cg = c.getContext('2d'), L = SIGN.LOOK[s.k], k = s.k;
+    signPaint(cg, 0, 0, 256, 120, s, line, false); signPaint(cg, 0, 120, 256, 120, s, line, true); for (let i = 0; i < 8; i++) { cg.fillStyle = L.sw[i] || L.sw[0]; cg.fillRect(i * 32, 240, 32, 16); }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = lam({ map: tex, alphaTest: .5, emissive: new THREE.Color('#6a5a44'), emissiveMap: tex }); winMats.push(mat);   // like a window: a little of its own light by day, warmer after dark
+    const K = kit(0, 0, 0), BW = 1.9, BH = BW * 120 / 256;
+    const sw = (geo, i) => { const uv = geo.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setXY(j, (i * 32 + 16) / 256, 8 / 256); return geo; };
+    const P = (geo, i, px, py, pz, ry = 0, rx = 0, rz = 0) => K('sign', sw(geo, i), px, py, pz, null, ry, 1, 1, 1, rx, rz);
+    const board = (bx, by, bz, tilt, slab, cw = .94) => { const f = new THREE.PlaneGeometry(BW, BH), b = new THREE.PlaneGeometry(BW, BH), fu = f.attributes.uv, bu = b.attributes.uv;
+      for (let j = 0; j < fu.count; j++) { fu.setY(j, (136 + fu.getY(j) * 120) / 256); bu.setXY(j, 1 - bu.getX(j), (16 + bu.getY(j) * 120) / 256); }
+      K('sign', f, bx, by, bz + .032, null, 0, 1, 1, 1, tilt); K('sign', b, bx, by, bz - .032, null, Math.PI, 1, 1, 1, tilt); if (slab) P(Bx(BW - .12, BH - .12, .05), 2, bx, by, bz, 0, tilt);
+      if (cw) K('cap', Bx(BW * cw, .07, .15), bx, by + BH / 2 * Math.cos(tilt) + (cw < .9 ? -.03 : .02), bz + BH / 2 * Math.sin(tilt), null, 0, 1, 1, 1, tilt); };
+    if (k === 1 || k === 4) { P(Cy(.08, .1, 2.45, 6), 0, -1.2, 1.225, 0); P(Bx(2.45, .09, .09), 1, -.02, 2.3, 0); for (const dx of [-.5, .7]) P(Bx(.03, .2, .03), 1, dx, 2.18, 0); board(.1, 1.66, 0, -.2, k === 4, 0); K('cap', Bx(2.4, .06, .13), -.02, 2.37, 0);
+      if (k === 4) { P(Bx(.25, .28, .25), 3, -1.2, 2.6, 0); P(new THREE.ConeGeometry(.25, .2, 4), 1, -1.2, 2.84, 0, Math.PI / 4); K('cap', new THREE.ConeGeometry(.2, .12, 4), -1.2, 2.92, 0, null, Math.PI / 4); K.glow(-1.2, 2.6, 0); }
+      else P(Sp(.12, 6, 5), 1, -1.2, 2.5, 0); }
+    else if (k === 2) { P(Cy(.06, .08, .95, 6), 0, 0, .47, -.14); board(0, 1.05, 0, -.42, false, .42); P(new THREE.DodecahedronGeometry(.2, 0), 7, -.55, .1, .16); P(new THREE.DodecahedronGeometry(.14, 0), 7, .62, .07, .1); }
+    else if (k === 3) { for (const sx of [-1, 1]) P(Cy(.07, .09, .95, 5), 0, sx * .62, .47, -.14, 0, 0, sx * -.08); board(0, .98, 0, -.42, false, .7); P(new THREE.DodecahedronGeometry(.18, 0), 7, -1, .09, .2); for (let i = 0; i < 3; i++) P(new THREE.ConeGeometry(.05, .4, 4), 6, .92 + i * .09, .2, .18 - i * .06, 0, 0, (i - 1) * .25); }
+    else { const top = k === 5 ? 2.12 : 2; for (const sx of [-1, 1]) P(Cy(.07, .085, top, 6), 0, sx * .78, top / 2, -.1); board(0, k === 5 ? 1.62 : 1.5, 0, -.3, true);
+      if (k === 5) { P(Bx(1.66, .24, .3), 2, 0, .98, .06); for (let i = 0; i < 7; i++) { P(Sp(.12, 5, 4), 3 + i % 3, -.66 + i * .22, 1.17 + (i & 1) * .04, .08); if (i < 6) P(Sp(.09, 4, 3), 6, -.55 + i * .22, 1.1, .17); } } }
+    const grp = K.done({ sign: mat }); grp.userData.nnSign = 1; return { g: grp, tex, mat };
+  }
+  function signDrop(S) { if (!S) return; const i = winMats.indexOf(S.mat); if (i >= 0) winMats.splice(i, 1); dropGroup(S.g); S.tex.dispose(); S.mat.dispose(); }
+
   /* ---------------- cabins: yours and the family's, each painted its owner's way ---------------- */
   const CABIN = {
     wall: ['#b88858', '#f6e2bc', '#f4b8b0', '#b8d8f0', '#c0e4b0', '#e4c8f0', '#fff0a8', '#8a9ab0'], wallN: ['Timber', 'Cream', 'Blossom', 'Sky', 'Mint', 'Lilac', 'Butter', 'Slate'],
@@ -1132,17 +1224,26 @@
     const capRoof = snowCap(capGeo('cab', () => merge([{ geo: new THREE.CylinderGeometry(.01, 4.4, 2.2, 4, 1), m: M4(0, 3.9 + 1.1 * .28 + .06, 0, Math.PI / 4, .72, .72, .82 * .72) }, { geo: new THREE.BoxGeometry(.82, .14, .82), m: M4(1.6, 5.46, -.6) }])), g, 0, 0, 0);   // the roof's and chimney's snow rise with them when the cabin grows a storey
     snowCap(capGeo('cabd', () => merge([{ geo: new THREE.BoxGeometry(1.5, .08, .16), m: M4(0, 2.24, 2.44) }])), g, 0, 0, 0);
     const garden = new THREE.Group(); g.add(garden);
-    let sg = null, stepG = null, stepKey = '', porchOn = false;
+    let sg = null, stepG = null, stepKey = '', porchOn = false, sgn = null, sgnKey = null, sgnRaw = null, sgnName = opt.name || 'Your Nook', sgnCols = null; const sgnAt = [null, null];
+    const mine = x === SPOTS.nook.x && z === SPOTS.nook.z;
+    /* the sign by the front path: rebuilt only when what it shows changes; it steps forward when a porch is built */
+    const signSet = () => { const s = signClean(sgnRaw), line = s.t || signOwner(sgnName, mine), key = s.k < 0 ? '' : s.k + '|' + s.e + '|' + line;
+      if (key !== sgnKey) { sgnKey = key; if (sgn) { signDrop(sgn); sgn = null; } if (key) { sgn = signBuild(s, line); g.add(sgn.g); } }
+      if (!sgn) { if (sgnCols) colSet(sgnCols, false); return; }
+      if (!sgnAt[+porchOn]) { const p = signSpot(x, z, sc, porchOn, SPOTS.lane.find(c => c.x === x && c.z === z) || (mine ? SPOTS.nook : null)); p.col = solid(x + p.x * sc, z + p.z * sc, .6); sgnAt[+porchOn] = p; (sgnCols || (sgnCols = [])).push(p.col); }
+      const p = sgnAt[+porchOn]; colSet(sgnCols, false); p.col.r = p.col.R; sgn.g.position.set(p.x, (H(x + p.x * sc, z + p.z * sc) - y) / sc, p.z); sgn.g.scale.setScalar(1.35 / sc); };   // every sign is the same size, whatever the size of its cabin
     const api = { g, x, z, smoke: null,
-      setName(text) { if (sg) { g.remove(sg); sg.material.map.dispose(); } sg = sign(0, 2.78, 2.5, text, '#f6e6b4', '#7a4a28'); scene.remove(sg); g.add(sg); if (porchOn) sg.position.set(0, 2.74, 4.04); },
+      setName(text) { sgnName = text; signSet(); },
+      setSign(raw) { sgnRaw = raw; signSet(); },
+      sign: () => { const s = signClean(sgnRaw); return { k: s.k, t: s.t, e: s.e, def: signOwner(sgnName, mine), line: s.t || signOwner(sgnName, mine), at: sgn ? { x: x + sgn.g.position.x * sc, z: z + sgn.g.position.z * sc } : null }; },
       /* the outside home steps that change the cabin itself: a front porch (bench and lamp) and a second storey (taller, smoke from the chimney, a weathervane) */
       setSteps(st) { st = st || {}; const key = (st.porch ? 'p' : '') + (st.cottage ? 'c' : ''); if (key === stepKey) return; stepKey = key;
         if (stepG) { dropGroup(stepG); stepG = null; } api.smoke = null; porchOn = !!st.porch; const up = st.cottage ? 2.3 : 0;
-        r.position.y = 3.9 + up; chim.position.y = 4.6 + up; capRoof.position.y = up; garden.position.z = porchOn ? 1.55 : 0; if (sg) sg.position.set(0, porchOn ? 2.74 : 2.78, porchOn ? 4.04 : 2.5);
+        r.position.y = 3.9 + up; chim.position.y = 4.6 + up; capRoof.position.y = up; garden.position.z = porchOn ? 1.55 : 0; signSet();
         if (!key) return; const K = kit(0, 0, 0);
         if (st.porch) homePorch(K); if (st.cottage) api.smoke = homeStorey(K);
         stepG = K.done({ wall: wallM, trim: trimM, win: winM, roofc: roofM }, { trim: 1 }); g.add(stepG); },
-      setStyle(s) { s = s || {}; wallM.color.set(CABIN.wall[s.wall | 0] || CABIN.wall[0]); roofM.color.set(CABIN.roof[s.roof | 0] || CABIN.roof[0]); doorM.color.set(CABIN.door[s.door | 0] || CABIN.door[0]);
+      setStyle(s) { s = s || {}; sgnRaw = s.sign; signSet(); wallM.color.set(CABIN.wall[s.wall | 0] || CABIN.wall[0]); roofM.color.set(CABIN.roof[s.roof | 0] || CABIN.roof[0]); doorM.color.set(CABIN.door[s.door | 0] || CABIN.door[0]);
         while (garden.children.length) garden.remove(garden.children[0]);
         const k = s.garden | 0, put = (geo, col, px, py, pz, ry = 0, em) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial(Object.assign({ color: col }, em ? { emissive: em, emissiveIntensity: .6 } : {}))); m.position.set(px, py, pz); m.rotation.y = ry; m.castShadow = true; garden.add(m); return m; };
         if (k === 1) for (const sd of [-1, 1]) { put(new THREE.BoxGeometry(1.7, .22, .6), '#7a5030', sd * 1.85, .1, 2.95); for (let i = 0; i < 5; i++) { put(new THREE.SphereGeometry(.14, 8, 6), ['#ff8ab0', '#ffe070', '#ffffff', '#c8a8ff', '#ff9a60'][i], sd * 1.85 + (i - 2) * .32, .42, 2.95); put(new THREE.CylinderGeometry(.02, .02, .24, 4), '#4a8a3a', sd * 1.85 + (i - 2) * .32, .28, 2.95); } }
@@ -1152,7 +1253,7 @@
         if (k === 4) { for (const [px, pz, c] of [[-2.2, 3.2, '#f6d8c0'], [-1.6, 3.7, '#f4a8a0'], [1.6, 3.5, '#fff6e6'], [2.3, 3.1, '#c8e0f0']]) put(new THREE.ConeGeometry(.2, .3, 7), c, px, .12, pz, 0).rotation.z = 1.2; const d = put(new THREE.CylinderGeometry(.09, .12, 1.6, 6), '#b89a78', 2.2, .25, 3.8); d.rotation.z = 1.45; put(new THREE.SphereGeometry(.5, 10, 6, 0, 6.3, 0, 1.2), '#e8604c', -2.3, 1.5, 3.6); put(new THREE.CylinderGeometry(.03, .03, 1.7, 5), '#f6f0e0', -2.3, .85, 3.6); }
         if (k === 5) for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) { put(new THREE.CylinderGeometry(.04, .05, .6, 5), '#4a3020', sd * .95, .3, 2.9 + i * .8); put(new THREE.BoxGeometry(.2, .24, .2), '#ffe0a0', sd * .95, .7, 2.9 + i * .8, 0, '#ffb050'); }
       } };
-    api.setStyle(style); api.setName(opt.name || 'Your Nook');
+    api.setStyle(style);
     COLLIDERS.push({ x: x - 1.4 * sc, z, r: 2.6 * sc }, { x: x + 1.4 * sc, z, r: 2.6 * sc });
     { const li = SPOTS.lane.findIndex(c => c.x === x && c.z === z), hk = x === SPOTS.nook.x && z === SPOTS.nook.z ? 'me' : li >= 0 ? li : null;   // your own nook and the family cabins on the lane take home steps
       if (hk !== null) { const h = homeOf(hk); h.cab = api; h.sc = sc; h.dirty = true; homesDirty = true; } }
@@ -2001,7 +2102,7 @@
   Object.assign(W, { AQUA_PATHS: AQP, CABIN, cabin: (...a) => cabin(...a), setTown, FADE, fadeable, PATHS, build, update, setEnv, env, nightness, PIER: () => PIER, DECKS, cliffZ, riverLevel, riverW, sign: (...a) => sign(...a), lantern: (...a) => lantern(...a), LAWN, UP, TOP,
     BOUNDS, SPEED: D.SPEED, PONDS, CLOUD, HOT, WATERS, waterLevels: [0, POND.y, LAKE.y, UP - .45, TOP - .45], place, addCollider: c => { COLLIDERS.push(c); return c; }, collidersNear, near, addBuilding, areaAt, districtAt, townAt, paved, vista, COVES: D.COVES, LANDMARKS: D.LANDMARKS, pathDist, fbm,
     setQuality, setLite, lite: 0, warm, quality, chunkInfo: () => ({ alive, pending, total: chunkList.length, cap: CAP() }),
-    setProject, projectState, projects: () => { const o = {}; for (const id of PROJ_IDS) o[id] = projectState(id); return o; }, setHomeSteps, homePond, homeSpots, GARDEN_LOOKS, liftAt, liftRide, liftFollow, lift: { riding: false, dir: null, y: 0, t: 0 },
+    setProject, projectState, projects: () => { const o = {}; for (const id of PROJ_IDS) o[id] = projectState(id); return o; }, setHomeSteps, homePond, homeSpots, GARDEN_LOOKS, SIGN: Object.assign(SIGN, { clean: signClean, text: signText, paint: signPaint }), liftAt, liftRide, liftFollow, lift: { riding: false, dir: null, y: 0, t: 0 },
     works: () => ({ bridge: BR, lift: LF, jetty: JT, at: id => { const P = PROJ[id === 'lampClimb' ? 'lamp' : id]; return P ? { x: P.x, z: P.z } : null; } }) });
   prepare();
   W.falls = FALLS.map(F => ({ x: F.x, z: F.z })); W.fall = W.falls[0];

@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=202612312205">
+<link rel="stylesheet" href="style.css?v=202612312340">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -94,15 +94,49 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612312205"></script>
+<script src="../../config.js?v=202612312340"></script>
 <script>
-/* Start the game without letting a slow network hold it up. The Supabase library comes from a CDN: it gets 6 seconds,
-   then the game starts without it (the hub then runs in its "down" mode and the game saves on this device).
-   Any script added to the game must be added to REST, in order. */
+/* Start the game without letting a slow network hold it up, and never start it with a piece missing.
+   The Supabase library comes from a CDN: it gets 6 seconds, then the game starts without it (the hub then runs in its
+   "down" mode and the game saves on this device).
+   The game's own files are fetched all together (preload hints) and run strictly in order, one after the other. A file
+   that does not arrive is asked for again, three more times, a little later each time; if it still does not come, the
+   game does not start: game.js is never run, Play is never offered, nothing is saved, and a Reload message is shown
+   (window.NN_LOAD.failed names the file; NNSafe.partial is true). The two hub files may be missing only when the game
+   is opened on its own, outside the hub.
+   Any script added to the game must be added to REST, in order (and to FILES in game.js). */
 (function(){
-  var REST = ['../../api.js', 'online.js', 'lib/three.min.js', 'fishdata.js', 'fishart.js', 'finddata.js', 'findart.js', 'decordata.js', 'econdata.js', 'visitordata.js', 'decorart.js', 'audio.js', 'worlddata.js', 'world.js', 'buildings.js', 'actors.js', 'net.js', 'interiors.js', 'map.js', 'finds.js', 'nook.js', 'town.js', 'tour.js', 'voyage.js', 'social.js', 'progress.js', 'chatter.js', 'angling.js', 'tackle.js', 'kin.js', 'ways.js', 'snorkel.js', 'museum.js', 'museum2.js', 'aquarium.js', 'bank.js', 'projects.js', 'home.js', 'notebook.js', 'shops.js', 'wiki.js', 'booth.js', 'visitors.js', 'game.js'];
-  var started = false;
-  function start() { if (started) return; started = true; REST.forEach(function (src) { var s = document.createElement('script'); s.src = src; s.async = false; document.body.appendChild(s); }); }
+  var REST = ['../../api.js', 'online.js', 'lib/three.min.js', 'fishdata.js', 'fishart.js', 'finddata.js', 'findart.js', 'decordata.js', 'econdata.js', 'visitordata.js', 'decorart.js', 'audio.js', 'worlddata.js', 'world.js', 'buildings.js', 'actors.js', 'net.js', 'interiors.js', 'map.js', 'finds.js', 'nook.js', 'town.js', 'tour.js', 'voyage.js', 'social.js', 'progress.js', 'chatter.js', 'angling.js', 'tackle.js', 'kin.js', 'ways.js', 'snorkel.js', 'museum.js', 'museum2.js', 'aquarium.js', 'bank.js', 'projects.js', 'home.js', 'notebook.js', 'shops.js', 'wiki.js', 'booth.js', 'visitors.js', 'bagui.js', 'chat.js', 'game.js'];
+  var L = window.NN_LOAD = { ok: false, failed: null, got: 0, total: REST.length, retries: 0 };
+  var inHub = /\/games\/[^\/]+\/(?:index\.html)?$/.test(location.pathname);   // the hub serves every game from games/<id>/
+  var WAITS = [400, 1200, 3000], started = false;
+  function failed(src) {
+    L.failed = src; if (window.NNSafe) { NNSafe.partial = true; try { NNSafe.oops(src + ' did not load', 'files'); NNSafe.fail('load'); return; } catch (e) {} }
+    var d = document.createElement('div'); d.setAttribute('role', 'alertdialog'); d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(24,36,60,.92);font-family:system-ui,sans-serif';
+    d.innerHTML = '<div style="background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:24px;padding:22px;max-width:420px;text-align:center"><div style="font-size:24px;font-weight:700;margin-bottom:8px">The island did not load</div><div style="font-size:16px;line-height:1.4;margin-bottom:16px">Part of the game did not arrive, so it has not started and nothing has been changed. Your progress is safe. Shall we try again?</div><button style="font:inherit;font-size:18px;font-weight:600;border:3px solid #4a3526;border-radius:16px;padding:10px 22px;background:#f0a83a;color:#4a3526">Reload</button></div>';
+    d.querySelector('button').onclick = function () { location.reload(); }; document.body.appendChild(d);
+  }
+  function load(src, optional, done) {
+    var n = 0;
+    (function go() {
+      var s = document.createElement('script'); s.src = n ? src + (src.indexOf('?') < 0 ? '?' : '&') + 'again=' + n + '-' + Date.now() : src; s.async = false;
+      s.onload = function () { done(true); };
+      s.onerror = function () { s.remove(); if (optional || n >= WAITS.length) return done(false); L.retries++; setTimeout(go, WAITS[n++]); };
+      document.body.appendChild(s);
+    })();
+  }
+  function next(i) {
+    if (i >= REST.length) return;
+    var src = REST[i], optional = !inHub && src.indexOf('../../') === 0;
+    if (i === REST.length - 1) L.ok = true;   // everything before game.js is in
+    load(src, optional, function (ok) { if (!ok && !optional) { L.ok = false; return failed(src); } if (ok) L.got++; next(i + 1); });
+  }
+  function start() {
+    if (started) return; started = true;
+    try { REST.forEach(function (src) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = src; document.head.appendChild(l); }); } catch (e) {}
+    if (inHub && !window.HUB_CONFIG) return load('../../config.js', false, function (ok) { if (!ok) return failed('../../config.js'); next(0); });   // the hub's own settings did not arrive with the page: ask again before anything else
+    next(0);
+  }
   var cfg = window.HUB_CONFIG;
   if (!cfg || !cfg.supabaseUrl || !cfg.supabaseKey) return start();   // on its own, or the local test hub: no library needed
   var lib = document.createElement('script'); lib.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js'; lib.onload = lib.onerror = start; document.head.appendChild(lib);

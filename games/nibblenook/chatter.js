@@ -256,7 +256,7 @@
       ['Ahoy! Come in, come in. Well, it\u2019s a counter. Come up, come up!'],
       ['Ahoy! Fresh bait, sharp hooks and a smile. No extra charge for the smile.'],
       ['Ahoy, my favourite customer! Don\u2019t tell the others. There aren\u2019t many others.'],
-      [c => `Ahoy! ${c.n} thing${c.n > 1 ? 's' : ''} in your bag and pockets, I see.`, c => c.n > 0, 3],
+      [c => `Ahoy! ${c.n} thing${c.n > 1 ? 's' : ''} in your bag, I see.`, c => c.n > 0, 3],
       [c => `Ahoy! Your pockets are positively clinking. ${c.n} things! Let\u2019s lighten the load.`, c => c.n >= 10, 4],
       ['Ahoy! Empty bag? That\u2019s just a bag full of possibilities.', c => c.n === 0, 3],
       ['Ahoy and good morning! I\u2019ve swept the counter and polished the till. Twice.', c => c.p === 'morning'],

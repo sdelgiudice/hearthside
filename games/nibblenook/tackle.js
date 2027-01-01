@@ -150,7 +150,7 @@
     if (!c) { const left = CHARMS.filter(x => !s.charms.includes(x.id)); if (!left.length) return null; c = left[Math.floor(Math.random() * left.length)]; }
     s.charms.push(c.id); const first = !s.charm; if (first) s.charm = c.id;
     X.writeSave(); X.AU.sfx('rare');
-    X.toast(`🎐 A rod charm: ${c.name}! ${first ? 'It is on your rod now.' : 'Wear it from Menu > Tackle.'}`, 3800);
+    X.toast(`🎐 A rod charm: ${c.name}! ${first ? 'It is on your rod now.' : 'Wear it from your Tackle box (Menu > Bag).'}`, 3800);
     hudKey = ''; return c.name;
   }
   function milestones() {
@@ -183,11 +183,11 @@
   function tackleHTML() {
     starter(); milestones();
     const s = S(), on = bugOn(), bugs = Object.keys(s.pack || {}).filter(id => X.FINDS[id] && X.FINDS[id].kind === 'bug').sort((a, b) => X.FINDS[b].rarity - X.FINDS[a].rarity);
-    let h = '<p class="small tknote">Choose what goes on your line: one bait, one lure and one charm.</p><div class="sec">🪱 Bait</div>';
+    let h = '<p class="small tknote">Choose what goes on your line: one bait, one lure and one charm. None of it takes room in your bag.</p><div class="sec">🪱 Bait</div>';
     if (on) h += `<div class="row tkon">${X.findTag(on.id, 56)}<div class="grow"><b>${X.esc(on.name)} <span class="tag2">On the hook · <span id="tkLeft">${mmss(secsLeft())}</span></span></b><small>${bugLine(on)} Fish come to you without walking.</small></div></div>`;
     h += `<div class="row"><span class="tkemo">🪱</span><div class="grow"><b>Wriggly bait × ${s.bait || 0}</b><small>${on ? 'Waits its turn while a bug is on the hook.' : 'Scatter it with the 🪱 button when you face the water. Barnaby sells it.'}</small></div></div>`;
     h += bugs.length ? bugs.map(id => { const f = X.FINDS[id]; return `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${X.esc(f.name)} × ${s.pack[id]} ${stars(f.rarity)}</b><small>${bugLine(f)}</small></div><button class="btn p" data-tkbug="${id}">Use</button></div>`; }).join('')
-      : '<p class="small dim">No bugs in your pockets. Net one and you can put it on your hook: each kind draws different fish for about two minutes.</p>';
+      : '<p class="small dim">No bugs in your bag. Net one and you can put it on your hook here, or from its slot in the bag: each kind draws different fish for about two minutes.</p>';
     h += '<div class="sec">🎣 Lure</div>';
     h += s.lures.length ? '<div class="tkgrid">' + LURES.filter(l => s.lures.includes(l.id)).map(l => card(l, s.lure === l.id, 'tklure')).join('') + '</div>'
       + '<p class="small dim">A lure leans the odds toward some fish and a little away from the rest. It never brings a fish that is not out.</p>'
@@ -215,7 +215,7 @@
   const needLine = key => { const t = X.needText ? X.needText(key) : ''; return t ? `<span class="need${X.meets(key) ? ' ok' : ''}">Needs ${t}.</span>` : ''; };
   function shopHTML() {
     const s = S();
-    return '<p class="small">A lure stays on your line for good. Wear one at a time; change it under Menu > Tackle.</p>' + LURES.map(l => {
+    return '<p class="small">A lure stays on your line for good. Wear one at a time; change it in your Tackle box (Menu > Bag).</p>' + LURES.map(l => {
       const have = s.lures.includes(l.id), on = s.lure === l.id;
       return `<div class="row${on ? ' tkon' : ''}">${img(l.id, 52)}<div class="grow"><b>${l.name}</b><small>${l.say}${have ? '' : needLine('lure:' + l.id)}</small></div>${have ? `<button class="btn" data-tkwear="${l.id}">${on ? '✓ In use' : 'Use'}</button>` : `<button class="btn p" data-tkbuy="${l.id}" ${X.wallet.canPay(lprice(l)) ? '' : 'disabled'}>${X.wallet.label(lprice(l))}</button>`}</div>`;
     }).join('');

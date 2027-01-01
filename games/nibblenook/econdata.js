@@ -30,6 +30,7 @@
     bait: 30, bait5: 140,
     spell: 400,
     pots: [600, 900, 1200, 1500, 1800],      // the 1st, 2nd, 3rd ... crab pot
+    bags: [2000, 8000],                      // the bigger bags Barnaby sells: 30 slots, then 40 (everyone starts with 20)
     potMax: 3, potMaxBoathouse: 5,           // pots 4 and 5 come with the Boathouse
     lures: { flicker: 1000, reed: 2000, thumper: 3000, plumb: 4000, moon: 5000 },
     kits: { fly: 3000, lantern: 2500, ice: 0 },
@@ -62,9 +63,15 @@
   /* ---------- family projects ---------- */
   /* One is under way at a time, in this order. `pot` is in shells before PROJ_SCALE (use NN_ECON.pot(id)).
      gather: { n, ids: [any of these counts], name, where }. Every id is a fish or a find that exists.
-     plot = the key in NNWorld.SPOTS.plots. built: true once its piece of the island exists in the game; a project
-     without it is shown in pencil as "being planned" and cannot be started.
-     keep = the keepsake everyone who gave may claim (a decor id; `title` = a title id for the three biggest givers).
+     plot = the key in NNWorld.SPOTS.plots. built: true once its piece of the island is drawn by world.js. A project
+     without it can still be funded: the moment it is full it counts as finished for everything (ribbon, feed post,
+     keepsake, title, the next project opens) and shows as "funded: the builders are on their way".
+     opens = keys of PROJ_OPENS below: what the project brings. A reward with `live: true` is in the game and is given
+     the moment its project is funded (NNProjects.has(key)); one without it is listed honestly as "coming". To switch a
+     reward on in a later version: build it, test NNProjects.has('<key>') where it matters, and set live: true here
+     (plus built: true on the row when its building is drawn). Families who funded it already have it from that moment.
+     keep = the keepsake everyone who gave may claim (a decor id); title = a title id for the single biggest giver
+     (givers who tie share it).
      Both are listed under `pending` by check(true) until decordata.js / progress.js have them.
      Room to grow: a row may also carry `from` / `until` (ms dates), `after` (a project id) and `visitor` (an id). */
   E.PROJ_SCALE = 1;      // one knob: 1 suits a family of three or four; .5 for two
@@ -131,6 +138,21 @@
         { n: 3, ids: ['stardust_shard', 'moondrop_pearl'], name: 'Stardust Shard or Moondrop Pearl', where: 'Shards fall on meteor nights; pearls are buried treasure.' }
       ] }
   ];
+  /* what the projects bring, in plain words. live: true = in the game today. */
+  E.PROJ_OPENS = {
+    bridge: { name: 'The bridge over the river, with a bench to fish from', live: true },
+    lift: { name: 'The lift up to the Highlands', live: true },
+    pots5: { name: 'Room for a fourth and a fifth crab pot (Barnaby sells them)', live: true },
+    coastboats: { name: 'Coast boats to row between three jetties' },
+    freebait: { name: 'A little free bait from the glasshouse each day' },
+    winterbugs: { name: 'Meadow bugs all year round, winter too' },
+    lampclimb: { name: 'Stairs up the lighthouse to the best view on the island' },
+    lamplight: { name: 'A lamp anyone can light for night fishing' },
+    groundbait: { name: 'Ground bait from the mill each day' },
+    fieldbugs: { name: 'Fields where the field bugs live' },
+    dome: { name: 'The dome and its telescope in the far Highlands' },
+    meteors: { name: 'Meteor nights a little more often, and star pieces landing close by' }
+  };
   E.PROJ_GIVE = [500, 2000];     // the "give shells" buttons, besides "all it still needs"
   E.PROJ_THING = 100;            // board `proj` value = shells given + this much per thing given
 
@@ -143,7 +165,7 @@
     { id: 'porch', name: 'Front porch', price: 5000, what: 'A porch with a bench and a lamp, two spots for outdoor pieces and two new door looks.' },
     { id: 'garden', name: 'Garden plot', price: 7000, what: 'A flower bed whose look you choose. One gentle bug visits each day part.' },
     { id: 'room2', name: 'Grand room', price: 10000, size: 2, what: 'A grand room (18 x 13).' },
-    { id: 'cellar', name: 'Cellar', price: 14000, what: 'A larder chest that keeps 30 fish or finds you are saving for the museum, an islander or a project.', chest: 30 },
+    { id: 'cellar', name: 'Cellar', price: 14000, what: 'A cool cellar: a hatch by your front door that opens your home storage, and five more slots in your bag.', chest: 30, bag: 5 },
     { id: 'room3', name: 'Great Hall', price: 18000, size: 3, what: 'The Great Hall (22 x 16).' },
     { id: 'storey', name: 'Two-storey cottage', price: 15000, what: 'The outside grows: taller, a chimney with smoke and a weathervane. Family see it on Nook Lane.' },
     { id: 'loft', name: 'Loft', price: 24000, what: 'A second room upstairs with its own wallpaper and floor. Charm counts both.' },
@@ -218,6 +240,8 @@
     'pot:3': { name: 'Third crab pot', needs: [{ cost: 1 }] },
     'pot:4': { name: 'Fourth crab pot', needs: [{ proj: 'boathouse' }, { cost: 1 }] },
     'pot:5': { name: 'Fifth crab pot', needs: [{ proj: 'boathouse' }, { cost: 1 }] },
+    'bag:1': { name: 'Roomy Bag (30 slots)', needs: [{ cost: 1 }], opens: 'Thirty slots instead of twenty.' },
+    'bag:2': { name: 'Voyager\u2019s Bag (40 slots)', needs: [{ has: 'bag:1' }, { cost: 1 }], opens: 'Forty slots, the most a bag can hold.' },
     'spell': { name: 'Hourglass Spell', needs: [{ cost: 1 }, { when: 'alone' }] },
     'lure:flicker': { name: 'Flicker Fly', needs: [{ cost: 1 }] },
     'lure:reed': { name: 'Reed Spinner', needs: [{ cost: 1 }] },
@@ -307,7 +331,7 @@
   /* every id a collection line counts */
   E.lineIds = function (line) {
     line = typeof line === 'string' ? E.line(line) : line; if (!line) return []; var c = line.count;
-    if (c.fish) return FISH.filter(function (f) { return f.water === c.fish; }).map(function (f) { return f.id; });
+    if (c.fish) return FISH.filter(function (f) { return f.water === c.fish && f.id !== BIG; }).map(function (f) { return f.id; });   /* the Big One needs a second player, so no seal line counts it */
     if (c.find) return FINDS.filter(function (f) { return f.kind === c.find; }).map(function (f) { return f.id; });
     if (c.shop) return E.shopItems().filter(function (k) { var t = E.tag(k); return t && t.shop === c.shop; });
     return FISH.filter(function (f) { return f.id !== BIG; }).map(function (f) { return f.id; });
@@ -327,6 +351,7 @@
     if (a === 'rod') v = P.rods[+b];
     else if (a === 'bait') v = P.bait; else if (a === 'bait5') v = P.bait5; else if (a === 'spell') v = P.spell;
     else if (a === 'pot') v = P.pots[b ? +b - 1 : (n || 0)];
+    else if (a === 'bag') v = P.bags[+b - 1];
     else if (a === 'lure') v = P.lures[b]; else if (a === 'kit') v = P.kits[b]; else if (a === 'title') v = P.titles[b];
     else if (a === 'decor') { var d = decor()[b]; v = d && d.price != null ? Math.round(d.price * P.decorMul / 10) * 10 : null; }
     else if (a === 'wear') v = n != null ? Math.round(n * P.wearMul / 10) * 10 : null;
@@ -384,6 +409,7 @@
     var plots = (window.NN_WORLDDATA && NN_WORLDDATA.SPOTS && NN_WORLDDATA.SPOTS.plots) || (window.NNWorld && NNWorld.SPOTS && NNWorld.SPOTS.plots) || null;
     if (E.SELL.rar.length !== 5 || E.SELL.find.length !== 5) out.push('SELL needs five rarities');
     if (E.PRICES.rods.length !== 4) out.push('PRICES.rods needs four rods');
+    if (!E.PRICES.bags || E.PRICES.bags.length !== 2 || !(E.PRICES.bags[0] > 0) || !(E.PRICES.bags[1] > E.PRICES.bags[0])) out.push('PRICES.bags needs two rising prices');
     if (E.GIFTS.rank.length !== 15 || E.GIFTS.rankBait.length !== 15) out.push('GIFTS.rank needs fifteen ranks');
     if (E.GIFTS.aquarium.length !== 12) out.push('GIFTS.aquarium needs twelve milestones');
     E.PROJECTS.forEach(function (p) {
@@ -391,6 +417,8 @@
       if (!(p.pot > 0)) out.push('project without a pot: ' + p.id);
       if (plots && !plots[p.plot]) out.push('project ' + p.id + ': no plot ' + p.plot);
       if (!p.gather || !p.gather.length) out.push('project without a gather list: ' + p.id);
+      (p.opens || []).forEach(function (k) { if (!E.PROJ_OPENS[k] || !E.PROJ_OPENS[k].name) out.push('project ' + p.id + ': reward without words: ' + k); });
+      if (p.built && !(p.opens || []).some(function (k) { return E.PROJ_OPENS[k] && E.PROJ_OPENS[k].live; })) out.push('project ' + p.id + ': built, but none of its rewards is live');
       (p.gather || []).forEach(function (g) { if (!(g.n > 0) || !g.ids || !g.ids.length) out.push('project ' + p.id + ': bad gather line'); (g.ids || []).forEach(function (id) { if (!thing(id)) out.push('project ' + p.id + ': unknown thing ' + id); if (id === BIG) out.push('project ' + p.id + ': the Big One cannot be asked for'); }); if (!g.name || !g.where) out.push('project ' + p.id + ': gather line without words'); });
       if (strict && p.keep && !decor()[p.keep]) out.push('pending: decor piece ' + p.keep + ' (keepsake of ' + p.id + ')');
     });

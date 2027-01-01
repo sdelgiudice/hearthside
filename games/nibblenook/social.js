@@ -42,11 +42,15 @@
   function total() { const me = window.ONLINE ? ONLINE.myId() : null; let t = mine().n; if (famWeek === mine().w) for (const r of fam) if (r.user_id !== me) t += r.n; return t; }
   /* how many people really joined in during a week: anyone who did at least a tenth of the one-person goal */
   async function helpersOf(week) { const rows = await ONLINE.board('quest-' + week, 50), need = pickQ(week).goal * .1; return Math.max(1, rows.filter(r => Number(r.value) / 10 >= need).length); }
+  let famSig = '', famAt = 0;
+  const questOn = () => { const p = document.getElementById('panel'); return !!(p && p.classList.contains('on') && X.cur && X.cur.tab === 'quest'); };
   async function load() {
-    if (loading || !window.ONLINE || !ONLINE.board) return; loading = true; const w = mine().w;
+    if (loading || !window.ONLINE || !ONLINE.board || Date.now() - famAt < 2500) return; loading = true; const w = mine().w;
     try { if (!save.quest.h) { const h = await helpersOf(w - 1); if (save.quest.w === w && !save.quest.h) { save.quest.h = h; X.writeSave(); } } } catch (e) {}
     try { const rows = await ONLINE.board('quest-' + w, 50); fam = rows.map(r => ({ user_id: r.user_id, name: (r.profiles && r.profiles.display) || r.hero || 'Family', n: Number(r.value) / 10 })); famWeek = w; } catch (e) {}
-    loading = false; announce();
+    loading = false; famAt = Date.now(); announce();
+    /* the Quest tab draws first and asks afterwards: when the family's numbers turn out different, draw it again */
+    { const sig = famWeek + '|' + fam.map(r => r.user_id + ':' + r.n).sort().join(','); if (sig !== famSig) { famSig = sig; if (questOn() && X.rerender) X.rerender(); } }
   }
   /* last week's quest: if the family made it and I helped but never claimed, the reward still comes */
   async function settleOld(old) {
@@ -195,7 +199,11 @@
   const BIG_ODDS = .09;   // share of day parts it shows up in: about one or two sightings a real day (there are 16 day parts in one)
   const HELP_R = 26; let bigS = null, helpedT = -99, landedAt = 0;
   const bigKey = c => c.day * 4 + X.PARTS.indexOf(c.part), bigOn = c => X.hash32(bigKey(c) * 53 + 17) < BIG_ODDS;
-  function reelers() { const out = []; for (const p of X.peerViews.values()) { const st = (X.NET.peers().get(p.id) || {}).state; if (st && st.bg && p.area === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R) out.push(p); } return out; }
+  /* family close by who are reeling it right now. Someone whose phone is locked or whose tab is hidden (the hub marks them
+     away) has let go: their last position message still says "reeling", but nobody is holding that rod. */
+  const bgSeen = {};   // player id -> G.t when they were last seen reeling the Big One (a 'big' message is only believed from them)
+  function reelers() { const out = []; for (const p of X.peerViews.values()) { const pr = X.NET.peers().get(p.id); if (!pr || pr.away) continue; const st = pr.state; if (st && st.bg && p.area === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R) out.push(p); } return out; }
+  function bigSeen() { for (const [id, p] of X.NET.peers()) { const st = p.state; if (st && st.bg && !p.away) bgSeen[id] = G.t; } }
   function bigHelp() { let n = 0; for (const [id, p] of X.NET.peers()) { const st = p.state; if (st && st.hb && st.a === G.area && Math.hypot(st.x - G.px, st.z - G.pz) < HELP_R + 4) n++; } return n; }
   /* Where it is, read from the world: off the end of the pier (SPOTS.pierEnd), out along the line the pier runs. */
   const BIG_NEAR = 70;    // the fish itself is only drawn for players this close to the pier end; the call and the map mark reach the whole island
@@ -212,7 +220,7 @@
   const BIG_CALL_WAIT = 4.5, BIG_CALL_AGAIN = 90;   // seconds before the island-wide call, and before its one reminder
   let bigMark = null; const bigWait = {}, bigSaid = {}, bigTell = k => bigSaid[k] ? false : (bigSaid[k] = 1);   // each call is made once per sighting on this device
   function bigUpdate() {
-    const c = G.clock, NET = X.NET; if (!c || !NET) return; const key = bigKey(c), busy = reelers();
+    const c = G.clock, NET = X.NET; if (!c || !NET) return; bigSeen(); const key = bigKey(c), busy = reelers();
     const want = G.area === 'island' && NET.count() > 0 && bigOn(c) && save.bigKey !== key && save.bigWeek !== X.weekIdx() && !busy.length;   // and each player can land only one a real week
     if (bigS && !G.shadows.includes(bigS)) bigS = null;   // it was caught, lost or tidied away
     if (bigS && !want && !(G.fish && G.fish.target === bigS)) { X.removeShadow(bigS); bigS = null; }
@@ -234,8 +242,12 @@
     if (window.ONLINE) ONLINE.event('bigone', { cm: Math.round(cm), n });
   }
   function bigNews(kind, p, d, name) {
-    if (kind === 'status') { if (d === 'elsewhere') X.say('Nibble Nook', 'You\u2019re also playing on another device, so family can\u2019t see you from this one.', [{ t: 'Play here', p: true, go: () => X.NET.takeOver() }, { t: 'OK' }]); return; }
-    if (kind !== 'big' || !d || !isFinite(d.cm) || Date.now() - landedAt < 20000) return; landedAt = Date.now();
+    if (kind === 'status') { if (d === 'elsewhere' && p == null && X.NET && X.NET.status === 'elsewhere') X.say('Nibble Nook', 'You\u2019re also playing on another device, so family can\u2019t see you from this one.', [{ t: 'Play here', p: true, go: () => X.NET.takeOver() }, { t: 'OK' }]); return; }
+    /* "I landed the Big One" is only believed from a family member on the island who was seen reeling it in the last
+       half minute, with a size a Big One can have. Anything else is ignored: it cannot end a sighting or pay a helper. */
+    if (kind !== 'big' || !d || typeof d !== 'object' || typeof d.cm !== 'number' || !isFinite(d.cm) || !p || p.id == null) return;
+    { const f = X.BYID[X.BIG_ID], seen = bgSeen[p.id]; if (seen == null || G.t - seen > 30 || !f || d.cm < f.size[0] * .8 || d.cm > f.size[1] * 1.35) return; }
+    if (Date.now() - landedAt < 20000) return; landedAt = Date.now(); delete bgSeen[p.id];
     save.bigKey = bigKey(G.clock);
     if (G.t - helpedT < 12) { save.bigHelps = (save.bigHelps || 0) + 1; X.wallet.earn(BIG_HELP, 'gift'); X.AU.sfx('rare'); X.buzz && X.buzz([30, 60, 30]); X.toast(`🐋 You helped ${X.esc(name)} land the Big One! ${Math.round(d.cm)} cm. 🐚 ${BIG_HELP} for your strong arms.`, 6000); }
     else (X.news || X.toast)(`🐋 ${X.esc(name)} landed the Big One! ${Math.round(d.cm)} cm.`, 5000);
@@ -244,6 +256,9 @@
 
   window.NNSocial = {
     meet, tip, hearts, heartStr, openPhoto, closePhoto, quest: () => quest(mine().w),
+    /* for visitors.js and others who stand about: is the Big One out or being fought, and where (so nobody takes the
+       action button at the pier end meanwhile) */
+    bigBusy: () => { try { if (!X || !G || G.area !== 'island') return null; if (!(bigS || bigMark || reelers().length || (G.fish && G.fish.target && G.fish.target.f && G.fish.target.f.id === X.BIG_ID))) return null; const E = bigPier(); return { x: E.x, z: E.z }; } catch (e) { return null; } },
     init(x) {
       X = x; G = X.G; save = X.save;
       // quests

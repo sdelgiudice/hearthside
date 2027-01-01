@@ -66,8 +66,9 @@
     if (!pips && !pieces.length) { if (first) X.writeSave(); return; }
     if (bait) save.bait = (save.bait || 0) + bait;
     const extra = pieces.length ? ` Also yours: ${pieces.slice(0, 3).join(', ')}${pieces.length > 3 ? ' and more' : ''}.` : '';
+    const wiped = first && !!(save.reset && save.reset.at > 0); if (wiped) shells = 0;
     if (first && pips > 2) {   // an established player: everything reached so far, paid once, kindly, in one message
-      const wiped = !!(save.reset && save.reset.at > 0); if (wiped) shells = 0;   /* the island's shells were just recounted (bank.js): seals, bait and pieces, but no shells */
+        /* the island's shells were just recounted (bank.js): seals, bait and pieces, but no shells */
       if (shells) X.wallet.earn(shells, 'seal'); const saved = shells > 0 && !!soft(() => X.wallet.move(shells, 'savings'), false);
       X.toast(`📔 Your collections so far have earned ${plural(pips, 'collector\u2019s seal')}. ${shells ? `A thank-you of 🐚 ${num(shells)}${bait ? ` and ${bait} bait` : ''} is ${saved ? 'waiting in your savings at the Shell Bank' : 'yours'}.` : bait ? `A thank-you of ${bait} bait is yours.` : ''} The lines are all in your notebook.${extra}`, 9000);
     } else {

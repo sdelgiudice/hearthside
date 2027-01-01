@@ -26,6 +26,15 @@
   RODS.forEach((r, i) => { r.price = ECON.cost('rod:' + i); });
   const HIGH = .76;   // the camera sits high above and looks down on the island, like a little diorama
   const TILT_LO = .06, DEF_D = 24;   // how low a drag may tilt the island camera (the horizon and the sky come into view), and the zoom the reset button goes back to
+  /* THE BAG, counted in this one place (bagui.js draws it). One slot each: a fish (save.bag), a stack of one kind of find
+     (save.pack, up to STACK_MAX to a stack), a packed piece of clothing (save.packed, shops.js), a treasure map (save.maps).
+     Bait, lures, charms, rods, kits and crab pots take none. Size: 20, 30 or 40 (save.bagSize, bought from Barnaby), and
+     five more with the cellar. bagRoom(id) = may one more of this be picked up (a find that tops up a stack needs no slot). */
+  const STACK_MAX = 99, BAG_STEPS = [20, 30, 40], CELLAR_SLOTS = 5;
+  const bagSize = () => { const n = +save.bagSize || 0; return (n >= 40 ? 40 : n >= 30 ? 30 : 20) + (save.home && Array.isArray(save.home.got) && save.home.got.includes('cellar') ? CELLAR_SLOTS : 0); };
+  const findSlots = () => { let n = 0; const p = save.pack || {}; for (const k in p) n += Math.ceil((+p[k] || 0) / STACK_MAX); return n; };
+  const bagUsed = () => save.bag.length + findSlots() + (Array.isArray(save.packed) ? save.packed.length : 0) + (Array.isArray(save.maps) ? save.maps.length : 0), bagFree = () => bagSize() - bagUsed();
+  const bagRoom = id => id && FINDS[id] ? ((+save.pack[id] || 0) % STACK_MAX > 0 || bagFree() > 0) : bagFree() > 0;
   const BAIT_PRICE = ECON.cost('bait'), BAIT5_PRICE = ECON.cost('bait5'), SPELL_PRICE = ECON.cost('spell'), BAG_MAX = 20;
   const DAY_MS = 340 * 60 * 1000;                     // one in-game day = 5 h 40 min real time: not a neat slice of 24 h, so day parts and seasons drift through everyone's habits (was 6 h)
   const PARTS = ['morning', 'day', 'evening', 'night'], PART_NAME = { morning: 'Morning', day: 'Midday', evening: 'Evening', night: 'Night' };
@@ -45,9 +54,13 @@
   /* Calm water: how many fish swim near you at once (`bait` with bait on the water), how many a pond keeps, steps of
      walking that earn one new fish and how many can be saved up, seconds between arrivals, how far apart they keep, and how far
      from you they turn up (`ring`: with so few fish, each should be within a cast or a short stroll). */
-  const CALM = { near: 2, bait: 4, pond: 1, walk: 9, saved: 2, gap: [3, 7], apart: 6, ring: [5, 16], roam: 5 };
+  const CALM = { near: 2, bait: 4, pond: 1, walk: 24, saved: 1, gap: [8, 18], apart: 6, ring: [5, 16], roam: 5, spentR: 20, spentFar: 38, spentT: 240 };   /* owner: the water need not always hold a fish; walking on, or walking away and coming back, is what brings more */
+  const SPENT = [];   /* water just fished: no new fish within spentR of it until you have been spentFar away, or spentT seconds have passed */
+  function spentAdd(x, z) { SPENT.push({ x, z, t: 0 }); if (SPENT.length > 8) SPENT.shift(); }
+  function spentStep(dt, px, pz) { for (let i = SPENT.length - 1; i >= 0; i--) { const q = SPENT[i]; q.t += dt; if (q.t > CALM.spentT || Math.hypot(q.x - px, q.z - pz) > CALM.spentFar) SPENT.splice(i, 1); } }
+  function spentNear(x, z) { for (const q of SPENT) if (Math.hypot(q.x - x, q.z - z) < CALM.spentR) return true; return false; }
   const chat = (id, base) => window.NNChatter ? NNChatter.line(id, base) : base;   // islander small talk (chatter.js)
-  const SAYS = ['👋', '😊', '❤️', '🎣', 'Nice catch!', 'Over here!', 'Come see!', 'What a day!', 'Good night!', 'Hehe'];
+  const SAYS = ['👋', '😊', '❤️', '🎣', '👏', '😂', '🐟', '⭐', 'Nice catch!', 'Over here!', 'Come see!', 'What a day!', 'Good night!', 'Hehe'];
 
   /* ================= renderer & camera ================= */
   const cv = $('cv');
@@ -200,40 +213,86 @@
 
   /* ================= save ================= */
   const LOCAL_KEY = 'nibblenook-save';
-  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], setGot: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0, home: { v: 1, got: [] }, proj: { v: 1, g: {}, done: [], got: [] } }; }
-  let save = fresh();
+  /* SAVE-CORE-START. fresh(), normalize() and NN_MERGE use only their arguments, BYID, FINDS, RODS and window, so the
+     table tests can load this slice by itself. See BUILD_API.md, "Saves in step". */
+  function fresh() { return { v: 1, shells: 200, rods: [0], rod: 0, bait: 3, bag: [], journal: {}, museum: [], nook: null, decor: {}, finds: {}, pack: {}, museumF: [], pots: [], potN: 0, maps: [], picked: { k: 0, ids: [] }, bottleDay: -1, look: null, wear: [], cabin: { wall: 0, roof: 0, door: 0, garden: 0 }, famGiven: [], setGot: [], famClaim: 0, derby: {}, gifts: {}, stats: { caught: 0, playSec: 0 }, requests: {}, tourney: {}, clockOffset: 0, seenIntro: false, updated: 0, rev: 0, act: 0, dev: '', vv: {}, at: null, home: { v: 1, got: [] }, proj: { v: 1, g: {}, done: [], got: [] } }; }
+  /* Make any save safe to play. It repairs, it never throws and it never throws progress away: a list or a table of the
+     wrong kind becomes an empty one and whatever is valid is kept; and nothing is ever filtered against a catalogue that is
+     missing or empty (a fish, find or decor file that did not load must not empty a bag, a museum or a home). */
   function normalize(s) {
-    const d = fresh(); if (!s || typeof s !== 'object') { d.isle = 2; d.bank = { v: 1, sav: 0, loan: 0, low: 0, day: Math.floor(Date.now() / 86400000), paid: 0, share: 0 }; d.econ = 1; return d; }   // a brand-new islander has nothing to move into savings: the book starts open and empty
-    for (const k in d) if (s[k] === undefined) s[k] = d[k];
-    s.bag = (s.bag || []).filter(b => b && BYID[b.f]); s.museum = (s.museum || []).filter(id => BYID[id]);
-    if (window.NNNook) NNNook.migrate(s); for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven', 'famGold', 'setGot']) if (!Array.isArray(s[k])) s[k] = [];
-    s.museumF = s.museumF.filter(id => FINDS[id]); for (const k of Object.keys(s.pack)) if (!FINDS[k] || s.pack[k] <= 0) delete s.pack[k];
-    s.stats = Object.assign({ caught: 0, playSec: 0 }, s.stats); if (!s.rods.includes(0)) s.rods.unshift(0);
+    const d = fresh(); if (!s || typeof s !== 'object' || Array.isArray(s)) { d.isle = 2; d.bank = { v: 1, sav: 0, loan: 0, low: 0, day: Math.floor(Date.now() / 86400000), paid: 0, share: 0 }; d.econ = 1; d.bagV = { v: 1, at: 0 }; return d; }   // a brand-new islander has nothing to move into savings: the book starts open and empty
+    const isA = Array.isArray, obj = x => !!x && typeof x === 'object' && !isA(x), num = x => Math.max(0, Math.floor(+x) || 0);
+    const haveFish = Object.keys(BYID).length > 0, haveFinds = Object.keys(FINDS).length > 0;
+    for (const k in d) { const want = d[k], got = s[k]; if (got === undefined || (isA(want) ? !isA(got) : obj(want) ? !obj(got) : false)) s[k] = want; }   // missing, or the wrong kind of thing: the plain default
+    for (const k of ['museumF', 'pots', 'maps', 'wear', 'famGiven', 'famGold', 'setGot']) if (!isA(s[k])) s[k] = [];
+    for (const k of ['lures', 'charms']) if (s[k] !== undefined && !isA(s[k])) s[k] = [];
+    /* clothes packed in the bag ('slot:id'; each takes one bag slot): only pieces that are owned, not being worn, once each. Empty = no field at all. */
+    { const A = window.NNActors, W = A && A.WEAR, L = obj(s.look) ? s.look : {}, on = A && A.accIds ? A.accIds(L) : [L.acc], seen = new Set(), P = (isA(s.packed) ? s.packed : []).filter(k => { if (typeof k !== 'string' || seen.has(k)) return false; const q = k.split(':'), r = W && W[q[0]] ? W[q[0]].find(x => x.id === q[1]) : null;
+        if (q.length !== 2 || !['hat', 'body', 'acc'].includes(q[0]) || q[1] === 'none' || (W && !r) || !(s.wear.includes(k) || (r && !r.price && !r.src))) return false; if (q[0] === 'hat' ? L.hatK === q[1] : q[0] === 'body' ? L.body === q[1] : on.includes(q[1])) return false; seen.add(k); return true; }).slice(0, 45);
+      if (P.length) s.packed = P; else delete s.packed; }
+    s.bag = s.bag.filter(b => obj(b) && typeof b.f === 'string' && (!haveFish || BYID[b.f])); s.museum = s.museum.filter(id => typeof id === 'string' && (!haveFish || BYID[id]));
+    for (const t of [s.journal, s.finds]) for (const k of Object.keys(t)) if (!obj(t[k])) delete t[k];
+    if (window.NNNook) NNNook.migrate(s);
+    s.museumF = s.museumF.filter(id => typeof id === 'string' && (!haveFinds || FINDS[id])); for (const k of Object.keys(s.pack)) { const n = Math.floor(+s.pack[k]) || 0; if (n <= 0 || (haveFinds && !FINDS[k])) delete s.pack[k]; else s.pack[k] = n; }
+    s.stats = Object.assign({ caught: 0, playSec: 0 }, s.stats); s.stats.caught = num(s.stats.caught); s.stats.playSec = Math.max(0, +s.stats.playSec || 0);
+    s.rods = [...new Set(s.rods.map(r => typeof r === 'number' || typeof r === 'string' ? +r : -1).filter(r => Number.isInteger(r) && r >= 0 && r < RODS.length))].sort(); if (!s.rods.includes(0)) s.rods.unshift(0);
+    if (!s.rods.includes(s.rod)) s.rod = s.rods.includes(+s.rod) ? +s.rod : s.rods[s.rods.length - 1];
+    s.bait = num(s.bait); s.potN = num(s.potN);
+    /* the bag: its size only ever grows (20, 30, 40); bagui.js moves old pockets into the new bag and home storage once (s.bagV), and keeps s.store in shape */
+    { const n = +s.bagSize || 0; if (n >= 40) s.bagSize = 40; else if (n >= 30) s.bagSize = 30; else delete s.bagSize; if (window.NNBag && NNBag.migrate) try { NNBag.migrate(s, FINDS, haveFish ? BYID : null); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'sorting the bag'); } }
+    /* which copy is newer: a counter per device that only goes up (vv), their sum (rev), and when the player last really changed something (act) */
+    { const vv = {}; if (obj(s.vv)) for (const k of Object.keys(s.vv)) { const n = num(s.vv[k]); if (n && k.length <= 24) vv[k] = n; } s.vv = vv; s.rev = Object.values(vv).reduce((a, n) => a + n, 0); s.act = num(s.act); s.updated = num(s.updated); s.dev = typeof s.dev === 'string' ? s.dev.slice(0, 24) : ''; }
+    { const q = s.at; s.at = obj(q) && isFinite(q.x) && isFinite(q.z) && q.t > 0 ? { x: +q.x, z: +q.z, r: +q.r || 0, t: +q.t } : null; }   // where the player last stood on the island (see "coming back where you left")
     /* The bigger island (isle 2): a save from the old island still holds old positions in pots, maps and "got away" fish.
        Flag each once; finds.js and angling.js re-seat theirs when the world is ready and clear their own flag. */
     if (s.isle !== 2) { s.isle = 2; s.isleMig = { pots: 1, maps: 1, away: 1 }; }
     /* The economy stage: shapes only. bank.js does the one-time move of old shells into savings (a save without `bank`),
        home.js marks the room steps a save already has, notebook.js credits collection pips (a save without `coll`). */
-    { const obj = x => x && typeof x === 'object' && !Array.isArray(x), num = x => Math.max(0, Math.floor(+x) || 0);
-      if (!obj(s.home)) s.home = { v: 1, got: [] }; if (!Array.isArray(s.home.got)) s.home.got = [];
-      if (!obj(s.proj)) s.proj = { v: 1, g: {}, done: [], got: [] }; if (!obj(s.proj.g)) s.proj.g = {}; for (const k of ['done', 'got']) if (!Array.isArray(s.proj[k])) s.proj[k] = [];
+    { if (!isA(s.home.got)) s.home.got = [];
+      if (!obj(s.proj.g)) s.proj.g = {}; for (const k of ['done', 'got']) if (!isA(s.proj[k])) s.proj[k] = [];
       s.home.v = s.home.v || 1; s.proj.v = s.proj.v || 1; if (s.coll !== undefined && !obj(s.coll)) delete s.coll;
       if (s.bank !== undefined) { if (!obj(s.bank)) { delete s.bank; delete s.econ; } else { const b = s.bank; b.sav = num(b.sav); b.loan = num(b.loan); b.low = Math.min(num(b.low), b.sav); b.paid = num(b.paid); b.day = num(b.day); b.share = +b.share || 0; b.v = b.v || 1; } }
       s.shells = num(s.shells); }
     return s;
   }
+  /* Which of two copies of one player's save is the newer one: the copy whose bag, shells, savings, rod in use, home
+     layout, pockets and so on are kept whole. In order:
+       1. a copy holding under half the other's play time, and over ten minutes less, is never the newer one (a fresh
+          start on a new device can never replace an old game, whatever the clocks say);
+       2. a copy that has already seen every change the other holds (its device counters are all at least as high) is newer;
+       3. two copies that each changed apart: the one with more changes the other has not seen, then the later real change;
+       4. copies from before any of this existed: more play time, as it always was.
+     Returns true when b is the newer one. */
+  function laterSave(a, b) {
+    const pa = +(a.stats && a.stats.playSec) || 0, pb = +(b.stats && b.stats.playSec) || 0, lo = Math.min(pa, pb), hi = Math.max(pa, pb);
+    if (lo < hi * .5 && hi - lo > 600) return pb > pa;
+    const va = a.vv || {}, vb = b.vv || {}; let ua = 0, ub = 0;
+    for (const k of new Set([...Object.keys(va), ...Object.keys(vb)])) { const x = va[k] | 0, y = vb[k] | 0; if (x > y) ua += x - y; else ub += y - x; }
+    if (ua !== ub) return ub > ua;
+    const aa = +a.act || 0, ba = +b.act || 0; if (aa !== ba) return ba > aa;
+    return pb > pa;
+  }
   window.NN_MERGE = function (a, b) {   // used by online.js: combine this device's save with the cloud's
     if (!a) return b; if (!b) return a; a = normalize(a); b = normalize(b);
-    const main = (b.stats.playSec || 0) > (a.stats.playSec || 0) ? b : a, other = main === a ? b : a;
+    const main = laterSave(a, b) ? b : a, other = main === a ? b : a;
     const out = JSON.parse(JSON.stringify(main));   // pots, maps and "got away" fish come whole from this side, together with its isleMig flags: an old cloud copy arrives flagged and is re-seated, never trusted
+    { const vv = {}; for (const s of [a, b]) for (const k of Object.keys(s.vv)) vv[k] = Math.max(vv[k] | 0, s.vv[k] | 0); out.vv = vv; out.rev = Object.values(vv).reduce((x, n) => x + n, 0);   // the result has seen everything both copies had
+      out.act = Math.max(a.act, b.act); out.updated = Math.max(a.updated, b.updated); out.stats.playSec = Math.max(a.stats.playSec, b.stats.playSec);
+      const la = a.at, lb = b.at; out.at = la && lb ? Object.assign({}, lb.t > la.t ? lb : la) : la || lb ? Object.assign({}, la || lb) : null; }   // where you last stood: simply the later of the two, whichever copy is the newer one
     out.isle = 2; if (main.isleMig && Object.keys(main.isleMig).length) out.isleMig = Object.assign({}, main.isleMig); else delete out.isleMig;
     out.museum = [...new Set([...a.museum, ...b.museum])];
     for (const [id, j] of Object.entries(other.journal)) { const m = out.journal[id]; out.journal[id] = m ? { n: Math.max(m.n, j.n), best: Math.max(m.best, j.best), small: Math.min(m.small || m.best, j.small || j.best), last: Math.max(m.last || 0, j.last || 0), first: Math.min(m.first || Infinity, j.first || Infinity) } : j; }
     out.stats.caught = Math.max(a.stats.caught, b.stats.caught); out.rods = [...new Set([...a.rods, ...b.rods])].sort();
+    /* A rod only the older copy owns was paid for there, while the shells come from the newer copy: take its price back
+       out of the result, but never below what the older copy held (pocket first, then savings). So a rod can never
+       vanish, and the same shells cannot buy it and also be kept. */
+    { const extra = other.rods.filter(r => !main.rods.includes(r)), sav = s => (s.bank && +s.bank.sav) || 0, cp = extra.reduce((n, r) => n + ((RODS[r] || {}).price || 0), 0);
+      let due = Math.min(cp, Math.max(0, main.shells + sav(main) - other.shells - sav(other)));
+      if (due > 0) { const p = Math.min(due, out.shells); out.shells -= p; due -= p; if (due > 0 && out.bank) { out.bank.sav = Math.max(0, out.bank.sav - due); out.bank.low = Math.min(out.bank.low, out.bank.sav); } } }
     if (a.findsIsle || b.findsIsle) out.findsIsle = 1; if (a.awayIsle || b.awayIsle) out.awayIsle = 1;
     for (const k of ['museumF', 'famGiven', 'famGold', 'wear', 'setGot', 'lures', 'charms']) out[k] = [...new Set([...(a[k] || []), ...(b[k] || [])])];
     for (const [id, j] of Object.entries(other.finds)) { const m = out.finds[id]; out.finds[id] = m ? { n: Math.max(m.n, j.n), first: Math.min(m.first, j.first) } : j; }
-    for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(out.decor[id] || 0, n);
+    for (const [id, n] of Object.entries(other.decor)) out.decor[id] = Math.max(+out.decor[id] || 0, +n || 0);
     for (const [id, j] of Object.entries(out.journal)) { const o = other.journal[id]; if (o && o.gold) j.gold = Math.max(j.gold || 0, o.gold); }
     out.stars = Math.max(a.stars || 0, b.stars || 0); out.bigHelps = Math.max(a.bigHelps || 0, b.bigHelps || 0); out.bigWeek = Math.max(a.bigWeek || 0, b.bigWeek || 0) || undefined; out.friend = Object.assign({}, a.friend || {}); for (const [k, v] of Object.entries(b.friend || {})) out.friend[k] = Math.max(out.friend[k] || 0, v);
     out.story = Object.assign({}, a.story || {}); for (const [k, v] of Object.entries(b.story || {})) out.story[k] = Math.max(out.story[k] || 0, v);
@@ -244,12 +303,12 @@
     if ((a.seenIntro && a.intro == null) || (b.seenIntro && b.intro == null)) { delete out.intro; delete out.introV; out.seenIntro = true; }   // the welcome: furthest step wins; a save from before it existed never gets it
     else if (a.intro != null || b.intro != null) { out.intro = Math.max(a.intro || 0, b.intro || 0); out.introV = (a.introV || 0) | (b.introV || 0); out.seenIntro = true; }
     for (const k of ['awayWon', 'perfects', 'signs', 'sunk']) { const v = Math.max(a[k] || 0, b[k] || 0); if (v) out[k] = v; }   /* angling.js counters */
-    /* The economy stage. Pocket and savings travel together, whole, from the side with more play time (`main`), so a merge
+    /* The economy stage. Pocket and savings travel together, whole, from the newer copy (`main`), so a merge
        can never double them; if that side has no bank yet, bank.js simply does its one-time move on the result. */
     { const cp = x => JSON.parse(JSON.stringify(x));
-      if (main.bank) { out.bank = cp(main.bank); if (main.econ) out.econ = main.econ; else delete out.econ; } else { delete out.bank; delete out.econ; }
+      if (main.bank) { if (!out.bank) out.bank = cp(main.bank); if (main.econ) out.econ = main.econ; else delete out.econ; } else { delete out.bank; delete out.econ; }
       if (main.pin !== undefined) out.pin = main.pin; else delete out.pin;
-      const ha = a.home || {}, hb = b.home || {}; out.home = { v: Math.max(ha.v || 1, hb.v || 1), got: [...new Set([...(ha.got || []), ...(hb.got || [])])] };
+      const ha = a.home || {}, hb = b.home || {}; out.home = Object.assign(out.home || {}, { v: Math.max(ha.v || 1, hb.v || 1), got: [...new Set([...(ha.got || []), ...(hb.got || [])])] });
       const pa = a.proj || {}, pb = b.proj || {}, g = {};   // my gifts to the family projects: they only ever grow
       for (const p of [pa, pb]) for (const [id, v] of Object.entries(p.g || {})) { const o = g[id] = g[id] || { s: 0, i: {} }; o.s = Math.max(o.s, +(v && v.s) || 0); for (const [t, n] of Object.entries((v && v.i) || {})) o.i[t] = Math.max(o.i[t] || 0, +n || 0); }
       out.proj = { v: Math.max(pa.v || 1, pb.v || 1), g, done: [...new Set([...(pa.done || []), ...(pb.done || [])])], got: [...new Set([...(pa.got || []), ...(pb.got || [])])] };
@@ -257,18 +316,101 @@
     if (window.NNProgress && NNProgress.merge) NNProgress.merge(out, a, b);
     if (window.NNSnorkel && NNSnorkel.merge) NNSnorkel.merge(out, a, b);
     if (window.NNKin && NNKin.merge) NNKin.merge(out, a, b);
-    for (const m of [window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNTour]) if (m && m.merge) try { m.merge(out, a, b, main); } catch (e) { console.error(e); }   // their own extra fields, if any
+    for (const m of [window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNTour, window.NNBag]) if (m && m.merge) try { m.merge(out, a, b, main); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'merging saves'); }   // their own extra fields, if any
+    out.shells = Math.max(0, Math.floor(+out.shells) || 0);
     return out;
   };
-  let saveTimer = null, saveLoaded = false;   // nothing is written until the player's save has been read, so a half-started game can never replace it with an empty one
+  window.NN_MERGE.later = laterSave;
+  /* SAVE-CORE-END */
+  let save = fresh();
+  /* ---------- keeping copies in step: this tab, other tabs of this browser, other devices ----------
+     Every real change bumps this device's counter in save.vv (stamp). A tab that finds a newer copy of the same player's
+     save on this device (another tab wrote it) or in the cloud (another device did) stops writing and catches up by
+     loading again, so a copy left open can never put old shells, an old bag or an old home back. Play time and the time
+     of the "last real change" only move while the player is really playing (something pressed in the last 75 seconds). */
+  const DEV = (() => { let d = lsGet('nibblenook-dev'); if (!d || !/^[a-z0-9]{4,12}$/.test(d)) { d = (Math.random().toString(36).slice(2, 8) + 'dev0').slice(0, 6); lsSet('nibblenook-dev', d); } return d; })();
+  const IDLE_MS = 75000, unsafe = () => !!(window.NNSafe && NNSafe.partial);
+  let inputAt = 0, saveTimer = null, saveLoaded = false;   // nothing is written until the player's save has been read, so a half-started game can never replace it with an empty one
+  const recent = () => Date.now() - inputAt < IDLE_MS;
+  const SY = { sig: null, dirty: false, over: false, gone: false, going: false, atSent: 0, status: '', local: null, checkAt: 0, checking: false, want: null, adopts: 0 };
+  function sigOf() {   // the save as text, without the fields that say how new it is
+    const st = save.stats, k = [save.updated, save.rev, save.act, save.dev, save.vv, st.playSec, save.at]; save.updated = 0; save.rev = 0; save.act = 0; save.dev = ''; save.vv = 0; st.playSec = 0; save.at = 0;
+    try { return JSON.stringify(save); } catch (e) { return 'x' + Math.random(); } finally { save.updated = k[0]; save.rev = k[1]; save.act = k[2]; save.dev = k[3]; save.vv = k[4]; st.playSec = k[5]; save.at = k[6]; }
+  }
+  function stamp() {
+    const s = sigOf(); if (s === SY.sig) return false; SY.sig = s; SY.dirty = true;
+    const vv = save.vv && typeof save.vv === 'object' ? save.vv : (save.vv = {}); vv[DEV] = (vv[DEV] | 0) + 1; save.rev = Object.values(vv).reduce((a, n) => a + (n | 0), 0);
+    if (recent()) { save.act = Date.now(); save.dev = DEV; } return true;
+  }
+  const localKey = () => window.ONLINE ? (ONLINE.key ? ONLINE.key() : null) : LOCAL_KEY;
+  const rawLocal = () => { const k = localKey(); return k ? lsGet(k) : null; };
+  /* has another tab of this browser written this player's save since this tab last read or wrote it, with a change this tab has not seen? */
+  function tabCheck() {
+    if (SY.over) return true; const cur = rawLocal(); if (cur == null || cur === SY.local) return false;
+    let o = null; try { o = JSON.parse(cur); } catch (e) {} const ov = o && o.vv && typeof o.vv === 'object' ? o.vv : null, mv = save.vv || {};
+    if (ov && Object.keys(ov).some(k => (ov[k] | 0) > (mv[k] | 0))) { SY.over = true; return true; }
+    return false;
+  }
+  function veil(text) { const v = document.createElement('div'); v.style.cssText = 'position:fixed;inset:0;z-index:9997;background:rgba(207,227,230,.94);display:flex;align-items:center;justify-content:center;padding:20px';
+    const c = document.createElement('div'); c.style.cssText = 'background:#fbf3de;color:#4a3526;border:4px solid #4a3526;border-radius:20px;padding:14px 22px;font:600 18px Fredoka,"Trebuchet MS",system-ui,sans-serif;text-align:center;box-shadow:0 6px 0 rgba(0,0,0,.3)'; c.textContent = text; v.setAttribute('role', 'status'); v.appendChild(c); document.body.appendChild(v); }
+  /* Catch up with a newer copy: stop writing, then load again (the start-up merge joins this tab's own changes with it).
+     Loading again is the one way to be sure every part of the running game, add-ons included, holds the newer save.
+     Returns false when it did not (page hidden: it waits until looked at; or three catch-ups in two minutes, which means
+     two copies are being played at the same moment: then play simply carries on here and every send still merges). */
+  function adopt(why) {
+    if (SY.gone) return true; if (!saveLoaded) return false; if (document.hidden) { SY.want = why; return false; }
+    let g = []; try { g = JSON.parse(sessionStorage.getItem('nn-adopt') || '[]'); } catch (e) {} const now = Date.now(); g = (Array.isArray(g) ? g : []).filter(t => now - t < 120000);
+    if (g.length >= 3) { SY.over = false; SY.want = null; SY.local = rawLocal(); return false; }
+    if (why === 'cloud' && !tabCheck() && !unsafe()) { const act = save.act, dev = save.dev; stamp(); save.act = act; save.dev = dev; save.updated = now;   // this tab's own changes go into the device copy first, so nothing done here is lost in the merge (their time is not moved: catching up is not a change)
+      if (window.ONLINE) ONLINE.save(save, { send: false }); else lsSet(LOCAL_KEY, JSON.stringify(save)); }
+    SY.gone = true; g.push(now); try { sessionStorage.setItem('nn-adopt', JSON.stringify(g)); sessionStorage.setItem('nn-caught', '1'); } catch (e) {}
+    veil('Catching up with where you last played\u2026'); setTimeout(() => location.reload(), 400); return true;
+  }
+  /* look for a newer copy: when the page is looked at again, gets the keyboard back, is used again after a quiet spell, or on "Play here" */
+  function syncCheck(force) {
+    if (!saveLoaded || SY.gone) return; if (tabCheck() || SY.want) { adopt(SY.want || 'tab'); return; }
+    const O = window.ONLINE; if (!O || !O.check || SY.checking || document.hidden) return; const now = Date.now(); if (!force && now - SY.checkAt < 15000) return; SY.checkAt = now;
+    if (O.behind && O.behind()) { adopt('cloud'); return; }
+    SY.checking = true; O.check().then(r => { SY.checking = false; if (r === 'moved') adopt('cloud'); else if (SY.dirty) writeSave(true); }, () => { SY.checking = false; });
+  }
   function writeSave(now) {
-    if (!saveLoaded) return; save.updated = Date.now();
-    const doit = () => { saveTimer = null; if (window.ONLINE) ONLINE.save(save); else try { localStorage.setItem(LOCAL_KEY, JSON.stringify(save)); } catch (e) { if (window.NNSafe) NNSafe.storageFail(false); } };
+    if (!saveLoaded) return;
+    const doit = () => { saveTimer = null; if (SY.gone || unsafe()) return;   // a session whose files did not all load never writes (NNSafe.partial)
+      if (tabCheck()) { adopt('tab'); return; }
+      let undo = null; try { undo = window.NNNook && NNNook.presave ? NNNook.presave() : null; } catch (e) {}   // a piece of furniture in the hand is written where it last stood properly
+      try { const changed = stamp(); if (!changed && !recent()) return;   // a quiet tab with nothing new writes nothing at all
+        save.updated = Date.now(); const atNew = (document.hidden || SY.going) && recent() && atOk(save.at) && save.at.t !== SY.atSent;   // leaving with nothing new but where you stand: that goes up once, so another device can start you there
+        const send = !!((SY.dirty && recent()) || atNew); if (send && atOk(save.at)) SY.atSent = save.at.t;   // a tab nobody is using keeps what changed by itself on this device until someone plays in it again (and it has caught up first)
+        let str = null; if (window.ONLINE) str = ONLINE.save(save, { send }); else try { str = JSON.stringify(save); localStorage.setItem(LOCAL_KEY, str); } catch (e) { str = null; if (window.NNSafe) NNSafe.storageFail(false); }
+        if (str) SY.local = str; } finally { if (undo) try { undo(); } catch (e) {} } };
     if (now) { clearTimeout(saveTimer); doit(); } else if (!saveTimer) saveTimer = setTimeout(doit, 600);
   }
   window.writeSave = () => writeSave(true);
-  addEventListener('visibilitychange', () => { if (document.hidden) writeSave(true); });
-  addEventListener('pagehide', () => writeSave(true));
+  window.NN_SYNC = { sent(rev) { if (save.rev === rev) SY.dirty = false; }, ahead(c) { const cv = c && c.vv && typeof c.vv === 'object' ? c.vv : null, mv = save.vv || {}; return !cv || !Object.keys(cv).length || Object.keys(cv).some(k => (cv[k] | 0) > (mv[k] | 0)); },   /* does that copy hold a change this page has not seen? (a copy with no counters is an old one: assume yes) */
+    moved: () => adopt('cloud'), check: () => syncCheck(true), dev: DEV, state: () => ({ dev: DEV, rev: save.rev, act: save.act, vv: Object.assign({}, save.vv), dirty: SY.dirty, over: SY.over, gone: SY.gone, recent: recent() }) };
+  { const poke = () => { const now = Date.now(), quiet = now - inputAt > IDLE_MS; inputAt = now; if (quiet && G.started) syncCheck(); };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) addEventListener(ev, poke, { capture: true, passive: true }); }
+  addEventListener('visibilitychange', () => { if (document.hidden) { atNote(); writeSave(true); } else syncCheck(); });
+  addEventListener('pagehide', () => { SY.going = true; atNote(); writeSave(true); }); addEventListener('pageshow', () => { SY.going = false; });
+  /* ---------- coming back where you left ----------
+     save.at = { x, z, r, t }: the last place you stood on the island in an ordinary way (on dry ground, outdoors, not in a
+     boat out at sea, not riding the lift), and when. Indoors and on trips it simply stays what it was, which is the
+     door you went in by, the pier by the rowboat, the snorkel rack or the lift foot. It is kept on the device
+     ('nibblenook-at-<player>') and rides along in the save, so it follows you to another device; it never counts as a
+     change (sigOf leaves it out). Pressing Play starts you there when the welcome is long done, the note is under 30 days
+     old and the spot is still dry, free ground (or has such ground right beside it); otherwise you arrive as always. */
+  const atOk = q => !!q && typeof q === 'object' && isFinite(q.x) && isFinite(q.z) && isFinite(q.t) && q.t > 0, atKey = () => 'nibblenook-at-' + (G.me.id || 'anon');
+  const standAt = (x, z) => !Wd.blocked(x, z, Wd.walkH(x, z));   // somewhere a player can stand: ground, a pier or a bridge deck (open water is blocked)
+  function atHere() { return G.area === 'island' && !G.interior && !(window.NNVoyage && NNVoyage.atSea && NNVoyage.atSea()) && !(Wd.lift && Wd.lift.riding) && standAt(G.px, G.pz); }
+  function atNote() { try { if (!G.started || !saveLoaded || SY.gone || !atHere()) return; const o = save.at; if (atOk(o) && Math.hypot(o.x - G.px, o.z - G.pz) < .5 && Math.abs(angTo(o.r || 0, G.ry)) < .5) return;
+    save.at = { x: +G.px.toFixed(1), z: +G.pz.toFixed(1), r: +G.ry.toFixed(2), t: Date.now() }; lsSet(atKey(), JSON.stringify(save.at)); } catch (e) {} }
+  function atStart() { try { if (!(save.intro === 9 || (save.seenIntro && save.intro == null))) return false; let d = null; try { d = JSON.parse(lsGet(atKey())); } catch (e) {}
+    let q = atOk(save.at) ? save.at : null; if (atOk(d) && (!q || d.t > q.t)) q = d; const now = Date.now(); if (!q || now - q.t > 30 * 86400000 || q.t > now + 86400000) return false;
+    const B = Wd.BOUNDS; if (B && (q.x < B.x0 || q.x > B.x1 || q.z < B.z0 || q.z > B.z1)) return false;
+    const p = standAt(q.x, q.z) ? q : clearSpot(q.x, q.z); if (!standAt(p.x, p.z) || Math.hypot(p.x - q.x, p.z - q.z) > 7) return false;   // something stands there now (or the pond has thawed): the nearest free, dry spot
+    G.px = p.x; G.pz = p.z; G.py = Wd.walkH(p.x, p.z); G.ry = isFinite(q.r) ? +q.r : 0; me.position.set(G.px, G.py, G.pz); me.rotation.y = G.ry; return true; } catch (e) { return false; } }
+  addEventListener('focus', () => syncCheck()); addEventListener('pageshow', () => syncCheck());
+  addEventListener('storage', e => { if (!saveLoaded || SY.gone || !e || e.key !== localKey() || e.newValue == null) return; if (tabCheck()) adopt('tab'); });
 
   /* ================= shared clock & weather ================= */
   function hash32(n) { n = (n ^ 61) ^ (n >>> 16); n = Math.imul(n, 9); n ^= n >>> 4; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return (n >>> 0) / 4294967296; }
@@ -351,6 +493,7 @@
   function newsPut(t, msg, act) { t.textContent = msg; t.classList.toggle('tap', !!act); if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'newsb'; b.textContent = act.label; b.onclick = e => { e.stopPropagation(); newsOff(t); try { act.go(); } catch (err) { console.error(err); } }; t.appendChild(b); } }
   function newsOff(t) { t.classList.remove('on', 'tap'); }
   function news(msg, ms = 3800, act) {
+    if (window.NNChat) try { NNChat.note(msg, act); } catch (e) {}   /* family news is also kept as a quiet line in the chat */
     const t = $('news'); if (!t || document.body.classList.contains('quiet')) return;
     if (!covered() && !newsQ.length) { newsPut(t, msg, act); t.classList.add('on'); clearTimeout(newsT); newsT = setTimeout(() => newsOff(t), ms); return; }
     if (newsQ.some(q => q[0] === msg)) return; if (newsQ.length >= 4) newsQ.shift(); newsQ.push([msg, ms, act]); if (!newsP) newsPump();
@@ -522,7 +665,7 @@
   }
   /* the reset button (and H, and a double-click on the ground): ease back to the usual angle for where you are. On the island the
      button leaves your remembered zoom alone; Settings > Camera > Reset (full) puts the zoom back as well. Indoors the room's zoom goes back to its built-in default. */
-  function camHome(full) { if (!G.started || G.deco) return; if (G.sky) skyOff(); G.camHome = full === true ? 2 : 1; G.camTouchT = G.t; AU.sfx('ui'); told.camhome = (told.camhome || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} if (told.camhome >= 2) document.body.classList.add('camknown'); }
+  function camHome(full) { if (!G.started || G.deco) return; if (G.sky) skyOff(); G.camHome = full === true ? 2 : 1; G.camTouchT = G.t; AU.sfx('ui'); told.camhome = (told.camhome || 0) + 1; toldSave(); if (told.camhome >= 2) document.body.classList.add('camknown'); }
   function camHomeStep(dt) {
     const k = 1 - Math.exp(-dt * 5.5), r = G.interior, K = G.lk, y0 = (r && r.yaw) || 0, p0 = homePitch(), zoom = G.camHome === 2; let far = 0;
     if (G.lookOn) { K.y -= K.y * k; K.p -= K.p * k; K.z += (1 - K.z) * k; far = Math.abs(K.y) + Math.abs(K.p) + Math.abs(K.z - 1);
@@ -533,7 +676,7 @@
   }
   /* Look up: on a clear night the camera drops low behind you and turns to the sky (stars, the moon, shooting stars on meteor nights) */
   function skyCan() { const c = G.clock; return !!(G.started && c && c.part === 'night' && c.weather === 'sunny' && G.area === 'island' && !G.interior && !G.fish && !G.aim && !atSea() && !(save.intro != null && save.intro < 9)); }
-  function skyOn() { if (G.sky || !skyCan() || uiOpen()) return; G.sky = { p: 0 }; G.skyT = 1.6; G.camTouchT = G.t; G.runTog = false; G.camHome = 0; AU.sfx('ui'); document.body.classList.add('skyview'); told.sky = (told.sky || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} }
+  function skyOn() { if (G.sky || !skyCan() || uiOpen()) return; G.sky = { p: 0 }; G.skyT = 1.6; G.camTouchT = G.t; G.runTog = false; G.camHome = 0; AU.sfx('ui'); document.body.classList.add('skyview'); told.sky = (told.sky || 0) + 1; toldSave(); }
   function skyOff() { if (!G.sky) return; G.sky = null; G.skyT = 1.2; document.body.classList.remove('skyview'); }
   const skyFlip = () => { if (G.sky) skyOff(); else skyOn(); };
   let bugLean = (() => { try { return localStorage.getItem('nibblenook-buglean') !== 'off'; } catch (e) { return true; } })();   // Settings > Camera: the gentle lean toward a bug you are creeping up on
@@ -550,7 +693,7 @@
     keys[e.code] = true; AU.unlock();
     if (!G.started) { if (e.code === 'Space' || e.code === 'Enter') $('bStart').click(); return; }
     if (G.deco) { NNNook.key(e.code); return; }
-    if (e.code === 'Enter' && !uiOpen() && !G.fish && !e.repeat && NET && NET.count() && (dockFocus() || NET.openChat())) { e.preventDefault(); return; }   // type to family who are here
+    if (e.code === 'Enter' && !uiOpen() && !G.fish && !e.repeat && window.NNChat && NNChat.focus()) { e.preventDefault(); return; }   // type to family who are here
     if (e.code === 'KeyM' && !uiOpen()) { toggleMap(); return; }
     if (e.code === 'Escape') { if (document.body.classList.contains('mapbig')) toggleMap(false); else if (uiOpen()) closeAll(); else openMenu(); }
     if (e.code === 'Escape' && $('soCard') && $('soCard').classList.contains('on')) { soClose(); return; }
@@ -570,8 +713,15 @@
      It switches itself off when you cast, tiptoe, talk, sit, board a boat, go indoors or open a panel; tiptoe always wins. */
   const bRun = $('bRun') || (() => { const b = document.createElement('button'); b.className = 'act small'; b.id = 'bRun'; b.setAttribute('aria-label', 'Run'); b.innerHTML = '<span>Run</span><b>V</b>'; $('acts').insertBefore(b, bAct); return b; })();
   { const sm = $('reel').querySelector('.rtitle small'); if (sm) sm.textContent = 'Let go when it runs or the bar turns red.'; }
-  const told = (() => { try { return JSON.parse(localStorage.getItem('nibblenook-told') || '{}'); } catch (e) { return {}; } })();
-  function once(k, msg, ms) { if (told[k]) return false; told[k] = 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} if (msg) toast(msg, ms || 4600); return true; }   // a quiet line the first time something new matters, then never again on this device
+  /* One-time explanations are remembered per player, so a second family member on the same device still gets each one.
+     The old device-wide list belongs to whoever plays here first after this change (nibblenook-told-owner); everyone else starts clean.
+     finds.js keeps its own small list under 'nibblenook-runtold': toldLoad() swaps that key to the player who is playing. */
+  const TOLD = 'nibblenook-told', RUNTOLD = 'nibblenook-runtold'; let told = {}, toldKey = TOLD;
+  const toldSave = () => lsSet(toldKey, JSON.stringify(told));
+  function toldLoad() { const id = G.me.id || 'anon'; toldKey = TOLD + '-' + id; let own = lsGet(TOLD + '-owner'); if (!own) { own = id; lsSet(TOLD + '-owner', own); }
+    let t = null; try { t = JSON.parse(lsGet(toldKey) || (own === id ? lsGet(TOLD) : null) || '{}'); } catch (e) {} told = t && typeof t === 'object' && !Array.isArray(t) ? t : {}; document.body.classList.toggle('camknown', (told.camhome || 0) >= 2);
+    const was = lsGet(RUNTOLD + '-who') || own; if (was !== id) { const cur = lsGet(RUNTOLD); if (cur != null) lsSet(RUNTOLD + '-' + was, cur); const mine = lsGet(RUNTOLD + '-' + id); if (mine != null) lsSet(RUNTOLD, mine); else try { localStorage.removeItem(RUNTOLD); } catch (e) {} } lsSet(RUNTOLD + '-who', id); }
+  function once(k, msg, ms) { if (told[k]) return false; told[k] = 1; toldSave(); if (msg) toast(msg, ms || 4600); return true; }   // a quiet line the first time something new matters, then never again on this device
   function runAllowed() { return G.started && G.area === 'island' && !G.interior && !G.fish && !G.aim && !uiOpen() && !(Wd.OPEN && Math.hypot(G.px - Wd.OPEN.x, G.pz - Wd.OPEN.z) < Wd.OPEN.r + 6); }
   function runTick(tip) {
     const can = runAllowed(), ok = can && !tip; if (!ok) G.runTog = false;
@@ -594,7 +744,7 @@
   const relAct = () => { G.holding = false; bAct.classList.remove('held'); releaseAim(); };
   bAct.addEventListener('pointerup', relAct); bAct.addEventListener('pointercancel', relAct);
   $('bBait').onclick = () => useBait();
-  $('bSay').onclick = () => { if (!(NET && NET.openChat())) openSay(); };
+  $('bSay').onclick = () => { AU.sfx('ui'); if (window.NNChat) NNChat.toggle(); };   /* the speech button opens and closes the family chat (chat.js) */
   $('bMenu').onclick = () => { AU.sfx('ui'); openMenu(); };
 
   /* ================= areas (island / museum / nook) ================= */
@@ -958,6 +1108,7 @@
     // building) fills it. Running earns nothing. Standing still, the water does not refill: walk along the bank, or scatter bait.
     { const mv = G.area === 'island' && G.fishFrom ? Math.hypot(G.px - G.fishFrom.x, G.pz - G.fishFrom.z) : 99; G.fishFrom = G.area === 'island' ? { x: G.px, z: G.pz } : null;
       if (G.area === 'island') G.fishCred = mv > 6 ? CALM.saved : G.running ? G.fishCred || 0 : Math.min(CALM.saved, (G.fishCred || 0) + mv / CALM.walk); }
+    spentStep(dt, G.px, G.pz);
     spawnT -= dt;
     if (spawnT <= 0) {
       spawnT = .45; const calm = G.shadows.filter(s => s.state === 'swim'), bait = G.baitT > 0, newbie = save.stats.caught < 3;
@@ -973,7 +1124,7 @@
       if (!hush && (calm.length < cap || own) && G.t >= (G.fishAt || 0) && (free || G.fishCred >= 1)) { const a = Math.random() * 6.28, d = own ? Math.random() * own.r : CALM.ring[0] + Math.random() * (CALM.ring[1] - CALM.ring[0]), x = (own ? own.x : G.px) + Math.cos(a) * d, z = (own ? own.z : G.pz) + Math.sin(a) * d, w = Wd.waterAt(x, z);
         const roomy = calm.every(s => Math.hypot(s.x - x, s.z - z) > (own ? 3.2 : CALM.apart)) && (!G.fish || Math.hypot(G.fish.tg.x - x, G.fish.tg.z - z) > 5);
         const few = w && (w.type === 'pond' || w.type === 'river' || w.type === 'cliff') && calm.filter(s => s.water === w.type).length >= X.mod('few', w.type === 'pond' ? stock : 2, w.type);
-        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z)) { const f = rollFish(w.type, x, z); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || !calm.length ? 1 + Math.random() * 1.5 : CALM.gap[0] + Math.random() * (CALM.gap[1] - CALM.gap[0])); } } }
+        if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z) && (free || !spentNear(x, z))) { const f = rollFish(w.type, x, z); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || !calm.length ? 1 + Math.random() * 1.5 : CALM.gap[0] + Math.random() * (CALM.gap[1] - CALM.gap[0])); } } }
     }
     for (const s of [...G.shadows]) {
       s.life -= dt; if (Math.hypot(s.x - G.px, s.z - G.pz) > 34 && s.state === 'swim') { removeShadow(s); continue; }
@@ -1322,13 +1473,13 @@
     if (F.dist <= 0) landed();
   }
   function lineSnap() { AU.sfx('snap'); buzz([80, 40, 80]); lost('Snap! The line was too tight. Let go when the fish runs or the bar turns red.'); }
-  function fightTold(F) { if (F.surges && (told.runs || 0) < 3) { told.runs = (told.runs || 0) + 1; try { localStorage.setItem('nibblenook-told', JSON.stringify(told)); } catch (e) {} } }   // the hint about runs shows for the first three fights that had one
-  function lost(msg) { const F = G.fish, ls = F.target; fightTold(F); if (!ls || ls.f.id !== BIG_ID) G.mercy = Math.min(FIGHT.mercyMax, G.mercy + 1); if (ls) { ls.at = { x: F.tg.x, z: F.tg.z }; X.emit('lost', ls, F.why || 'away'); } if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
+  function fightTold(F) { if (F.surges && (told.runs || 0) < 3) { told.runs = (told.runs || 0) + 1; toldSave(); } }   // the hint about runs shows for the first three fights that had one
+  function lost(msg) { const F = G.fish, ls = F.target; if (ls && ls.f && ls.f.id !== BIG_ID) spentAdd(ls.x, ls.z); fightTold(F); if (!ls || ls.f.id !== BIG_ID) G.mercy = Math.min(FIGHT.mercyMax, G.mercy + 1); if (ls) { ls.at = { x: F.tg.x, z: F.tg.z }; X.emit('lost', ls, F.why || 'away'); } if (F.target) removeShadow(F.target); stopFishing(true); AU.sfx('escape'); toast(msg, 3000); }
   function landed() {
     const F = G.fish, s = F.target, f = s.f; s.at = { x: F.tg.x, z: F.tg.z }; s.q = F.q || 0; G.mercy = 0; fightTold(F);
     if (s.onLand) { removeShadow(s); stopFishing(true); AU.sfx('catch'); buzz([20, 40, 60]); try { s.onLand(s); } catch (e) { console.error(e); } return; }   // a sunken thing, not a fish: the add-on that made it decides what you get
     const cm = s.cm || Math.round(clamp(X.mod('size', rollSize(f), s), f.size[0], f.size[1] * 1.15) * 10) / 10; removeShadow(s); stopFishing(true); if (f.id === BIG_ID) X.emit('bigLanded', cm);
-    G.landS = s; X.emit('landed', s, cm);
+    G.landS = s; if (s && s.f && s.f.id !== BIG_ID) spentAdd(s.x, s.z); X.emit('landed', s, cm);
     AU.sfx(f.rarity >= 3 || s.gold ? 'rare' : 'catch'); buzz([20, 40, 60]); catchFish(f, cm, s.gold); G.landS = null;
   }
 
@@ -1344,7 +1495,7 @@
     if (NET && NET.count()) NET.event('show', soMsg(soIt, true));
     showOff(me, f, gold); me.userData.heldT = 1e9; G.showing = true;
     if (window.ONLINE) ONLINE.event('catch', { fish: f, cm, first, record, caught: save.stats.caught, gold: firstGold, golds: Object.values(save.journal).filter(x => x.gold).length });
-    if (firstGold && Object.values(save.journal).filter(x => x.gold).length >= 10 && !save.wear.includes('hat:crown')) { save.wear.push('hat:crown'); setTimeout(() => toast('👑 Ten golden species! A Golden Crown is in your wardrobe.', 4000), 2500); }
+    if (firstGold && Object.values(save.journal).filter(x => x.gold).length >= 10 && !save.wear.includes('hat:crown')) { save.wear.push('hat:crown'); setTimeout(() => toast('👑 Ten golden species! A Golden Crown is waiting in your closet.', 4000), 2500); }
     // card
     const pct = (cm - f.size[0]) / (f.size[1] - f.size[0]), rate = pct < .12 ? 'On the small side' : pct < .45 ? 'Good size' : pct < .75 ? 'A big one' : 'Whopper!';
     $('cCard').className = 'ccard rar' + f.rarity + (gold ? ' gold' : ''); $('cRar').textContent = (gold ? 'Golden · ' : '') + RAR[f.rarity - 1]; $('cStars').innerHTML = '★'.repeat(f.rarity) + '<i>' + '★'.repeat(5 - f.rarity) + '</i>';
@@ -1357,16 +1508,17 @@
     { let wb = $('cWiki'); if (!wb) { wb = document.createElement('span'); wb.id = 'cWiki'; $('cMore').insertAdjacentElement('afterend', wb); } wb.innerHTML = wikiBtn('fish', f.id); }
     $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) m.textContent = (save.museum.includes(f.id) ? '🏛️ Already in the museum' : '🏛️ The museum would love one') + (famNeeds(f.id) ? ' · 🐠 The family aquarium needs one' : '') + (fishHome(f.id) ? ` · 🏠 ${fishHome(f.id)}` : ''); }
     if (window.ONLINE && ONLINE.familyBest) { const n = save.stats.caught; ONLINE.familyBest(f.id).then(b => { if (b && n === save.stats.caught && b.user_id !== ONLINE.myId()) $('cFact').textContent = `${b.value >= cm ? 'Family record' : 'You beat the family record'}: ${b.name}, ${b.value} cm. ${f.fact}`; }).catch(() => {}); }
-    const full = save.bag.length >= BAG_MAX;
+    const full = bagFree() <= 0;
     $('cBtns').innerHTML = `<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep">${full ? 'Bag full: swap' : 'Keep'}</button>`; { const o = $('cSwap'); if (o) o.remove(); }
     const done = () => { $('catch').classList.remove('on'); me.userData.heldT = 0; };
     const swapOpen = () => { let o = $('cSwap'); if (o) o.remove(); o = document.createElement('div'); o.id = 'cSwap';
+      if (window.NNBag && NNBag.swap) { $('cBtns').insertAdjacentElement('afterend', o); NNBag.swap(o, `the ${f.name} (${cm} cm)`, () => { if (bagFree() <= 0) return; const it = gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }; it.t = soIt.t; if (soIt.fl) it.fl = soIt.fl; save.bag.push(it); writeSave(); o.remove(); done(); requestsCheck(f.id); }); o.scrollIntoView && o.scrollIntoView({ block: 'nearest' }); return; }
       o.innerHTML = `<p class="small" style="margin:8px 0 6px"><b>Your bag is full.</b> Tap a fish to let it go and keep the ${esc(f.name)} (${cm} cm) in its place.</p><div class="swaplist">` + save.bag.map((b, i) => [b, i]).sort((a, c) => price(a[0]) - price(c[0])).map(([b, i]) => `<button class="btn swaprow" data-sw="${i}"><span>${b.g ? '✨ ' : ''}${esc(BYID[b.f].name)} · ${b.cm} cm${save.museum.includes(b.f) ? '' : ' · 🏛️'}${famNeeds(b.f) ? ' · 🐠' : ''}</span><span>🐚 ${price(b).toLocaleString()}</span></button>`).join('') + `</div><button class="btn" data-swx style="width:100%;margin-top:6px">Never mind</button>`;
       $('cBtns').insertAdjacentElement('afterend', o); o.scrollIntoView && o.scrollIntoView({ block: 'nearest' });
       o.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.swx !== undefined) { o.remove(); return; } const i = +b.dataset.sw, old = save.bag[i]; if (!old) return;
         const why = careWhy(old, true); if (why.length && !sure(b, `Let it go? It\u2019s ${why.join(', ')}`)) return;
         const it = gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }; it.t = soIt.t; if (soIt.fl) it.fl = soIt.fl; save.bag[i] = it; writeSave(); AU.sfx('splash'); o.remove(); done(); toast(`Swapped: bye bye, ${BYID[old.f].name}!`); X.emit('released', BYID[old.f], old.cm, !!old.g); requestsCheck(f.id); }; };
-    $('cKeep').onclick = () => { if (save.bag.length >= BAG_MAX) { swapOpen(); return; } const it = gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }; it.t = soIt.t; if (soIt.fl) it.fl = soIt.fl; save.bag.push(it); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
+    $('cKeep').onclick = () => { if (bagFree() <= 0) { swapOpen(); return; } const it = gold ? { f: f.id, cm, g: 1 } : { f: f.id, cm }; it.t = soIt.t; if (soIt.fl) it.fl = soIt.fl; save.bag.push(it); writeSave(); AU.sfx('pop'); done(); requestsCheck(f.id); };
     soCardBtn(soIt);
     $('cRel').onclick = () => { const why = careWhy({ f: f.id, g: gold }, true); if (why.length && !sure($('cRel'), `Sure? It\u2019s ${why.join(', ')}`)) return; AU.sfx('splash'); done(); toast(`Bye bye, ${f.name}!`); X.emit('released', f, cm, gold); };
     X.emit('card', { f, cm, gold, s: G.landS, first, record, done, box: $('cBtns'), fact: $('cFact') });   // add-ons may add buttons to box or a line to fact
@@ -1529,8 +1681,14 @@
   }
 
   /* ================= interactions ================= */
-  function nearInteract() {
+  /* At the water, Cast comes before Talk: with a fish shadow in reach that you are roughly facing, an islander, keeper or
+     visitor standing beside you does not take the action button (tapping them still talks). And a curator you are
+     standing by and facing is talked to before the exhibit next to her is looked at. */
+  function fishFaced() { if (G.area !== 'island' || G.interior || G.fish) return false; for (const s of G.shadows) { if (s.state !== 'swim' || s.a < .3) continue; const dx = s.x - G.px, dz = s.z - G.pz; if (Math.hypot(dx, dz) <= REACH && Math.abs(angTo(G.ry, Math.atan2(dx, dz))) < 1.1) return !!castTarget(); } return false; }
+  function nearInteract() { const it = nearInteract0(); return it && it.label === 'Talk' && fishFaced() ? null : it; }
+  function nearInteract0() {
     if (G.sky) return SKY_DOWN;
+    { const r = G.interior, c = r && r.curator; if (c && !G.view && Math.hypot(G.px - c.x, G.pz - c.z) < 2.6 && Math.abs(angTo(G.ry, Math.atan2(c.x - G.px, c.z - G.pz))) < 1.1) return { label: 'Talk', go: talkOdalie }; }
     for (const h of X.hooks.interact) { const r = h(); if (r) return r; }
     if (G.interior) {
       const r = G.interior;
@@ -1575,7 +1733,7 @@
   function talkBarnaby(at) {
     const who = at && at.g && at.scene ? at : barnaby, B = window.NNBuildings, canIn = who === barnaby && !!(B && B.canEnter && B.canEnter('general'));   /* at = Barnaby at his counter inside the store (shops.js); outside he asks you in, as the other keepers do */
     const n = save.bag.length + Object.values(save.pack).reduce((a, b) => a + b, 0), hot = hotToday().map(thingName).join(', ');
-    const greet = chat('barnaby', n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag and pockets, I see. ` : `Ahoy there! Barnaby's General Store. `) + `Today I'm paying double for: ${hot}.`;
+    const greet = chat('barnaby', n ? `Ahoy! ${n} thing${n > 1 ? 's' : ''} in your bag, I see. ` : `Ahoy there! Barnaby's General Store. `) + `Today I'm paying double for: ${hot}.`;
     const hello = () => say('Barnaby', greet, who !== barnaby ? [{ t: 'Sell', p: true, go: () => openShop('sell') }, { t: 'Bye' }] : canIn ? [{ t: 'Go inside', p: !n, go: () => B.goIn('general') }, { t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Bye' }] : [{ t: 'Sell', p: !!n, go: () => openShop('sell') }, { t: 'Buy', go: () => openShop('buy') }, { t: 'Bye' }], who);
     /* said once, kindly: he is the general store now, and this is where everything else went */
     if (welcomed() && !save.shopsTold) { save.shopsTold = 1; writeSave();
@@ -1587,7 +1745,7 @@
   const SHOPS_WHERE = 'Rods, lures and kits are with Bramble at the Tackle Shop, clothes with Fennel at the Tailor, and furniture with Oakley at the Workshop.';
   /* Rods are sold at the Tackle Shop (shops.js) and changed there or in the Bag; the buying itself stays here, with the rod list. */
   function buyRod(i, button) { i = +i; if (!RODS[i] || save.rods.includes(i) || !meets('rod:' + i) || !wallet.pay(RODS[i].price, 'rod', button)) return false;   // short of shells or of kinds found: the row says which
-    save.rods.push(i); save.rods.sort(); save.rod = i; A.setRodLook(me, i); AU.sfx('rare'); writeSave(); toast(`New rod: ${RODS[i].name}!`);
+    save.rods.push(i); save.rods.sort(); save.rod = i; A.setRodLook(me, i); AU.sfx('rare'); writeSave(); toast(`New rod: ${RODS[i].name}! It is in your hand, and on your Gear screen.`, 3800);
     if (window.ONLINE) ONLINE.event('rod', { name: RODS[i].name, level: i }); X.emit('bought', 'rod:' + i); return true; }
   function useRod(i) { i = +i; if (!save.rods.includes(i)) return false; save.rod = i; A.setRodLook(me, i); writeSave(); return true; }
   /* Barnaby's wanted list: one fish and two finds a day (same for everyone) fetch double */
@@ -1639,7 +1797,7 @@
   const HEART_AT = [3, 8, 15, 25, 40];   // as in social.js
   const heartsOf = id => Math.max(HEART_AT.filter(h => ((save.friend || {})[id] || 0) >= h).length, Math.min(5, (save.story || {})[id] || 0));
   function owns(key) { const [a, b] = String(key).split(':');
-    if (a === 'rod') return save.rods.includes(+b); if (a === 'pot') return save.potN >= +b; if (a === 'kit') return !!(save.kit && save.kit[b]); if (a === 'lure') return (save.lures || []).includes(b);
+    if (a === 'rod') return save.rods.includes(+b); if (a === 'pot') return save.potN >= +b; if (a === 'bag') return (+save.bagSize || 20) >= BAG_STEPS[+b]; if (a === 'kit') return !!(save.kit && save.kit[b]); if (a === 'lure') return (save.lures || []).includes(b);
     if (a === 'title') return (save.titles || []).includes(b); if (a === 'home') return homeHas(b); if (a === 'proj') return projBuilt(b); if (a === 'decor') return (save.decor[b] || 0) > 0; if (a === 'wear') return (save.wear || []).includes(b + ':' + String(key).split(':')[2]); return false; }
   /* Conditions a module answers for: X.needKind('lowtide', { ok: () => bool, text: () => 'low tide (the next one is in about 40 minutes)' }) */
   const needKinds = {
@@ -1762,36 +1920,43 @@
   function keepers() { const keep = new Set(), seen = new Set(); save.bag.forEach((it, i) => { if (it.g) keep.add(i); else if (!save.museum.includes(it.f) && !seen.has(it.f)) { seen.add(it.f); keep.add(i); } }); return keep; }
   const plainFirst = id => { const i = save.bag.findIndex(it => it.f === id && !it.g); return i >= 0 ? i : save.bag.findIndex(it => it.f === id); };   // never hand over a golden fish while a plain one would do
   /* what the store room (shops.js) shows on its price cards and name card: the same numbers the Buy screen uses */
-  const STORE_ONE = { bait: 'The bait barrel', pot: 'Crab pots', spell: 'The Hourglass Spell' };
+  const STORE_ONE = { bait: 'The bait barrel', pot: 'Crab pots', spell: 'The Hourglass Spell', bag: 'Bags' };
+  /* the next bigger bag Barnaby has for you, or null when yours is the biggest (prices and needs: econdata.js 'bag:1', 'bag:2') */
+  function bagNext() { const cur = +save.bagSize >= 40 ? 2 : +save.bagSize >= 30 ? 1 : 0; if (cur >= BAG_STEPS.length - 1) return null; const key = 'bag:' + (cur + 1), c = ECON.cost(key, null, 'barnaby'); return c == null ? null : { key, cost: c, size: BAG_STEPS[cur + 1], name: (ECON.NEEDS[key] || {}).name || 'Bigger bag' }; }
   function storeInfo() { const potMax = potLimit(), potKey = 'pot:' + (save.potN + 1), c = G.clock || clock();
-    return { bait: BAIT_PRICE, bait5: BAIT5_PRICE, spell: SPELL_PRICE, have: save.bait, alone: NET ? NET.count() === 0 : true, next: PART_NAME[partOf((c.hour + msToNextPart(c) / DAY_MS * 24) % 24)],
-      potN: save.potN, potMax, potCost: save.potN < potMax ? X.cost(potKey) : null, potNeed: save.potN >= potMax && ECON.NEEDS[potKey] && !meets(potKey) ? needText(potKey) : '', where: SHOPS_WHERE }; }
+    return { bait: BAIT_PRICE, bait5: BAIT5_PRICE, spell: SPELL_PRICE, have: save.bait, alone: NET ? (NET.countAll ? NET.countAll() : NET.count()) === 0 : true, away: !!(NET && NET.countAll && NET.countAll() > 0 && NET.count() === 0), next: PART_NAME[partOf((c.hour + msToNextPart(c) / DAY_MS * 24) % 24)],
+      potN: save.potN, potMax, potCost: save.potN < potMax ? X.cost(potKey) : null, potNeed: save.potN >= potMax && ECON.NEEDS[potKey] && !meets(potKey) ? needText(potKey) : '', where: SHOPS_WHERE, bagSize: bagSize(), bagNext: bagNext() }; }
   X.storeInfo = storeInfo;
   /* openShop('sell' | 'buy') is the whole store; openShop('buy', 'bait' | 'pot' | 'spell') is one thing from the Buy screen, for the store room */
   function openShop(tab, only) {
     if (!STORE_ONE[only]) only = null;
     openPanel(only ? STORE_ONE[only] : 'Barnaby’s General Store', only ? null : [['sell', 'Sell'], ['buy', 'Buy']], tab === 'sell' && !only ? 'sell' : 'buy', t => {
+      if (t === 'sell' && window.NNBag && NNBag.sellHTML) return NNBag.sellHTML();
       if (t === 'sell') {
         const extra = `<p class="small">🔥 <b>Wanted today, double price:</b> ${hotToday().map(thingName).join(', ')}${hotToday().map(id => homeLine(id, true)).filter(Boolean).map(t => `<br><span class="dim">${t}</span>`).join('')}</p>` + (window.NNFinds ? NNFinds.sellHTML() : '');
         if (!save.bag.length) return (extra ? '' : '<p>Your bag is empty. Go catch something!</p>') + extra;
         const keep = keepers(), spare = save.bag.length - keep.size, total = save.bag.reduce((a, it, i) => a + (keep.has(i) ? 0 : price(it)), 0);
-        return extra + `<div class="btns" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b>${save.bag.length}/${BAG_MAX} in bag</b><button class="btn p" data-sellall ${spare ? '' : 'disabled'}>${spare ? `Sell ${keep.size ? 'the other ' + spare : 'all'} · 🐚 ${total.toLocaleString()}` : 'Nothing spare to sell'}</button></div>` +
+        return extra + `<div class="btns" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b>${bagUsed()}/${BAG_MAX} in bag</b><button class="btn p" data-sellall ${spare ? '' : 'disabled'}>${spare ? `Sell ${keep.size ? 'the other ' + spare : 'all'} · 🐚 ${total.toLocaleString()}` : 'Nothing spare to sell'}</button></div>` +
           (keep.size ? `<p class="small keepnote">🧺 That keeps <b>${keep.size}</b> for you: golden fish, and one of each kind the museum still needs.<br><button class="btn" data-sellevery style="margin-top:6px">Sell everything, those too · 🐚 ${save.bag.reduce((a, it) => a + price(it), 0).toLocaleString()}</button></p>` : '') +
           save.bag.map((it, i) => `<div class="row">${portraitTag(it.f, 72, it.g)}<div class="grow"><b>${fishName(it)}</b><small>${it.cm} cm${save.museum.includes(it.f) ? '' : ' · 🏛️ museum needs one'}${famNeeds(it.f) ? ' · 🐠 aquarium needs one' : ''}${hotToday().includes(it.f) ? ' · 🔥 wanted' : ''}${X.sizeNote ? X.sizeNote(it) : ''}</small></div><button class="btn" data-sell="${i}">🐚 ${price(it).toLocaleString()}</button></div>`).join('');
       }
-      const { alone, next, potMax, potCost, potNeed } = storeInfo();
+      const { alone, away, next, potMax, potCost, potNeed } = storeInfo();
       const payBtn = (attr, cost, label, ok, cls) => `<button class="btn${cls || ''}" ${attr} ${ok === false || !wallet.canPay(cost) ? 'disabled' : ''}>${label || ''}${wallet.label(cost)}</button>`;
       const rows = { bait: `<div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws fish and raises rare odds for a minute. You have ${save.bait}.</small></div>${payBtn('data-bait="1"', BAIT_PRICE, '1 · ')}${payBtn('data-bait="5"', BAIT5_PRICE, '5 · ')}</div>`,
         pot: `<div class="row"><div class="grow"><b>Crab pot</b><small>Drop it in any water, come back in a while and see what crawled in. You own ${save.potN} of ${potMax}.${potNeed ? `<span class="need">More pots need ${potNeed}.</span>` : ''}</small></div>${potCost == null ? `<span class="tag2">Got ${save.potN}</span>` : payBtn('data-pot', potCost)}</div>`,
-        spell: `<div class="row"><div class="grow"><b>Hourglass Spell</b><small>${alone ? `Skip ahead to ${next}. Only works when you're alone on the island.` : 'The spell won\u2019t take while family are on the island.'}</small></div>${payBtn('data-spell', SPELL_PRICE, '', alone)}</div>` };
+        bag: (() => { const nx = bagNext(); return `<div class="row"><div class="grow"><b>${nx ? nx.name : 'Your bag'}</b><small>${nx ? `Room for ${nx.size} things instead of ${BAG_STEPS[BAG_STEPS.indexOf(nx.size) - 1]}: fish, stacks of finds, packed clothes and maps.${meets(nx.key) ? '' : `<span class="need">Needs ${needText(nx.key)}.</span>`}` : `The biggest bag there is: it holds ${bagSize()}. Anything more lives in your Storage Chest at home.`}</small></div>${nx ? payBtn('data-bagbuy', nx.cost, '', meets(nx.key), ' p') : '<span class="tag2">Biggest</span>'}</div>`; })(),
+        spell: `<div class="row"><div class="grow"><b>Hourglass Spell</b><small>${alone ? `Skip ahead to ${next}. Only works when you're alone on the island.` : away ? 'The spell won\u2019t take while family are on the island, even when they have only stepped away for a moment (a locked phone still counts): it would be undone the moment they came back.' : 'The spell won\u2019t take while family are on the island.'}</small></div>${payBtn('data-spell', SPELL_PRICE, '', alone)}</div>` };
       if (only) return `<div class="gsone gs-${only}">${rows[only]}</div>`;
       return `<div class="sec">Bait</div>${rows.bait}
         ${rows.pot}
+        <div class="sec">Bags</div>${rows.bag}
         <div class="sec">Magic</div>${rows.spell}
         <p class="small dim gswhere">${SHOPS_WHERE}</p>`;
     }, (e, rerender) => {
+      if (window.NNBag && NNBag.sellClick && NNBag.sellClick(e, rerender)) return;
       const d = e.target.closest('button'); if (!d) return; const ds = d.dataset;
-      if (ds.pot !== undefined) { if (save.potN >= potLimit() || !wallet.pay(X.cost('pot:' + (save.potN + 1)), 'pot', d)) return; save.potN++; AU.sfx('coin'); writeSave(); rerender(); toast('A crab pot! Face any water and tap the 🧺 button to drop it.', 3600); return; }
+      if (ds.bagbuy !== undefined) { const nx = bagNext(); if (!nx || !meets(nx.key) || !wallet.pay(nx.cost, 'bag', d)) return; save.bagSize = nx.size; AU.sfx('rare'); writeSave(); X.emit('bought', nx.key); rerender(); toast(`${nx.name}! Your bag now holds ${bagSize()}.`, 3600); return; }
+      if (ds.pot !== undefined) { if (save.potN >= potLimit() || !wallet.pay(X.cost('pot:' + (save.potN + 1)), 'pot', d)) return; save.potN++; AU.sfx('coin'); writeSave(); rerender(); toast('A crab pot! Face any water and tap the 🧺 button to drop it. It is on your Gear screen.', 4000); return; }
       if (ds.fsell !== undefined || ds.fsellall !== undefined) { NNFinds.sell(ds.fsell); rerender(); return; }
       if (ds.sell !== undefined) { const it = save.bag[+ds.sell]; if (!it) return; const why = careWhy(it); if (why.length && !sure(d, `Sell? It\u2019s ${why.join(' and ')}`)) return;
         save.bag.splice(+ds.sell, 1); wallet.earn(price(it), 'sell'); AU.sfx('coin'); writeSave(); rerender(); return; }
@@ -1802,7 +1967,7 @@
         if (!sure(d, `Sell ${n} fish for 🐚 ${tot.toLocaleString()}?`)) return;
         save.bag = save.bag.filter((it, i) => keep.has(i)); wallet.earn(tot, 'sell'); AU.sfx('coin'); writeSave(); rerender(); toast(`Sold ${n} for 🐚 ${tot.toLocaleString()}.${keep.size ? ` Kept ${keep.size}: golden, or new to the museum.` : ''}`, 3600); return; }
       if (ds.bait) { const n = +ds.bait === 5 ? 5 : 1; if (!wallet.pay(n === 5 ? BAIT5_PRICE : BAIT_PRICE, 'bait', d)) return; save.bait += n; AU.sfx('coin'); writeSave(); rerender(); return; }
-      if (ds.spell !== undefined) { if ((NET && NET.count() > 0) || !wallet.pay(SPELL_PRICE, 'spell', d)) return; const c = clock(); save.clockOffset = (save.clockOffset || 0) + msToNextPart(c); offsetLive = save.clockOffset; writeSave(); AU.sfx('chime'); closeAll();
+      if (ds.spell !== undefined) { if (!storeInfo().alone) { toast('The spell won\u2019t take while family are on the island, even ones who have only stepped away for a moment.', 4200); rerender(); return; } if (!wallet.pay(SPELL_PRICE, 'spell', d)) return; const c = clock(); save.clockOffset = (save.clockOffset || 0) + msToNextPart(c); offsetLive = save.clockOffset; writeSave(); AU.sfx('chime'); closeAll();
         G.flash = 1; toast(`✨ The hourglass spins… it's now ${PART_NAME[clock().part]}.`); }
     });
   }
@@ -1814,7 +1979,7 @@
     const can = [...new Set(save.bag.filter(it => !save.museum.includes(it.f)).map(it => it.f))];
     const canF = Object.keys(save.pack).filter(id => !save.museumF.includes(id));
     const nF = Object.keys(FINDS).length, all = can.length + canF.length;
-    if (!all) { say('Odalie', chat('odalieIn', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`), [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], (G.interior && G.interior.npc) || odalieIn); return; }
+    if (!all) { say('Odalie', chat('odalieIn', save.museum.length >= FISH.length && save.museumF.length >= nF ? 'The collection is complete. Simply marvellous. Thank you, truly.' : `We have ${save.museum.length} of ${FISH.length} fish and ${save.museumF.length} of ${nF} curiosities: shells, bugs, sea creatures and treasures. Bring me anything we don't have yet!`) + (storeNeeds() ? `\n📦 ${storeNeeds() === 1 ? 'One thing' : storeNeeds() + ' things'} in your storage at home would be new to us, whenever you care to fetch ${storeNeeds() === 1 ? 'it' : 'them'}.` : ''), [{ t: 'Take the tour', p: true, go: tour }, { t: 'Fish journal', go: () => openJournal() }, { t: 'Bye' }], (G.interior && G.interior.npc) || odalieIn); return; }
     say('Odalie', chat('odalieIn', `Ooh, you have ${all === 1 ? 'something' : all + ' things'} we don't have yet!`), [{ t: 'Donate', p: true, go: () => openDonate() }, { t: 'Take the tour', go: tour }, { t: 'Not now' }], (G.interior && G.interior.npc) || odalieIn);
   }
   function openDonate() {
@@ -1870,6 +2035,9 @@
     return r;
   }
   function whenHint(f) { const parts = f.parts === 'any' ? 'any time' : f.parts.map(p => PART_NAME[p].toLowerCase()).join(' or '); const way = { fly: ' (with a fly rod)', ice: ' (through the ice)', lantern: ' (by lantern light)' }[f.need] || ''; return `in the ${INFO.waters[f.water]}, ${parts}${way}`; }
+  /* things kept in home storage are never taken or counted by anyone who asks for something: a kind line says one is there to fetch */
+  const inStore = id => soft(() => (window.NNBag && NNBag.has ? NNBag.has(id) : 0), 0), storeHint = id => inStore(id) ? '\n📦 You have one in your storage at home.' : '';
+  function storeNeeds() { const q = save.store; if (!q) return 0; const ids = new Set(); for (const a of q.f || []) if (a && BYID[a[0]] && !save.museum.includes(a[0])) ids.add(a[0]); for (const id in q.p || {}) if (FINDS[id] && !save.museumF.includes(id)) ids.add(id); return ids.size; }
   function talkVillager(n) {
     const v = n.v; if (window.NNSocial && NNSocial.meet(v, n)) return; const hi = chat(v.id, v.hello);
     const vn = window.NNSocial ? `${v.name} ${NNSocial.heartStr(v.id)}` : v.name, tipTx = window.NNSocial ? NNSocial.tip(v) : '';
@@ -1877,14 +2045,14 @@
     if (FINDS[r.f]) { const f = FINDS[r.f], reward = Math.round(f.price * ECON.GIFTS.favourFind.mul + ECON.GIFTS.favourFind.add);
       if (r.done) { say(vn, `Thank you again for the ${f.name}! It\u2019s on my windowsill.`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
       if (save.pack[r.f]) { say(vn, `Is that a ${f.name}?! I\u2019ve been hoping for one! Could I have it? I\u2019ll give you 🐚 ${reward}, some bait and a little gift.`, [{ t: 'Give it', p: true, go: () => { if (--save.pack[r.f] <= 0) delete save.pack[r.f]; wallet.earn(reward, 'favour'); save.bait += ECON.GIFTS.favourBait; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n); return; }
-      say(vn, `${hi} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) + (NNFinds.homeOf && NNFinds.homeOf(f.id) && !NNFinds.whereText(f).includes(NNFinds.homeOf(f.id)) ? ' (' + NNFinds.homeOf(f.id) + ')' : '') : 'around the island'}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
+      say(vn, `${hi} I\u2019d love a ${f.name}. Look ${window.NNFinds ? NNFinds.whereText(f) + (NNFinds.homeOf && NNFinds.homeOf(f.id) && !NNFinds.whereText(f).includes(NNFinds.homeOf(f.id)) ? ' (' + NNFinds.homeOf(f.id) + ')' : '') : 'around the island'}.${storeHint(r.f)}${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
     const f = BYID[r.f]; if (!f) { delete save.requests[v.id]; say(vn, hi, [], n); return; }
     if (r.done) { say(vn, `Thank you again for the ${f.name}! ${v.kind === 'turtle' ? 'Slow and steady, friend.' : 'You\u2019re the best!'}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n); return; }
     const has = plainFirst(r.f);
     if (has >= 0) { const reward = Math.round(f.price * ECON.GIFTS.favourFish.mul + ECON.GIFTS.favourFish.add), og = !!save.bag[has].g;
       say(vn, `Is that a ${f.name}?! I've been hoping for one! Could I have it? I'll give you 🐚 ${reward}, some bait and a little gift.${og ? '\n(Your only one is a golden one. A plain one would make me just as happy!)' : ''}`, [{ t: og ? 'Give my golden one' : 'Give it', p: !og, go: () => { const k = plainFirst(r.f); if (k < 0) return; save.bag.splice(k, 1); wallet.earn(reward, 'favour'); save.bait += ECON.GIFTS.favourBait; r.done = true; writeSave(); AU.sfx('coin'); setGift(v, n); } }, { t: 'Not yet' }], n);
       return; }
-    say(vn, `${hi} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
+    say(vn, `${hi} I'd love a ${f.name}. I hear they turn up ${whenHint(f)}.${storeHint(r.f)}${tipTx}`, [{ t: 'OK', p: true }, { t: 'Gift set', go: () => openSet(v) }], n);
   }
   /* Each islander has a gift set of their own. Every request you fulfil earns one piece you don't have yet, picked at random;
      since an islander asks for one thing a day, that is one piece per islander per day. save.setGot lists the pieces. */
@@ -1903,7 +2071,7 @@
     if (p.hat) { if (!save.wear.includes(p.k)) save.wear.push(p.k); } else save.decor[p.decor] = (save.decor[p.decor] || 0) + 1;
     const done = left.length === 1; if (done) wallet.earn(ECON.GIFTS.setWhole, 'gift'); writeSave(); AU.sfx('rare');
     if (done && window.ONLINE) ONLINE.event('set', { who: v.name, set: s.name });
-    say(v.name, `Yay! Thank you thank you! I ${p.hat ? 'made' : 'saved'} this for you: ${/^[AEIOU]/.test(p.name) ? 'an' : 'a'} ${p.name}! ${p.hat ? 'Find it under Menu, Me.' : 'It\u2019s waiting in your nook.'}\n${done ? `🎉 That\u2019s my whole ${s.name} set! Here are 🐚 ${ECON.GIFTS.setWhole} too.` : `That\u2019s ${all.length - left.length + 1} of ${all.length} from my ${s.name} set. Bring what I ask for tomorrow and there\u2019ll be another.`}`, [{ t: 'Thank you!', p: true }, { t: 'See the set', go: () => openSet(v) }], n);
+    say(v.name, `Yay! Thank you thank you! I ${p.hat ? 'made' : 'saved'} this for you: ${/^[AEIOU]/.test(p.name) ? 'an' : 'a'} ${p.name}! ${p.hat ? 'It is waiting in your closet.' : 'It\u2019s waiting in your nook.'}\n${done ? `🎉 That\u2019s my whole ${s.name} set! Here are 🐚 ${ECON.GIFTS.setWhole} too.` : `That\u2019s ${all.length - left.length + 1} of ${all.length} from my ${s.name} set. Bring what I ask for tomorrow and there\u2019ll be another.`}`, [{ t: 'Thank you!', p: true }, { t: 'See the set', go: () => openSet(v) }], n);
   }
   function openSet(v) { const s = setOf(v), all = setPieces(v), got = all.filter(p => save.setGot.includes(p.k)).length;
     openPanel(`${v.name}\u2019s ${s.name} set`, null, null, () => `<p>${v.name} gives you one piece, picked at random, each time you bring what ${v.name} asks for. That is one a day. ${got >= all.length ? '<b>You have the whole set!</b>' : `<b>${got} of ${all.length}</b> so far.`}</p>` +
@@ -1989,7 +2157,7 @@
   }
   /* which rod is on your arm: chosen here in the Bag (or at the Tackle Shop), now that Barnaby no longer keeps rods */
   const rodPick = () => save.rods.length > 1 ? `<div class="rodpick"><small>Rod in use</small>${save.rods.map(i => `<button class="btn${i === save.rod ? ' p' : ''}" data-equip="${i}">${RODS[i].name}</button>`).join('')}</div>` : '';
-  function bagHTML() { return `<p><b>${save.bag.length}/${BAG_MAX}</b> fish · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + rodPick() + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small>${soBag() ? `<button class="btn rel so" data-so="${i}">Show off</button>` : ''}<button class="btn rel" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + (window.NNFinds ? soPack(NNFinds.packHTML()) : ''); }
+  function bagHTML() { const pk = bagUsed() - save.bag.length; return `<p><b>${bagUsed()}/${BAG_MAX}</b> ${pk ? `in the bag (${save.bag.length} fish, ${pk} packed clothes)` : 'fish'} · 🪱 ${save.bait} bait · ${RODS[save.rod].name}</p>` + rodPick() + (save.bag.length ? `<div class="grid">${save.bag.map((it, i) => `<div class="cell rar${BYID[it.f].rarity}${it.g ? ' gold' : ''}">${portraitTag(it.f, 92, it.g)}${fishName(it)}<span class="stars">${"★".repeat(BYID[it.f].rarity)}</span><small>${it.cm} cm</small>${soBag() ? `<button class="btn rel so" data-so="${i}">Show off</button>` : ''}<button class="btn rel" data-rel="${i}">Release</button></div>`).join('')}</div>` : '<p class="dim">Empty. Cast a line near any water!</p>') + soft(() => (window.NNShops && NNShops.bagClothes ? NNShops.bagClothes() : ''), '') + (window.NNFinds ? soPack(NNFinds.packHTML()) : ''); }
   const soBag = () => welcomed() && !!NET && NET.count() > 0;   // the Bag's "Show off" buttons are only there while family are on the island
   /* the pockets list is drawn by finds.js; each of its cells gets a Show off button, in the same order as save.pack */
   function soPack(html) { if (!soBag()) return html; const ids = Object.keys(save.pack); let k = 0; const out = html.replace(/(<small>× \d+<\/small>)(<\/div>)/g, (m, a, b) => { const id = ids[k++]; return id ? `${a}<button class="btn rel so" data-sof="${esc(id)}">Show off</button>${b}` : m; }); return k === ids.length ? out : html; }
@@ -1997,6 +2165,7 @@
     return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
         <div class="toggle"><span>Quiet island<small class="tsub">Hides family news, the "on the island" strip and your pinned line</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
+        ${window.NNChat ? NNChat.settingsRow() : ''}
         <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button> <button class="btn" data-set="zhome">Reset</button></span></div>
         <div class="toggle"><span>Lean in near bugs<small class="tsub">The camera eases a little closer when you creep up on a bug</small></span> <button class="btn" data-set="buglean">${bugLean ? 'On' : 'Off'}</button></div>
         <div class="toggle pic"><span>Picture<small class="tsub">${picSub()}</small></span> <span class="picsel">${[['auto', 'Auto'], ['best', 'Best'], ['lighter', 'Lighter']].map(m => `<button class="btn${pic === m[0] ? ' sel' : ''}" data-pic="${m[0]}" aria-pressed="${pic === m[0]}">${m[1]}${m[0] === 'auto' ? '<small>recommended</small>' : ''}</button>`).join('')}</span></div>
@@ -2004,6 +2173,7 @@
         <div class="btns" style="justify-content:flex-start">${canFeedback() ? '<button class="btn" data-feedback>💌 Send feedback</button>' : ''}<button class="btn onl" data-hub>Back to Hearthside</button></div>`; }
   function menuClick(e, rerender) {
       const b = e.target.closest('button,.cell'); if (!b) return; const d = b.dataset;
+      if (d.pkon !== undefined || d.pkoff !== undefined) { if (window.NNShops && NNShops.bagClick) NNShops.bagClick(d, rerender); return; }
       if (d.rel !== undefined) { const it0 = save.bag[+d.rel]; if (!it0) return; const why = careWhy(it0, true); if (!sure(b, why.length ? `Sure? It\u2019s ${why.join(', ')}` : 'Sure?')) return;
         const it = save.bag.splice(+d.rel, 1)[0]; AU.sfx('splash'); toast(`Released the ${BYID[it.f].name}.`); writeSave(); rerender(); }
       if (d.so !== undefined || d.sof !== undefined) { const it = d.sof !== undefined ? (save.pack[d.sof] ? { find: d.sof } : null) : save.bag[+d.so]; if (!it) return; const why = soWhy(true); if (why) { toast(why, 2400); return; } $('panel').classList.remove('on'); soStart(it); return; }
@@ -2017,8 +2187,9 @@
       if (d.set === 'zhome') { camHome(true); toast(TOUCH ? 'Camera back to its usual angle. The round arrow button on screen does this too.' : 'Camera back to its usual angle. H does this too.', 3200); }
       if (d.set === 'buglean') { bugLean = !bugLean; try { localStorage.setItem('nibblenook-buglean', bugLean ? 'on' : 'off'); } catch (e) {} rerender(); }
       if (d.pic) { if (d.pic !== pic) picSet(d.pic); rerender(); return; }
+      if (d.chat !== undefined) { if (window.NNChat && NNChat.setting(d.chat, b)) rerender(); return; }
       if (d.feedback !== undefined) { feedback(); return; }
-      if (d.hub !== undefined) { writeSave(true); window.ONLINE && ONLINE.exit(); }
+      if (d.hub !== undefined) { SY.going = true; atNote(); writeSave(true); window.ONLINE && ONLINE.exit(); }
       if (d.j) showFishDetail(d.j);
   }
   /* The notebook's own page until notebook.js brings the real one (it registers a screen with the key 'notebook', which
@@ -2035,7 +2206,7 @@
     const jump = `<div class="jchips">${Object.keys(INFO.waters).map(w => { const all = FISH.filter(f => f.water === w); return `<button class="jchip" onclick="document.getElementById('jw-${w}').scrollIntoView({behavior:'smooth',block:'start'})">${INFO.waters[w]} <small>${all.filter(f => save.journal[f.id]).length}/${all.length}</small></button>`; }).join('')}</div>`;
     const byWater = Object.keys(INFO.waters).map(w => `<div class="sec" id="jw-${w}">${INFO.waters[w]}</div>${window.NNNotebook && NNNotebook.lineHTML ? NNNotebook.lineHTML('w_' + w) : ''}<div class="grid">${FISH.filter(f => f.water === w).map(f => { const j = save.journal[f.id];
       return `<div class="cell ${j ? 'rar' + f.rarity : 'unk'}${j && j.gold ? ' gold' : ''}" data-j="${f.id}">${!j && isOut(f) ? '<span class="now">✨</span>' : ''}${save.museum.includes(f.id) ? '<span class="tick">🏛️</span>' : ''}${X.medalTag ? X.medalTag(f.id) : ''}${portraitTag(f.id, 92)}${j ? `${f.name}<span class="stars">${'★'.repeat(f.rarity)}</span>` : '???'}</div>`; }).join('')}</div>`).join('');
-    return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.values(save.journal).filter(j => j.gold).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${jump}${byWater}`;
+    return `<p><b>${n}/${FISH.length}</b> species found · <b>${Object.entries(save.journal).filter(([id, j]) => j.gold && id !== BIG_ID).length}</b> golden · 🏛️ = donated · ✨ = new to you and around right now · gold frame = you've caught a golden one</p>${jump}${byWater}`;
   }
   function openJournal() { openMenu('journal'); }
   function showFishDetail(id) {
@@ -2051,39 +2222,18 @@
 
   /* ================= live family play ================= */
   const peerViews = new Map(); const liftPts = [];
-  function sayHTML() { return `<p>Say something to family nearby:</p><div class="grid">${SAYS.map(s => `<button class="cell" data-say="${esc(s)}" style="font-size:${s.length < 3 ? 26 : 14}px;padding:10px 4px">${esc(s)}</button>`).join('')}</div>`; }
-  function openSay() { openPanel('Say', null, null, sayHTML, e => { const b = e.target.closest('[data-say]'); if (b) { sayIt(b.dataset.say); $('panel').classList.remove('on'); } }); }   // its own little sheet: the speech button opens it, so it left the menu
+  function openSay() { if (window.NNChat) NNChat.open(false); }   /* the quick lines and emotes live in the chat now (its smiley button) */
   function bubbleOn(av, text) { if (av.userData.bub) av.remove(av.userData.bub); const b = A.bubble(text); b.position.y = 3.3; av.add(b); av.userData.bub = b; av.userData.bubT = 4; }
-  /* typed chat (the hub's box, NNNet.onChat): over the speaker's head. False = they couldn't be seen, so the hub shows it by its button. */
-  /* ---- the chat dock: on laptops a small log of what family said, with a box to type in, docked bottom-left ---- */
-  const DOCK = { on: !TOUCH, log: [], el: null, open: true };
-  try { DOCK.open = localStorage.getItem('nibblenook-chatdock') !== '0'; DOCK.log = JSON.parse(sessionStorage.getItem('nibblenook-chatlog-' + 'x') || '[]') || []; } catch (e) {}
-  function dockShow() { return DOCK.on && G.started && innerWidth >= 900 && NET && NET.canSay && NET.canSay() && (NET.count() > 0 || DOCK.log.length > 0); }
-  function dockBuild() { if (DOCK.el) return DOCK.el; const el = DOCK.el = document.createElement('div'); el.id = 'chatDock';
-    el.innerHTML = '<div class="cdHead"><span>💬 Family chat</span><button class="cdTog" title="Hide or show">–</button></div><div class="cdLog"></div><form class="cdForm"><input class="cdIn" maxlength="90" placeholder="Enter to type…" autocomplete="off"><button class="btn" type="submit">Send</button></form>';
-    document.body.appendChild(el);
-    el.querySelector('.cdTog').onclick = () => { DOCK.open = !DOCK.open; try { localStorage.setItem('nibblenook-chatdock', DOCK.open ? '1' : '0'); } catch (e) {} dockDraw(); };
-    el.querySelector('.cdForm').onsubmit = ev => { ev.preventDefault(); const inp = el.querySelector('.cdIn'), t = inp.value.trim(); if (!t) { inp.blur(); return; } if (!NET.count()) { dockAdd('', 'Nobody else is on the island just now.', 2); inp.value = ''; return; } if (NET.say(t)) inp.value = ''; };
-    el.querySelector('.cdIn').addEventListener('keydown', ev => { if (ev.code === 'Escape') ev.target.blur(); ev.stopPropagation(); });
-    for (const k of ['pointerdown', 'mousedown', 'wheel', 'click', 'dblclick']) el.addEventListener(k, ev => ev.stopPropagation());
-    return el; }
-  function dockDraw() { const show = dockShow(); if (!show) { if (DOCK.el) DOCK.el.style.display = 'none'; return; } const el = dockBuild(); el.style.display = ''; el.classList.toggle('shut', !DOCK.open); el.querySelector('.cdTog').textContent = DOCK.open ? '–' : '+';
-    const lg = el.querySelector('.cdLog'); lg.innerHTML = DOCK.log.map(l => `<div class="cd${l.k || 0}">${l.n ? `<b>${esc(l.n)}:</b> ` : ''}${esc(l.t)}</div>`).join(''); lg.scrollTop = lg.scrollHeight; }
-  function dockAdd(name, text, kind) { if (!DOCK.on) return; DOCK.log.push({ n: String(name || '').slice(0, 24), t: String(text || '').slice(0, 120), k: kind || 0 }); if (DOCK.log.length > 60) DOCK.log.splice(0, DOCK.log.length - 60); try { sessionStorage.setItem('nibblenook-chatlog-' + 'x', JSON.stringify(DOCK.log)); } catch (e) {} dockDraw(); }
-  function dockFocus() { if (!dockShow()) return false; if (!DOCK.open) { DOCK.open = true; dockDraw(); } const i = dockBuild().querySelector('.cdIn'); i.focus(); return true; }
-  setInterval(() => { if (DOCK.on) { const s = dockShow(); if (!!s !== !!(DOCK.el && DOCK.el.style.display !== 'none')) dockDraw(); } }, 1500);
-  function chatOver(m) {
-    dockAdd(m.me ? 'You' : m.name, m.text, m.me ? 1 : 0); const docked = dockShow() && DOCK.open;
-    const seen = chatOver0(m); return seen || docked; }
+  /* Typed chat and quick lines. The one chat is chat.js (NNChat): it keeps every line, so the hub is always told "seen" and never
+     shows a box of its own. Here a line is only drawn over the speaker's head. */
+  function chatOver(m) { if (!m || typeof m.text !== 'string') return true; if (window.NNChat) NNChat.said(m); try { chatOver0(m); } catch (e) {} return true; }
   function chatOver0(m) {
     const p = m.me ? null : peerViews.get(m.id), av = m.me ? me : p && p.g; if (!av || !G.started) return false;
     if (av.userData.bub) av.remove(av.userData.bub); const b = A.speech(m.text); b.position.y = m.me ? 2.9 : 3.2; av.add(b); av.userData.bub = b; av.userData.bubT = Math.min(10, 4 + m.text.length * .07);
     if (m.me) { AU.sfx('pop'); return true; } if (p.area !== G.area) return false; AU.sfx('pop'); if (uiOpen()) return false;
     const v = new THREE.Vector3(av.position.x, av.position.y + 3, av.position.z).project(cam); return v.z < 1 && Math.abs(v.x) < .85 && Math.abs(v.y) < .9 && Math.hypot(av.position.x - G.px, av.position.z - G.pz) < 24;
   }
-  /* where the typing bubble goes: just above your own head, in screen pixels */
-  function headAt() { const v = new THREE.Vector3(me.position.x, me.position.y + 2.9, me.position.z).project(cam); return { x: (v.x + 1) / 2 * cv.clientWidth, y: (1 - v.y) / 2 * cv.clientHeight }; }
-  function sayIt(text) { if (!SAYS.includes(text)) return; dockAdd('You', text, 1); bubbleOn(me, text); AU.sfx('pop'); if (NET) NET.event('say', { text }); }
+  function sayIt(text) { if (!SAYS.includes(text)) return; if (window.NNChat) NNChat.quick(G.me.id, 'You', text, true); bubbleOn(me, text); AU.sfx('pop'); if (NET) NET.event('say', { text }); }
   function placePeer(p) { const sc = p.area === G.area ? G.scene : null; if (p.g.parent && p.g.parent !== sc) p.g.parent.remove(p.g); if (sc && p.g.parent !== sc) sc.add(p.g); }
   function peerView(id) {
     let p = peerViews.get(id); if (p) return p;
@@ -2101,12 +2251,12 @@
       else if (p.j !== st.j) { p.j = st.j; p.g.position.set(st.x, st.y, st.z); p.g.rotation.y = st.r; }   // they stepped off a boat or out of a door somewhere else: be there, don't glide across the island
       const g = p.g; { const far = p.area === 'island' && G.area === 'island' && Math.hypot(st.x - G.px, st.z - G.pz) > (p.far ? FAR_IN : FAR_OUT);   // family a long way off: kept in place for the map, not drawn or animated
         p.far = far; if (far) { g.position.set(st.x, st.y, st.z); g.rotation.y = st.r; g.visible = false; if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; } continue; } } g.position.x += (st.x - g.position.x) * Math.min(1, dt * 10); g.position.z += (st.z - g.position.z) * Math.min(1, dt * 10); g.position.y += (st.y - g.position.y) * Math.min(1, dt * 10);
-      let dr = st.r - g.rotation.y; while (dr > Math.PI) dr -= 6.283; while (dr < -Math.PI) dr += 6.283; g.rotation.y += dr * Math.min(1, dt * 10);
+      g.rotation.y += angTo(g.rotation.y, st.r) * Math.min(1, dt * 10);   /* no loops here: a facing angle from another player can be any number */
       { const b = g.userData.body; if (b) b.rotation.x += ((st.rn ? RUN.lean : 0) - b.rotation.x) * Math.min(1, dt * 8); }
       A.animate(g, dt, { speed: st.s * (st.rn ? RUN.legs : 1), fishing: st.f, reel: st.re, bite: false, show: !!g.userData.held, net: st.n });
       if (A.setRodLook && g.userData.rodLv !== st.rl) { g.userData.rodLv = st.rl; A.setRodLook(g, st.rl || 0); }
       // their bobber
-      if (st.b && p.area === G.area) { if (!p.bob) { p.bob = bobber.clone(); } if (p.bob.parent !== G.scene) G.scene.add(p.bob); p.bob.position.set(st.b[0], st.b[1], st.b[2]); }
+      if (st.b && p.area === G.area) { if (!p.bob) { p.bob = bobber.clone(); } if (p.bob.parent !== G.scene) G.scene.add(p.bob); p.bob.position.set(st.b[0], st.b[1] + (st.re ? 0 : Math.sin(G.t * 2.5 + st.b[0]) * .025), st.b[2]); }
       else if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob);
       updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; }
     }
@@ -2115,15 +2265,15 @@
     soTick(); const n = NET.count(); const ch = $('people'); ch.classList.toggle('on', n > 0); ch.textContent = n ? `🏝️ ${n} family member${n > 1 ? 's' : ''} on the island${buddyNear() ? ' · buddy bonus!' : ''}` : '';
     if (jumpAt.a !== G.area || Math.hypot(G.px - jumpAt.x, G.pz - jumpAt.z) > 6) jumpN = (jumpN + 1) % 1000; jumpAt.a = G.area; jumpAt.x = G.px; jumpAt.z = G.pz;   // `j` ticks whenever I am suddenly somewhere else (a door, a boat trip), so others snap instead of gliding
     NET.send(X.mod('state', { a: G.area, j: jumpN, x: +G.px.toFixed(2), y: +G.py.toFixed(2), z: +G.pz.toFixed(2), r: +G.ry.toFixed(2), s: +G.speed.toFixed(1), rn: G.running ? 1 : 0, f: !!G.fish, re: !!(G.fish && G.fish.state === 'reel' && G.holding), rl: save.rod, n: G.netOut ? 1 : 0, bg: G.fish && G.fish.state === 'reel' && G.fish.target && G.fish.target.f.id === BIG_ID ? 1 : 0, hb: G.helpBig ? 1 : 0,
-      b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +bobber.position.y.toFixed(2), +bobber.position.z.toFixed(2)] : null }));   // add-ons may add short flags with X.addMod('state', st => { st.k = 1; })
+      b: G.fish && bobber.visible ? [+bobber.position.x.toFixed(2), +(G.fish.state === 'cast' || G.fish.state === 'reel' || !isFinite(G.fish.wy) ? bobber.position.y : G.fish.wy + .05).toFixed(2), +bobber.position.z.toFixed(2)] : null }));   /* while it waits for a bite the bobber is sent where it rests: its bobbing is drawn on each screen, so a still angler sends nothing */   // add-ons may add short flags with X.addMod('state', st => { st.k = 1; })
   }
   function netEvents(kind, id, d) {
-    const p = peerViews.get(id) || (NET.peers().has(id) ? peerView(id) : null); const name = (NET.peers().get(id) || {}).name || 'Someone';
-    if (kind === 'join') { news(`${name} arrived on the island`); dockAdd('', `${name} arrived on the island`, 2); }
-    if (kind === 'leave') { news(`${name} headed home`); dockAdd('', `${name} headed home`, 2); }
-    if (kind === 'status') { X.emit('net', kind, null, d, ''); return; }
+    const p = peerViews.get(id) || (NET.peers().has(id) ? peerView(id) : null); const name = (NET.peers().get(id) || (kind === 'leave' && d) || {}).name || 'Someone';   /* net.js hands over the peer who left as the third argument */
+    if (kind === 'join') { if (window.NNChat) NNChat.people('join', id, name); news(`${name} arrived on the island`); }
+    if (kind === 'leave') { if (window.NNChat) NNChat.people('leave', id, name); news(`${name} headed home`); }
+    if (kind === 'status') { if (id != null) return; if (SY.status === 'elsewhere' && d !== 'elsewhere') syncCheck(true); SY.status = d; X.emit('net', kind, null, d, ''); return; }   /* the room's own word only (never another player's message); back from "elsewhere": catch up with what the other device saved */
     if (!p) return;
-    if (kind === 'say' && d && SAYS.includes(d.text)) { dockAdd(name, d.text, 0); bubbleOn(p.g, d.text); if (p.area === G.area) AU.sfx('pop'); }
+    if (kind === 'say' && d && SAYS.includes(d.text)) { if (window.NNChat) NNChat.quick(id, name, d.text, false); bubbleOn(p.g, d.text); if (p.area === G.area) AU.sfx('pop'); }
     if (kind === 'show') { soGot(p, name, d); if (!soRead(d)) return; }
     if (kind === 'cheer') { soCheer(p, name, d); return; }
     X.emit('net', kind, p, d, name);
@@ -2162,7 +2312,7 @@
     if (F) { lab = F.state === 'reel' ? 'Reel!' : F.state === 'bite' ? 'Hook!' : F.state === 'cast' ? '…' : F.state === 'wait' ? 'Reel in' : 'Wait…'; if (F.state === 'reel') hint = F.ph === 'surge' || F.ph === 'tell' ? (G.holding ? 'It\u2019s running! Let go!' : 'Let it run\u2026') : F.tension > F.hi ? 'Too tight! Let go for a moment' : F.slackT > .35 ? 'Too slack! Reel in before it slips the hook' : !G.holding && F.tension < F.lo + .06 ? (TOUCH ? 'Hold the button to reel' : 'Hold Space to reel') : F.stam < .35 ? 'It\u2019s tiring. Bring it in!' : !F.easy && F.ph && (told.runs || 0) < 3 ? 'Keep the bar in the green. Let go when the meter flashes!' : ''; if (F.state === 'wait') hint = F.near ? 'A fish is looking…' : F.wait > 2.5 ? 'No fish near your bobber. Cast close to a shadow!' : ''; if (F.state === 'approach') hint = 'Here it comes… hold still'; if (F.state === 'nibble') hint = 'Nibbling… wait for the big tug!'; if (F.state === 'bite') hint = 'NOW!'; }
     else { const it = nearInteract(); if (it) { lab = it.label; if (it.label === 'Leave') hint = TOUCH ? 'The door. Tap Leave to go outside' : 'The door. Press E to go outside'; } else if (G.interior) { lab = ''; none = true; } else if (!facingWater()) { dim = true; if (G.area === 'island' && G.speed < .1 && nearWater()) hint = 'Turn to face the water to cast'; } }
     if (F && F.state === 'reel' && F.target && F.target.f.id === BIG_ID && G.bigMsg) hint = G.bigMsg;
-    if (!F && !hint && G.area === 'island' && G.speed < .1 && !(G.fishCred >= 1) && !(G.baitT > 0) && nearWater() && !G.shadows.some(s => s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 13)) hint = G.runOn ? 'Fish hide from runners. Walk along the water to find them.' : 'No fish here just now. Walk along the water to find more.';
+    if (!F && !hint && G.area === 'island' && G.speed < .1 && !(G.fishCred >= 1) && !(G.baitT > 0) && nearWater() && !G.shadows.some(s => s.state === 'swim' && Math.hypot(s.x - G.px, s.z - G.pz) < 13)) hint = G.runOn ? 'Fish hide from runners. Walk along the water to find them.' : 'No fish here just now. Walk on along the water, or come back to this spot later.';
     if (!F && !hint && G.bugHint && !(G.aim && G.aim.t > .22)) hint = G.bugHint;
     if (G.aim && (G.aim.t > .22 || G.aim.drag)) { lab = 'Let go!'; hint = G.aim.touch ? 'Slide your thumb to move the ring, let go to cast' : 'Let go when the ring is where you want it'; }
     else if (!F && !hint && !G.guide && G.area === 'island' && facingWater() && save.stats.caught < 3) hint = TOUCH ? 'Tap the water to cast there' : 'Tap Space to cast at the nearest fish';
@@ -2172,7 +2322,7 @@
     camHud(c);
     $('bBait').classList.toggle('on', G.area === 'island' && save.bait > 0 && (!!G.fish || facingWater()) && !(F && F.state === 'reel'));
     $('bBait').innerHTML = `🪱<b>${save.bait}</b>`;
-    $('bSay').classList.toggle('on', !!(NET && NET.count() > 0));
+    $('bSay').classList.toggle('on', !!(window.NNChat ? NNChat.wanted() : NET && NET.count() > 0));
     const ev = $('event'); if (ev.textContent !== (G.ev.label || '')) ev.textContent = G.ev.label || ''; ev.classList.toggle('on', !!G.ev.label && G.area === 'island');
     updatePin();
     const lk = $('panel').classList.contains('on') && (X.cur.tab === 'me' || X.cur.tab === 'wear' || !!X.cur.look); if (lk !== G.looking) { G.looking = lk; document.body.classList.toggle('looking', lk); }
@@ -2188,25 +2338,28 @@
   }
 
   /* ================= main loop ================= */
-  let last = performance.now(), statusT = 0, saveT = 0;
+  let last = performance.now(), statusT = 0, saveT = 0, atT = 0;
   function loop(now) {   // a frame that goes wrong is noted once and the picture is still drawn, so the game never just freezes
     requestAnimationFrame(loop); const S = window.NNSafe; if (S && S.lost) { last = now; return; }   // the 3D picture is gone for a moment: wait
     try { frame(now); } catch (e) { if (S) S.oops(e, 'frame'); try { R.render(G.scene, cam); } catch (_) {} }
   }
   function frame(now) {
-    const raw = now - last, dt = Math.min(.05, raw / 1000); last = now; G.t += dt;
+    const raw = now - last, dt = Math.min(.05, raw / 1000), wdt = Math.max(dt, Math.min(.125, raw / 1000)); last = now; G.t += dt;   /* wdt: the real time since the last frame, up to an eighth of a second, for walking and play time (the rest of the game keeps its short steps) */
     // personal time offset only while alone; eases back with company
     const alone = !NET || NET.count() === 0;
     if (!alone && save.clockOffset) { save.clockOffset *= Math.exp(-dt / 2); if (save.clockOffset < 60000) save.clockOffset = 0; }
     offsetLive = save.clockOffset || 0;
     const c = G.clock = clock(); if (window.NNTown) G.ev = NNTown.events(c);
     if (G.started) {
-      save.stats.playSec += dt; move(dt); updateFishing(dt); updateShadows(dt); updateNPCs(dt); updatePeers(dt); updateAim(dt); for (const h of X.hooks.update) try { h(dt, c); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on'); } updateMap(dt); updateHUD();
+      if (G.speed > .05 || G.holding || joy.id !== null) inputAt = Date.now(); if (!document.hidden && recent()) save.stats.playSec += wdt;   /* play time counts only while someone is really playing */
+      { const n = Math.ceil(wdt / .05 - 1e-6); for (let i = 0; i < n; i++) move(wdt / n); }   /* walking keeps its true speed down to about 8 frames a second, in steps short enough that a slow frame cannot carry you through a wall */
+      updateFishing(dt); updateShadows(dt); updateNPCs(dt); updatePeers(dt); updateAim(dt); for (const h of X.hooks.update) try { h(dt, c); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on'); } updateMap(dt); updateHUD();
       A.animate(me, dt, { speed: G.speed * (1 + (RUN.legs - 1) * G.runK), fishing: !!G.fish, cast: G.fish && G.fish.state === 'cast' ? G.fish.t / .55 : null, reel: !!(G.fish && G.fish.state === 'reel' && G.holding), bite: !!(G.fish && G.fish.state === 'bite'), show: !!me.userData.held, net: G.netOut });
       { const b = me.userData.body; if (b) b.rotation.x += (RUN.lean * G.runK - b.rotation.x) * Math.min(1, dt * 10); }   // a little lean into the run
       updateHeld(me, dt); if (me.userData.bub && (me.userData.bubT -= dt) < 0) { me.remove(me.userData.bub); me.userData.bub = null; }
       if (G.baitT > 0) G.baitT -= dt;
       if ((statusT += dt) > 5) { statusT = 0; statusNow(); }
+      if ((atT += dt) > 3) { atT = 0; atNote(); }
       if ((saveT += dt) > 30) { saveT = 0; writeSave(); }
     } else { G.yaw += dt * .05; }
     updateCamera(dt);
@@ -2225,38 +2378,49 @@
   Wd.onThunder = () => {};
 
   /* ================= boot ================= */
+  /* Every file of the game leaves one of these names behind when it has run. The loader in index.html retries a file
+     that does not arrive and never starts game.js without the rest; this is the second lock, for a file that arrived
+     but stopped half way, or an older page that loaded files the old way. */
+  const FILES = { NN_FISH: 'fishdata.js', NN_FISHINFO: 'fishdata.js', NNFishArt: 'fishart.js', NN_FINDS: 'finddata.js', NN_FINDINFO: 'finddata.js', NNFindArt: 'findart.js', NN_DECOR: 'decordata.js', NN_DECORINFO: 'decordata.js', NN_ECON: 'econdata.js', NN_VISITORS: 'visitordata.js', NNDecorArt: 'decorart.js', NNAudio: 'audio.js', NN_WORLDDATA: 'worlddata.js', NNWorld: 'world.js', NNBuildings: 'buildings.js', NNActors: 'actors.js', NNNet: 'net.js', NNInteriors: 'interiors.js', NNMap: 'map.js', NNFinds: 'finds.js', NNNook: 'nook.js', NNTown: 'town.js', NNStyle: 'town.js', NNTour: 'tour.js', NNVoyage: 'voyage.js', NNSocial: 'social.js', NNProgress: 'progress.js', NNChatter: 'chatter.js', NNAngling: 'angling.js', NNTackle: 'tackle.js', NNKin: 'kin.js', NNWays: 'ways.js', NNSnorkel: 'snorkel.js', NNMuseum: 'museum.js', NNMuseum2: 'museum2.js', NNAquarium: 'aquarium.js', NNBank: 'bank.js', NNProjects: 'projects.js', NNHome: 'home.js', NNNotebook: 'notebook.js', NNShops: 'shops.js', NNBag: 'bagui.js', NNWiki: 'wiki.js', NNBooth: 'booth.js', NNVisitors: 'visitors.js', NNChat: 'chat.js' };
+  function missingFiles() { const out = []; for (const k in FILES) if (!window[k] && !out.includes(FILES[k])) out.push(FILES[k]);
+    if (!FISH.length && !out.includes('fishdata.js')) out.push('fishdata.js'); if (!Object.keys(FINDS).length && !out.includes('finddata.js')) out.push('finddata.js');
+    { const di = window.NN_DECORINFO, wr = window.NNActors && NNActors.WEAR; if (di && !Object.keys(di.byId || {}).length && !out.includes('decordata.js')) out.push('decordata.js'); if (window.NNActors && (!wr || !Object.keys(wr).length) && !out.includes('actors.js')) out.push('actors.js'); }   /* a list that is there but empty is as bad as a missing one */
+    const L = window.NN_LOAD; if (L && L.failed && !out.includes(L.failed)) out.push(L.failed); return out; }
   async function boot() {
     let loaded = null;
-    if (window.ONLINE) { try { loaded = await ONLINE.boot(); } catch (e) {} const id = ONLINE.myId && ONLINE.myId(); if (id) { G.me.id = id; G.me.name = ONLINE.myName(); } }
+    { const miss = missingFiles(); if (miss.length) { if (window.NNSafe) { NNSafe.partial = true; for (const m of miss) NNSafe.oops(m + ' did not load', 'files'); NNSafe.fail('load'); } return; } }   /* a game with a piece missing never starts and never saves */
+    if (window.ONLINE) { loaded = await ONLINE.boot(); const id = ONLINE.myId && ONLINE.myId(); if (id) { G.me.id = id; G.me.name = ONLINE.myName(); } }
     else { try { loaded = JSON.parse(localStorage.getItem(LOCAL_KEY)); } catch (e) {} let lid = localStorage.getItem('nibblenook-localid'); if (!lid) { lid = 'local-' + Math.random().toString(36).slice(2, 9); localStorage.setItem('nibblenook-localid', lid); } G.me.id = lid + (sessionStorage.getItem('nn-tab') || (sessionStorage.setItem('nn-tab', Math.random().toString(36).slice(2, 5)), sessionStorage.getItem('nn-tab'))); }
-    save = normalize(loaded); saveLoaded = true;
+    save = normalize(loaded); SY.sig = sigOf(); SY.local = rawLocal(); SY.dirty = !!(window.ONLINE && ONLINE.bootDirty && ONLINE.bootDirty()); saveLoaded = true; toldLoad();
     offsetLive = save.clockOffset || 0;
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
-    Object.assign(X, { NIBBLE, nibblePlan, look: lookSet, camHome, camAway, skyOn, skyOff, skyCan, tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
+    Object.assign(X, { NIBBLE, nibblePlan, look: lookSet, camHome, camAway, skyOn, skyOff, skyCan, tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, STACK_MAX, bagUsed, bagFree, bagSize, bagRoom, bagNext, keepers, careWhy, fishName, soBag, soWhy, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, BIG_ID,
       catchFish, rollFish, rollSize, available, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
-      ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay,
+      ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay, openDonate, inStore, storeHint,
       SPEED, RUN, CALM, FIGHT, scareFish, once, get FAR() { return FAR_OUT; }, get lite() { return RUNGS[rung].lite; }, seen, clearSpot, npcPut, npcSlip, npcStep, stretchAt, fishHome, homeMul, homeLine, wikiBtn,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); A.free(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: Object.assign({}, save.cabin, { bed: (save.home && save.home.bed) | 0 }), charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel, window.NNMuseum, window.NNMuseum2, window.NNAquarium, window.NNBuildings, window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel, window.NNMuseum, window.NNMuseum2, window.NNAquarium, window.NNBuildings, window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNBag]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
     X.shopParts = X.shopTabs.slice(); X.shopTabs.length = 0;   // the old shop tabs (wardrobe, decor, lures, ways) are not sold from any more: the three shops sell through shops.js
-    if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; netInfo.says = SAYS; netInfo.head = headAt; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
+    if (window.NNChat) try { NNChat.init(X, { says: SAYS, sayIt }); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'chat start'); else console.error(e); }
+    if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }
     if (window.ONLINE) { ONLINE.tourneyCheck && ONLINE.tourneyCheck(weekIdx() - 1, tourneyFish(weekIdx() - 1)); }
-    X.emit('ready'); $('bStart').disabled = false; $('bStart').textContent = 'Play';
+    X.emit('ready'); if (unsafe()) return; $('bStart').disabled = false; $('bStart').textContent = 'Play';
+    try { if (sessionStorage.getItem('nn-caught')) { sessionStorage.removeItem('nn-caught'); const p = document.createElement('p'); p.className = 'small'; p.textContent = 'Caught up with where you last played.'; $('bStart').parentNode.insertBefore(p, $('bStart')); } } catch (e) {}
   }
   $('bStart').onclick = () => {
-    AU.unlock(); AU.sfx('chime'); $('boot').classList.remove('on'); G.started = true; G.yaw = 0; G.snapCam = true; statusNow();
+    AU.unlock(); AU.sfx('chime'); $('boot').classList.remove('on'); atStart(); G.started = true; G.yaw = 0; G.snapCam = true; statusNow();   /* atStart: back where you left, if that still makes sense */
     if (TOUCH && !localStorage.getItem('nibblenook-joyed')) document.body.classList.add('joyghost');
-    if (!save.seenIntro) { save.seenIntro = true; save.intro = 0; writeSave(); }
+    if (!save.seenIntro) { save.seenIntro = true; save.intro = 0; writeSave(); } else if (SY.dirty) writeSave();   /* this device's copy held something the cloud had not seen: send it now that someone is playing */
     if (save.intro === 0) {   // a brand-new islander: the welcome (tour.js) takes it one idea at a time
       { const ux = G.px - Wd.POND.x, uz = G.pz - Wd.POND.z, ul = Math.hypot(ux, uz) || 1, bx = G.px + ux / ul * 1.5 + uz / ul * 1.4, b0 = G.pz + uz / ul * 1.5 - ux / ul * 1.4, bq = clearSpot(bx, b0, Math.atan2(ux, uz)), bz = bq.z; barnaby.g.position.set(bq.x, Wd.walkH(bq.x, bz), bz); barnaby.g.rotation.y = Math.atan2(G.px - bq.x, G.pz - bz); barnaby.away = true; }   // he comes to greet you, then strolls back to the shop
       if (window.NNTour && NNTour.welcome) NNTour.welcome(barnaby); else { save.intro = 9; say('Barnaby', `Welcome to the island, friend! Look for fish shadows in the water, then ${TOUCH ? 'tap the water' : 'face the water and tap Space'} to cast. When the bobber dips hard, hook it, then hold to reel. Let go when the bar turns red!`, [{ t: 'Let\u2019s fish!', p: true }], barnaby); } }
   };
-  $('bHub0').onclick = () => window.ONLINE && ONLINE.exit();
+  $('bHub0').onclick = () => { SY.going = true; atNote(); window.ONLINE && ONLINE.exit(); };
   { const b = $('bFeed0'); if (b) { b.style.display = canFeedback() ? '' : 'none'; b.onclick = feedback; } }
   { const c0 = clock(); if (c0.season === 3 && Wd.env) Wd.env.snowCover = c0.weather === 'snow' ? 1 : .75; }   // the title screen opens in the real season, no easing in
   requestAnimationFrame(loop);
