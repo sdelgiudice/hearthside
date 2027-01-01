@@ -6,19 +6,21 @@
    2. Lures  five permanent lures from Barnaby (shop tab "Lures"); wear one. Each leans the odds one way.
    3. Charms ten small prizes, never sold; wear one. Each changes exactly one thing a little.
    Everything works through X.addMod (see BUILD_API.md, "Fishing hooks"), so nothing here can make a fish appear that
-   could not appear anyway: weights are only ever multiplied.
+   could not appear anyway: weights are only ever multiplied. What raises RARER fish (a bug by its rarity, the Clover Pin,
+   the two "less common fish" lures and bugs) does it through the 'tier' modifier, as luck points (game.js ODDS).
    Save: lures [ids], lure id|null, charms [ids], charm id|null, charmGot (bits: 1 starter, 2/4/8 the catch milestones),
    tbait { id, t } (the bug on the hook and the real time it runs out). All optional. */
 (function () {
   /* ---- numbers to tune ---- */
   const BUG_SECS = 120;                         // how long a bug stays on the hook
   const BUG_FAVOR = 2.2;                        // weight of the fish a bug favours
-  const BUG_RARE = [1.3, 1.6, 1.9, 2.2, 2.5];   // by bug rarity: weight of rare fish (rarity 3 and up)
+  const BUG_RARE = [.15, .25, .35, .5, .65];    // by bug rarity: luck points toward the rare-and-better tiers (game.js ODDS; the 'tier' modifier)
+  const PLACE_LUCK = .2, LURE_LUCK = .25;       // a bug or lure that draws "the less common fish" of some waters: luck points there, for uncommon fish as much as for rare ones
   const BUG_GOLD = [1, 1.12, 1.25, 1.38, 1.5];  // by bug rarity: golden odds
   const LURE_FAVOR = 1.6, LURE_REST = 0.8;      // a lure: what it favours, and everything else
   const MAX_MUL = 4;                            // bait x lure x charm for any one fish never goes past this
   const CH_TENSION = 0.88, CH_BITE = 0.12, CH_ZONE = 0.04, CH_SIZE = 1.05, CH_GOLD = 1.3, CH_CAP = 1, CH_FEW = 1,
-    CH_SELL = 1.05, CH_RARE = 1.2, CH_KEEP = 30;
+    CH_SELL = 1.05, CH_RARE = .2, CH_KEEP = 30;   // CH_RARE: the Clover Pin's luck points
   const MILESTONES = [25, 100, 300];            // fish caught: a charm each
   const STARTER = 'snail';
 
@@ -124,13 +126,28 @@
   /* ---- the mods ---- */
   function weightMul(f) {
     const s = S(), bug = bugOn(); let m = 1;
-    if (bug) { if (bugFits(bug, f)) m *= BUG_FAVOR; if (f.rarity >= 3) m *= BUG_RARE[bug.rarity - 1] || 1; }
+    if (bug) { if (bugFits(bug, f)) m *= BUG_FAVOR; }
     if (s.lure) m *= LBY[s.lure].fits(f) ? LURE_FAVOR : LURE_REST;
-    if (s.charm === 'clover' && f.rarity >= 3) m *= CH_RARE;
     return Math.min(MAX_MUL, m);
+  }
+  /* Luck: what on the line raises the rarer tiers of a roll (game.js picks a tier first, then a kind within it, so "rarer
+     fish" can only be said here). B.add(label, points for rare and better, points for uncommon). */
+  const PLACE_TAGS = ['fresh', 'meadow', 'salt'], PLACE_LURES = { reed: ['river', 'mouth', 'cliff'], plumb: ['pier', 'deep', 'lake'] };
+  function luck(B, c) {
+    const s = S(), bug = bugOn(), any = (c && c.list) || [];
+    if (bug) { B.add(bug.name, BUG_RARE[bug.rarity - 1] || 0); if (bugTags(bug).some(k => PLACE_TAGS.includes(k) && any.some(f => TAGS[k].fits(f, bug)))) B.add(bug.name, PLACE_LUCK, PLACE_LUCK); }
+    if (s.lure && PLACE_LURES[s.lure] && c && PLACE_LURES[s.lure].includes(c.water)) B.add(LBY[s.lure].name, LURE_LUCK, LURE_LUCK);
+    if (s.charm === 'clover') B.add(CBY.clover.name, CH_RARE);
+  }
+  /* one line for the tackle box: what is helping right now, weather and company included (X.luckNow) */
+  function luckLine() {
+    let L = null; try { L = X.luckNow ? X.luckNow() : null; } catch (e) {} if (!L) return '';
+    const why = L.why.slice(); if (L.fins) why.push('big fins close to shore');
+    return why.length ? `<p class="small tkluck">🍀 <b>Helping your luck now:</b> ${why.map(x => X.esc(x)).join(', ')}.</p>` : '<p class="small dim tkluck">🍀 Nothing is helping your luck just now. Rain, bait, a bug on the hook, company and some charms and lures all bring rarer fish closer.</p>';
   }
   function addMods() {
     X.addMod('weight', (v, c) => (c && c.f ? v * weightMul(c.f) : v));
+    X.addMod('tier', (B, c) => { luck(B, c); });
     X.addMod('free', v => v || !!bugOn());
     X.addMod('gold', v => { const bug = bugOn(); return v * (bug ? BUG_GOLD[bug.rarity - 1] || 1 : 1) * (worn('sequin') ? CH_GOLD : 1); });
     X.addMod('tension', v => (worn('knot') ? v * CH_TENSION : v));
@@ -183,7 +200,7 @@
   function tackleHTML() {
     starter(); milestones();
     const s = S(), on = bugOn(), bugs = Object.keys(s.pack || {}).filter(id => X.FINDS[id] && X.FINDS[id].kind === 'bug').sort((a, b) => X.FINDS[b].rarity - X.FINDS[a].rarity);
-    let h = '<p class="small tknote">Choose what goes on your line: one bait, one lure and one charm. None of it takes room in your bag.</p><div class="sec">🪱 Bait</div>';
+    let h = '<p class="small tknote">Choose what goes on your line: one bait, one lure and one charm. None of it takes room in your bag.</p>' + luckLine() + '<div class="sec">🪱 Bait</div>';
     if (on) h += `<div class="row tkon">${X.findTag(on.id, 56)}<div class="grow"><b>${X.esc(on.name)} <span class="tag2">On the hook · <span id="tkLeft">${mmss(secsLeft())}</span></span></b><small>${bugLine(on)} Fish come to you without walking.</small></div></div>`;
     h += `<div class="row"><span class="tkemo">🪱</span><div class="grow"><b>Wriggly bait × ${s.bait || 0}</b><small>${on ? 'Waits its turn while a bug is on the hook.' : 'Scatter it with the 🪱 button when you face the water. Barnaby sells it.'}</small></div></div>`;
     h += bugs.length ? bugs.map(id => { const f = X.FINDS[id]; return `<div class="row">${X.findTag(id, 56)}<div class="grow"><b>${X.esc(f.name)} × ${s.pack[id]} ${stars(f.rarity)}</b><small>${bugLine(f)}</small></div><button class="btn p" data-tkbug="${id}">Use</button></div>`; }).join('')
@@ -255,7 +272,7 @@
   }
 
   window.NNTackle = {
-    LURES, CHARMS, icon,
+    LURES, CHARMS, icon, LUCK: { bug: BUG_RARE, place: PLACE_LUCK, lure: LURE_LUCK, lures: PLACE_LURES, clover: CH_RARE },
     init(x) {
       X = x; G = X.G;
       addMods();

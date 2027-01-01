@@ -55,6 +55,29 @@
      walking that earn one new fish and how many can be saved up, seconds between arrivals, how far apart they keep, and how far
      from you they turn up (`ring`: with so few fish, each should be within a cast or a short stroll). */
   const CALM = { near: 2, bait: 4, pond: 1, walk: 24, saved: 1, gap: [8, 18], apart: 6, ring: [5, 16], roam: 5, spentR: 20, spentFar: 38, spentT: 240 };   /* owner: the water need not always hold a fish; walking on, or walking away and coming back, is what brings more */
+  /* ================= how rare is rare: every number that decides which fish swims up =================
+     A roll first picks a rarity tier from `tier` (one row per rod: common, uncommon, rare, very rare, legendary; per cent),
+     then a kind within that tier among the fish that are really out there and then (rollFishAt). A tier with nothing out
+     hands its share to the next lower tier that has something (never upward, unless nothing lower is out at all).
+     Luck: weather and the player's own tackle add bonus points (`weather`, `bait`, `buddy`, and whatever add-ons add through
+     the 'tier' modifier: B.add(label, rare, uncommon)); the points are added up and bent so that more always helps but
+     less and less: the rare-and-better shares are multiplied by 1 + (cap - 1) x (1 - e^(-points / (cap - 1))), never more
+     than `cap`; the uncommon share the same way with `capU`. Whatever the upper tiers gain comes out of the common share.
+     Big fins (`fin`): the sharks, hammerheads, billfish and finned giants of the salt waters keep out deep in dry weather
+     (each counts only `dry` of a fish in its tier, and the part of the tier's share that would have been theirs goes to
+     the tier below). In rain and storms they come inshore: each weighs `w` times as much within its tier, each tier that
+     holds one leans `lean` further (`leanLeg` for the legendary ones; with the legend of the week and a hunt never more than `legTop`).
+     Dry spells (save.dry, never shown): after `dry` hooks with nothing above common every roll is one tier up until
+     something better is hooked; after `long` hooks with nothing rare or better every roll is at least rare where a rare is out. */
+  const ODDS = {
+    tier: [[78, 18, 4, 0, 0], [70, 21, 7.5, 1.5, 0], [64, 23, 9.5, 3, .5], [60, 24, 11, 4.4, .6]],
+    cap: 2.2, capU: 1.4, unc: .4,                        // most the rare-and-better shares / the uncommon share can be multiplied by; a bonus counts this much toward uncommon unless it says otherwise
+    weather: { rain: .25, storm: .5, fog: .15, snow: .05 },   // bonus points by weather (sunny and cloudy: none)
+    bait: .3, buddy: .25,                                // wriggly bait on the water; family fishing within 14 units
+    legendW: 8, legend: 1.5, legendMax: 2,               // the legend of the week: its weight among the legendaries, what it multiplies the legendary share by, and the most all such things together may
+    fin: { dry: .3, w: { rain: 4, storm: 6 }, lean: { rain: 1.2, storm: 1.35 }, leanLeg: { rain: 2, storm: 2.5 }, legTop: 3, waters: ['sea', 'pier', 'reef', 'deep', 'open'], bodies: ['shark', 'hammer', 'sword'], shadow: 5 },   // a big fin: one of these bodies with a shadow of size 5 or 6, or any size-6 giant (its shadow shows a fin), in these waters
+    dry: 20, long: 60, bumpTop: 4                        // the dry-spell guards (hooks), and the highest tier a bump can reach (a legendary is only ever a true roll)
+  };
   const SPENT = [];   /* water just fished: no new fish within spentR of it until you have been spentFar away, or spentT seconds have passed */
   function spentAdd(x, z) { SPENT.push({ x, z, t: 0 }); if (SPENT.length > 8) SPENT.shift(); }
   function spentStep(dt, px, pz) { for (let i = SPENT.length - 1; i >= 0; i--) { const q = SPENT[i]; q.t += dt; if (q.t > CALM.spentT || Math.hypot(q.x - px, q.z - pz) > CALM.spentFar) SPENT.splice(i, 1); } }
@@ -238,6 +261,7 @@
     s.rods = [...new Set(s.rods.map(r => typeof r === 'number' || typeof r === 'string' ? +r : -1).filter(r => Number.isInteger(r) && r >= 0 && r < RODS.length))].sort(); if (!s.rods.includes(0)) s.rods.unshift(0);
     if (!s.rods.includes(s.rod)) s.rod = s.rods.includes(+s.rod) ? +s.rod : s.rods[s.rods.length - 1];
     s.bait = num(s.bait); s.potN = num(s.potN);
+    if (s.dry !== undefined) { if (!obj(s.dry)) delete s.dry; else s.dry = { n: Math.min(999, num(s.dry.n)), m: Math.min(999, num(s.dry.m)) }; }   // hooks since anything above common / anything rare (the dry-spell guards; they travel with the newer copy)
     /* the bag: its size only ever grows (20, 30, 40); bagui.js moves old pockets into the new bag and home storage once (s.bagV), and keeps s.store in shape */
     { const n = +s.bagSize || 0; if (n >= 40) s.bagSize = 40; else if (n >= 30) s.bagSize = 30; else delete s.bagSize; if (window.NNBag && NNBag.migrate) try { NNBag.migrate(s, FINDS, haveFish ? BYID : null); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'sorting the bag'); } }
     /* which copy is newer: a counter per device that only goes up (vv), their sum (rev), and when the player last really changed something (act) */
@@ -746,6 +770,7 @@
   $('bBait').onclick = () => useBait();
   $('bSay').onclick = () => { AU.sfx('ui'); if (window.NNChat) NNChat.toggle(); };   /* the speech button opens and closes the family chat (chat.js) */
   $('bMenu').onclick = () => { AU.sfx('ui'); openMenu(); };
+  setTimeout(() => { try { fsButton(); } catch (e) {} }, 0);
 
   /* ================= areas (island / museum / nook) ================= */
   function areaBlocked(x, z, fromY) {
@@ -968,14 +993,67 @@
   }, true);
   /* one soft sentence for places where a local fish is pointed at (tourney, wanted list): "It keeps to the marsh reach (River)." or '' */
   function homeLine(id, named) { const f = BYID[id], h = f && homeOf(f), t = h && fishHome(id, true); if (!t) return ''; const [wn, sn] = t.split(' · '), who = named ? `The ${f.name}` : 'It'; return h.endsWith('!') ? `${who} is only ever met at ${sn} (${wn}).` : `${who} keeps to ${sn} (${wn}).`; }
-  function rollFish(water, x, z) { return rollFishAt(water, stretchAt(x == null ? G.px : x, z == null ? G.pz : z, water), G.clock, save.rod); }
-  function rollFishAt(water, st, c, rod) {
-    const list = available(water, c, rod); if (!list.length) return null;
-    const bait = G.baitT > 0, buddy = buddyNear();
-    const base = [60, 25, 10, 4, 1.2], boost = [1, 1.3, 1.8, 2.2, 2.6];
-    let tot = 0; const w = list.map(f => { let x = base[f.rarity - 1] || 1; if (bait) x *= boost[f.rarity - 1]; if (buddy && f.rarity >= 3) x *= 1.25; if (G.ev.legend === f.id) x *= 8; x *= homeMul(f, st); x = Math.max(0, X.mod('weight', x, { f, water, stretch: st })); tot += x; return x; }); if (tot <= 0) return null;
-    let r = Math.random() * tot; for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; } return list[0];
+  function rollFish(water, x, z, o) { return rollFishAt(water, stretchAt(x == null ? G.px : x, z == null ? G.pz : z, water), G.clock, save.rod, o); }
+  /* a big fin: a large shark, hammerhead or billfish, or any giant that shows a fin in its shadow, in the salt waters (never the Big One; the small Squall Dogfish is left as it is, and so are the two that keep to weather of their own and never see rain: Old Anvilhead in fog, the Starback Sea Giant under clear night skies) */
+  const FINS = {}; for (const f of FISH) if (f.id !== BIG_ID && ODDS.fin.waters.includes(f.water) && (!f.weather || f.weather.includes('rain') || f.weather.includes('storm')) && f.shadow >= ODDS.fin.shadow && (ODDS.fin.bodies.includes(f.art.body) || f.shadow === 6)) FINS[f.id] = 1;
+  const isFin = f => !!(f && FINS[f.id]);
+  const WX_LUCK = { rain: 'rain', storm: 'the storm', fog: 'fog', snow: 'snow' }, bend = (pts, cap) => pts > 0 ? 1 + (cap - 1) * (1 - Math.exp(-pts / (cap - 1))) : 1;
+  /* The luck of one roll: bonus points toward the rare-and-better shares (B.r) and the uncommon share (B.u), a multiplier on
+     the legendary share (B.leg) and the names of what is helping (B.why). `plain` leaves out everything the player brings
+     (bait, a buddy, add-ons), for measuring. Add-ons: X.addMod('tier', (B, ctx) => { B.add('Clover Pin', .2); }) with
+     ctx = { water, stretch, clock, rod, list (the fish that are out) }. */
+  function luckOf(water, st, c, rod, list, plain) {
+    const B = { r: 0, u: 0, leg: 1, why: [], add(name, r, u) { r = +r || 0; u = u == null ? r * ODDS.unc : +u || 0; if (r <= 0 && u <= 0) return; B.r += Math.max(0, r); B.u += Math.max(0, u); if (name && !B.why.includes(name)) B.why.push(name); } };
+    const wx = ODDS.weather[c.weather]; if (wx) B.add(WX_LUCK[c.weather], wx);
+    if (!plain) {
+      if (G.baitT > 0) B.add('bait', ODDS.bait); if (buddyNear()) B.add('a fishing buddy', ODDS.buddy);
+      if (G.ev.legend && list.some(f => f.id === G.ev.legend)) { B.leg *= ODDS.legend; B.why.push('the legend of the week'); }
+      try { X.mod('tier', B, { water, stretch: st, clock: c, rod, list }); } catch (e) {}
+    }
+    B.mr = bend(B.r, ODDS.cap); B.mu = bend(B.u, ODDS.capU); B.leg = clamp(B.leg, 1, ODDS.legendMax); return B;
   }
+  /* the tier shares of one roll, in per cent: the rod's row, lifted by luck, leaning to the big fins in the wet (fin[t] = a fin is out in tier t) */
+  function tierShares(rod, B, fin, wx) {
+    const row = ODDS.tier[clamp(rod | 0, 0, ODDS.tier.length - 1)], sh = row.slice(), lean = ODDS.fin.lean[wx] || 1;
+    sh[1] *= B.mu; for (let t = 2; t < 4; t++) sh[t] *= B.mr; sh[4] *= B.mr * Math.min(ODDS.fin.legTop, B.leg * (fin && fin[4] ? ODDS.fin.leanLeg[wx] || 1 : 1));
+    if (fin) for (let t = 1; t < 4; t++) if (fin[t]) sh[t] *= lean;
+    let up = sh[1] + sh[2] + sh[3] + sh[4]; if (up > 92) { for (let t = 1; t < 5; t++) sh[t] *= 92 / up; up = 92; } sh[0] = 100 - up; return sh;
+  }
+  /* The odds of one roll, exactly: { list, w (each kind's weight within its tier), tot (weight out per tier), sh (the tier
+     shares rolled, per cent), P (the chance of each tier once bumps, the dry-spell guards and empty tiers are settled, 0..1),
+     luck, p(i) (the chance of list[i]) }, or null when nothing is out. rollFishAt draws from exactly this.
+     o: plain (measuring: no bait, buddy, add-on luck or dry-spell guard), up (tiers to bump: a sign's "rarer fish"), dry ({ n, m } to use instead of the save's). */
+  function rollOdds(water, st, c, rod, o) {
+    o = o || {}; const list = available(water, c, rod); if (!list.length) return null;
+    const wet = ODDS.fin.w[c.weather] || 0, tot = [0, 0, 0, 0, 0], full = [0, 0, 0, 0, 0], fin = [0, 0, 0, 0, 0];
+    const w = list.map(f => { const t = clamp(f.rarity, 1, 5) - 1, isF = isFin(f), big = wet && isF; let x = 1; if (G.ev.legend === f.id) x *= ODDS.legendW; x *= homeMul(f, st); if (big) x *= wet; x = Math.max(0, X.mod('weight', x, { f, water, stretch: st })); full[t] += x; if (isF && !wet) x *= ODDS.fin.dry; tot[t] += x; if (big && x > 0) fin[t] = 1; return x; });
+    if (tot[0] + tot[1] + tot[2] + tot[3] + tot[4] <= 0) return null;
+    const B = luckOf(water, st, c, rod, list.filter((f, i) => w[i] > 0), o.plain), sh = tierShares(rod, B, fin, c.weather);
+    const top = ODDS.bumpTop - 1, d = o.dry || (o.plain ? null : save.dry); let up0 = o.up | 0, least = 0;
+    if (d) { if (d.n >= ODDS.dry) up0++; if (d.m >= ODDS.long) least = 2; }
+    const P = [0, 0, 0, 0, 0];
+    for (let t0 = 0; t0 < 5; t0++) { if (sh[t0] <= 0) continue; let t = t0;
+      for (let up = up0; up > 0 && t < top; up--) { let k = t + 1; while (k <= top && tot[k] <= 0) k++; if (k > top) break; t = k; }          // one tier up, or the next one up that has anything out
+      if (t < least) { let k = least; while (k <= top && tot[k] <= 0) k++; if (k <= top) t = k; }
+      if (tot[t] <= 0) { let k = t - 1; while (k >= 0 && tot[k] <= 0) k--; if (k < 0) { k = t + 1; while (k < 5 && tot[k] <= 0) k++; } t = k; }   // nothing of that tier is out: the next lower tier that has something (upward only when nothing lower is out at all)
+      P[t] += sh[t0] / 100; }
+    for (let t = 4; t > 0; t--) if (full[t] > tot[t] && P[t] > 0) { let k = t - 1; while (k >= 0 && tot[k] <= 0) k--; if (k < 0) continue; const gone = P[t] * (1 - tot[t] / full[t]); P[t] -= gone; P[k] += gone; }   // dry weather: the big fins are mostly out deep, and what they leave goes to the tier below
+    return { list, w, tot, sh, P, luck: B, p: i => { const t = clamp(list[i].rarity, 1, 5) - 1; return tot[t] > 0 ? P[t] * w[i] / tot[t] : 0; } };
+  }
+  function rollFishAt(water, st, c, rod, o) {
+    const T = rollOdds(water, st, c, rod, o); if (!T) return null;
+    let t = 0; { let r = Math.random(); for (; t < 4; t++) { r -= T.P[t]; if (r < 0) break; } } while (t > 0 && T.tot[t] <= 0) t--; if (T.tot[t] <= 0) { t = 0; while (t < 4 && T.tot[t] <= 0) t++; }
+    let r = Math.random() * T.tot[t], pick = null; for (let i = 0; i < T.list.length; i++) { if (T.w[i] <= 0 || clamp(T.list[i].rarity, 1, 5) - 1 !== t) continue; pick = T.list[i]; r -= T.w[i]; if (r <= 0) break; }
+    return pick;
+  }
+  /* What is helping the player's luck here and now, for the tackle box's one line: { why: [names], mr (rare-and-better multiplier), mu, fins (big fins are close) }. */
+  function luckNow(water) {
+    try { if (!water) { water = 'sea'; let bd = 1e9; for (const r of [3, 7, 11, 16]) for (let i = 0; i < 8; i++) { const q = Wd.waterAt(G.px + Math.cos(i * .7854) * r, G.pz + Math.sin(i * .7854) * r); if (q && q.type !== 'fall' && r < bd) { bd = r; water = q.type; } } }
+      const c = G.clock || clock(), list = available(water, c, save.rod), B = luckOf(water, stretchAt(G.px, G.pz, water), c, save.rod, list, false);
+      return { water, why: B.why, mr: B.mr, mu: B.mu, leg: B.leg, fins: !!ODDS.fin.w[c.weather] && list.some(isFin) }; } catch (e) { return { water, why: [], mr: 1, mu: 1, leg: 1, fins: false }; }
+  }
+  /* a hook counts toward the dry-spell guards (real fish only; the Big One and sunken things do not) */
+  function dryHook(s) { const f = s && s.f; if (!f || s.onLand || f.id === BIG_ID) return; const d = save.dry && typeof save.dry === 'object' ? save.dry : (save.dry = { n: 0, m: 0 }); d.n = f.rarity >= 2 ? 0 : Math.min(999, (d.n | 0) + 1); d.m = f.rarity >= 3 ? 0 : Math.min(999, (d.m | 0) + 1); }
   function rollSize(f) { return Math.round((f.size[0] + (f.size[1] - f.size[0]) * Math.pow(Math.random(), 1.8)) * 10) / 10; }
   /* Silhouettes: a flat, dark fish shape per body type, drawn just on top of the water. What you see is what you
      can catch: nothing bites unless a fish is really there. */
@@ -1082,7 +1160,7 @@
     const gold = Math.random() < X.mod('gold', (1 / 55) * (G.baitT > 0 ? 1.5 : 1) * (G.ev.goldMul || 1), { f });
     if (gold && !glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: Wd.TX.glow, color: '#ffd860', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); glint.renderOrder = 3; island.add(glint); }
     if (gold) { glint.material.color.set('#ffe070'); mat.color.set('#6a4a08'); }
-    const s = { m, t, mat, q, sc, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: 70 + Math.random() * 70 };
+    const s = { m, t, mat, q, sc, fin, glint, gold, x, z, water: w.type, wy: w.y, f, dir: Math.random() * 6.28, face: 0, sp: .35 + Math.random() * .5, state: 'swim', t0: Math.random() * 9, tm: 0, a: 0, rise: 3 + Math.random() * 12, life: f && f.rarity >= 3 ? 420 + Math.random() * 240 : 110 + Math.random() * 90 };   /* a fish you can see waits for you: a rare one for many minutes, so a long way round never finds the water empty */
     s.face = s.dir; s.ox = x; s.oz = z; return s;   // (ox, oz): where it turned up; it keeps to that patch of water, so with few fish about each stays within reach
   }
   function removeShadow(s) { island.remove(s.m); s.mat.dispose(); if (s.fin) island.remove(s.fin); if (s.glint) { island.remove(s.glint); s.glint.material.dispose(); } G.shadows = G.shadows.filter(o => o !== s); }
@@ -1093,7 +1171,7 @@
   /* a fish bolts from a runner: a quick dart away, a ring on the water and a soft plop. Ordinary fish are gone; special ones
      (a sign's fish, the one that got away, a tagged fish, anything with `comeBack`) hide and return to their spot after a pause. */
   function scareFish(s) {
-    const back = !!(s.sign || s.grudge || s.tag || s.cm || s.hard || s.onLand || s.comeBack);
+    const back = !!(s.sign || s.grudge || s.tag || s.cm || s.hard || s.onLand || s.comeBack || (s.f && s.f.rarity >= 3));   /* a rare fish startled by a runner hides and comes back; it is not lost */
     s.hx = s.x; s.hz = s.z; s.state = back ? 'hide' : 'flee'; s.dart = 1; s.tm = 0; s.dir = Math.atan2(s.z - G.pz, s.x - G.px);
     surfaceRing(s.x, s.wy, s.z, 1.5); if (G.t - scareSnd > .5) { scareSnd = G.t; AU.sfx('plop'); }
     G.fishCred = 0; G.fishQuiet = G.t + RUN.quiet; X.emit('scared', s);
@@ -1127,7 +1205,8 @@
         if (w && w.type !== 'fall' && w.depth > .45 && roomy && !few && !Wd.deckAt(x, z) && (free || !spentNear(x, z))) { const f = rollFish(w.type, x, z); if (f) { const ns = makeShadow(x, z, w, f); G.shadows.push(ns); X.emit('spawn', ns); if (!free) G.fishCred -= 1; G.fishAt = G.t + (free || !calm.length ? 1 + Math.random() * 1.5 : CALM.gap[0] + Math.random() * (CALM.gap[1] - CALM.gap[0])); } } }
     }
     for (const s of [...G.shadows]) {
-      s.life -= dt; if (Math.hypot(s.x - G.px, s.z - G.pz) > 34 && s.state === 'swim') { removeShadow(s); continue; }
+      { const dP = Math.hypot(s.x - G.px, s.z - G.pz), rare = s.f && s.f.rarity >= 3; if (!(rare && dP < 14)) s.life -= dt;   /* a rare fish does not time out while you are nearly there */
+        if (dP > (rare ? 95 : 48) && s.state === 'swim') { removeShadow(s); continue; } }
       let quick = 1;
       if (s.state === 'swim' && G.running && s.f.id !== BIG_ID && !s.noScare) { const d = Math.hypot(s.x - G.px, s.z - G.pz); if (d < RUN.scareR) { const k = 1 - d / RUN.scareR; if (Math.random() < dt * (RUN.scare[0] + RUN.scare[1] * k * k)) scareFish(s); } }   // the nearer you run, the surer it bolts
       if (s.state === 'hide') {   // a special fish that bolted: it darts off, stays out of sight, then comes back to its spot
@@ -1185,26 +1264,33 @@
   function nibbleStart(F, sh) { let P = nibblePlan(sh, F.nibMax); try { P = X.mod('nibble', P, sh) || P; } catch (e) {} P.i = 0; F.plan = P; F.nibbles = P.seq.length; F.next = P.seq.length ? P.seq[0].t : P.last; }
   /* ================= the fight: every number that decides how often a hooked fish is lost =================
      One column per rarity: common, uncommon, rare, very rare, legendary. Tuned with the bot at the end of this block
-     (NN_DEBUG.reelBot) so that an ordinary player loses about 1 common fish in 10 and about half the legendaries, and a
-     quick-handed one a quarter to a third as many. To make every fight harder or easier, scale `surgeP`. The first three fish ever and the Big One do not use this table. */
+     (NN_DEBUG.reelBot) so that an ordinary player loses about 1 everyday fish in 5 or 6, a quarter of the rare ones and a
+     third of the legendaries, a careless one under half of any, and a quick-handed one far fewer. A rarer fish is a BIGGER
+     fight, not a crueller one: its runs are announced for longer (`tell`), the line has more give above the green (`red`),
+     there is more line to lose before it is gone (`away`), and what mostly loses it is the fish running off with the line
+     over several runs (`take`), which letting go early in the warning cuts short (`quick`, `cut`). A common fish is still
+     lost the old way, by a snapped line. To make every fight harder or easier, scale `surgeP` (commons) or `take` (rare and up).
+     The first three fish ever and the Big One do not use this table. */
   const FIGHT = {
     tough:  [1.00, 1.06, 1.12, 1.18, 1.24],   // how fast the line tightens while you reel (the 'tension' modifier multiplies it)
-    tell:   [.40, .39, .38, .37, .36],        // seconds of warning before a run: the fish turns, the line sings, the meter's edge pulses
+    tell:   [.40, .42, .50, .58, .64],        // seconds of warning before a run: the fish turns, the line sings, the meter's edge pulses (longer for a rarer fish)
     tellVar: 1.6,                             // a warning lasts between 20% and 180% of that: most runs can be read, a few come almost unannounced
-    surgeP: [.42, .46, .42, .33, .26],        // chance that a pull is a run and not an ordinary tug
-    surge:  [3.6, 3.6, 3.7, 3.8, 4.0],        // how fast a run tightens a line you are still holding (tension a second; the bar is 1 long)
-    again:  [0, .08, .16, .20, .24],          // chance a run is followed at once by another, with a shorter warning
-    take:   [.30, .30, .36, .34, .31],        // line a fish wins back each second of a run you let it have
-    len:    [1, 1.25, 1.5, 1.7, 1.85],        // how much line there is to win: rarer fish are longer fights
+    surgeP: [.46, .48, .50, .50, .50],        // chance that a pull is a run and not an ordinary tug
+    surge:  [3.6, 3.3, 2.8, 2.6, 2.4],        // how fast a run tightens a line you are still holding (tension a second; the bar is 1 long)
+    red:    [1, .95, .55, .45, .42],          // how much of that (and of all tightening) still applies above the green: a heavy fish bends the rod, so the red has more give
+    again:  [0, .08, .20, .22, .24],          // chance a run is followed at once by another, with a shorter warning
+    take:   [.34, .37, .84, .84, .75],        // line a fish wins back each second of a run you let it have
+    quick: .32, cut: [.6, .6, .5, .45, .4],   // let go within `quick` seconds of the warning starting (and stay off) and the run is cut short: it takes only this share of that line
+    len:    [1, 1.25, 1.35, 1.42, 1.4],       // how much line there is to win: rarer fish are longer fights (their runs add the rest: a legendary takes about 42 s)
     lo:     [.16, .18, .20, .22, .24],        // bottom of the green zone: below it the line is slack
     hi:     [.78, .76, .74, .72, .70],        // top of the green zone with the starter rod
-    slack:  [2.4, 2.0, 1.7, 1.4, 1.2],        // seconds of slack line before the hook works loose
+    slack:  [2.4, 2.2, 2.0, 2.0, 2.0],        // seconds of slack line (while the fish is not running) before the hook works loose
     tire:   [.11, .09, .075, .06, .05],       // stamina a fish loses each second you reel it inside the green zone
     sizeHi: .012,                             // the green zone's top drops by this for each shadow size above the smallest
     rodLo: .5, rodHi: .2,                     // a rod's `zone` widens the green: this share of it at the bottom, this share at the top
     rodEase: .2, rodReel: .5,                 // how much a rod's `power` slows the tightening and speeds the reeling (as powers of it)
-    away: 1.4,                                // the fight starts with the fish at 1; it is gone if it gets this far out
-    up: .34, down: .5, red: 1,                // tension gained a second while reeling, lost a second while letting go; extra gain above the green
+    away: [1.4, 1.4, 1.5, 1.6, 1.7],          // the fight starts with the fish at 1; it is gone if it gets this far out (more line to give for a rarer fish)
+    up: .34, down: .5,                        // tension gained a second while reeling, lost a second while letting go
     pull: .075,                               // an ordinary tug adds fight x this to the tension gain
     reel: .34, effLo: .15,                    // line won a second in the sweet spot (top of the green); the share of that at the bottom of the green
     reelPull: .45, reelSurge: 0,              // share of the line you still win during a tug, and during a run
@@ -1224,39 +1310,40 @@
   /* one step of a fight. `hold` = the player is reeling. Returns 'land', 'snap' (line too tight), 'slack' (hook worked loose),
      'away' (it took all the line) or null. F.ev is set for one step when the fish changes what it is doing. */
   function fightStep(F, dt, hold) {
-    const K = FIGHT, r = F.r, S = F.stam; F.ev = null;
+    const K = FIGHT, r = F.r, S = F.stam; F.ev = null; F.tension0 = F.tension;
+    if (F.ph === 'tell') { F.tT = (F.tT || 0) + dt; if (hold) F.tH = F.tT; }   // how far into the warning the player was last still reeling
     F.phT -= dt;
     if (F.phT <= 0) {
       const rest = () => { F.ph = 'rest'; F.phT = (K.rest[0] + fightRnd() * K.rest[1]) / (1 + r * .08) * (1 + (1 - F.stam) * .5); F.pw = 0; F.ev = 'rest'; };
-      if (F.ph === 'tell') { F.ph = 'surge'; F.phT = K.surgeT[0] + fightRnd() * K.surgeT[1]; F.pw = K.surge[r] * F.ease * (.85 + fightRnd() * .3) * (.55 + .45 * S); F.ev = 'surge'; }
-      else if (F.ph === 'surge') { F.stam = Math.max(0, S - K.surgeCost); F.surges++; if (fightRnd() < K.again[r] * S) { F.ph = 'tell'; F.phT = K.tell[r] * .65; F.ev = 'tell'; } else rest(); }
+      if (F.ph === 'tell') { F.ph = 'surge'; F.phT = K.surgeT[0] + fightRnd() * K.surgeT[1]; F.pw = K.surge[r] * F.ease * (.85 + fightRnd() * .3) * (.55 + .45 * S); F.ev = 'surge'; F.tk = (F.tH || 0) <= K.quick ? K.cut[r] : 1; }
+      else if (F.ph === 'surge') { F.stam = Math.max(0, S - K.surgeCost); F.surges++; if (fightRnd() < K.again[r] * S) { F.ph = 'tell'; F.phT = K.tell[r] * .65; F.ev = 'tell'; F.tT = F.tH = 0; } else rest(); }
       else if (F.ph === 'pull') rest();
-      else if (!F.easy && fightRnd() < K.surgeP[r] * (.35 + .65 * S)) { F.ph = 'tell'; F.phT = K.tell[r] / F.ease * (1 - K.tellVar / 2 + fightRnd() * K.tellVar); F.ev = 'tell'; }
+      else if (!F.easy && fightRnd() < K.surgeP[r] * (.35 + .65 * S)) { F.ph = 'tell'; F.phT = K.tell[r] / F.ease * (1 - K.tellVar / 2 + fightRnd() * K.tellVar); F.ev = 'tell'; F.tT = F.tH = 0; }
       else { F.ph = 'pull'; F.phT = .5 + fightRnd() * (.6 + F.fight * .08); F.pw = .6 + fightRnd() * .8; F.ev = 'pull'; }
     }
     const pull = F.ph === 'pull' ? F.pw : 0, surge = F.ph === 'surge' ? F.pw : 0;
     if (hold) {
-      F.tension += (K.up + pull * F.fight * K.pull + surge) * F.tough / Math.pow(F.power, K.rodEase) * (F.tension > F.hi ? K.red : 1) * dt;
+      F.tension += (K.up + pull * F.fight * K.pull + surge) * F.tough / Math.pow(F.power, K.rodEase) * (F.tension > F.hi ? K.red[r] : 1) * dt;
       const e = clamp((F.tension - F.lo) / (F.hi - F.lo), 0, 1);
       F.dist -= K.reel / K.len[r] * Math.pow(F.power, K.rodReel) / (1 + F.fight * .07) * (K.effLo + (1 - K.effLo) * e) * (surge ? K.reelSurge : pull ? K.reelPull : 1) * (1 + (1 - S) * K.tired) * dt;
       if (F.tension >= F.lo && !surge) F.stam = Math.max(0, F.stam - K.tire[r] * (.5 + .5 * e) * dt);
     } else {
       F.tension += (pull * F.fight * .03 + surge * .08 - K.down) * dt;
-      if (pull) F.dist += K.takePull * (1 + F.fight * .05) * F.tough * dt; if (surge) F.dist += K.take[r] * F.ease * F.tough * dt;
+      if (pull) F.dist += K.takePull * (1 + F.fight * .05) * F.tough * dt; if (surge) F.dist += K.take[r] * (F.tk || 1) * F.ease * F.tough * dt;
     }
-    F.tension = clamp(F.tension, 0, 1.05);
-    F.slackT = F.tension < F.lo ? F.slackT + dt : Math.max(0, F.slackT - dt * 1.5);
-    if (F.easy) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, K.away - .15); F.slackT = 0; }
+    F.tension = clamp(F.tension, F.ph === 'tell' || F.ph === 'surge' ? Math.min(F.tension0, F.lo + .02) : 0, 1.05);   // while it turns and runs the line cannot fall slack: it waits at the bottom of the green
+    F.slackT = F.tension < F.lo && F.ph !== 'tell' && F.ph !== 'surge' ? F.slackT + dt : Math.max(0, F.slackT - dt * 1.5);   // a fish that is turning or running keeps the line taut by itself: letting go for the whole warning and run is always safe
+    if (F.easy) { F.tension = Math.min(F.tension, .97); F.dist = Math.min(F.dist, K.away[r] - .15); F.slackT = 0; }
     if (F.dist <= 0) return 'land';
     if (F.tension >= 1) return 'snap';
     if (F.slackT > K.slack[r]) return 'slack';
-    if (F.dist >= K.away) return 'away';
+    if (F.dist >= K.away[r]) return 'away';
     return null;
   }
   /* A pretend player for tuning: plays whole fights through fightStep at three skill levels and counts the losses.
      NN_DEBUG.reelBot({ n: 400 }) prints loss rates by rarity and rod. careless: reels until the bar is red and ignores
-     the warnings; ordinary: reacts in about 350 ms and now and then is slow; expert: 200 ms. */
-  const BOTS = { careless: { rt: .6, sd: .4, see: .3, aim: .97, ride: 0 }, ordinary: { rt: .35, sd: .4, see: .15, aim: .72, ride: .2 }, expert: { rt: .2, sd: .35, see: .08, aim: .85, ride: .4 } };
+     the warnings; ordinary: reacts in about 350 ms and now and then is slow; expert: 200 ms, and lets go the moment a fish turns. */
+  const BOTS = { careless: { rt: .6, sd: .4, see: .3, aim: .97, ride: 0 }, ordinary: { rt: .35, sd: .4, see: .15, aim: .72, ride: .2 }, expert: { rt: .2, sd: .35, see: .08, aim: .85, ride: 0 } };   /* ride: how far up the green a bot keeps reeling through a warning and a run. The expert used to ride (.4); since letting go early cuts a run short, the skilled play is to let go at once */
   const botGauss = () => Math.sqrt(-2 * Math.log(1 - fightRnd())) * Math.cos(6.2832 * fightRnd());
   function botFight(f, rodIx, skill, rods, mercy) {
     const B = BOTS[skill], F = {}, dt = 1 / 60, hist = []; fightStart(F, f, rods[rodIx], null, null, mercy);
@@ -1270,16 +1357,16 @@
       hist.push(F.tension); const Tp = hist[Math.max(0, hist.length - 1 - Math.round(B.see * 60))];
       if (F.ev === 'rest' || F.ev === 'pull') aim = B.aim + (fightRnd() - .5) * .16;
       const tg = F.lo + (F.hi - F.lo) * aim;
-      if (danger) hold = Tp < F.lo + .03 + (F.hi - F.lo) * (B.ride || 0); else if (hold) { if (Tp > tg + .03) hold = false; } else if (Tp < tg - .05) hold = true;
+      if (danger) hold = !!B.ride && Tp < F.lo + .03 + (F.hi - F.lo) * B.ride; else if (hold) { if (Tp > tg + .03) hold = false; } else if (Tp < tg - .05) hold = true;
     }
     return { res: 'time', t, surges: F.surges };
   }
   function reelBot(o) {
-    o = o || {}; const n = o.n || 300, rods = o.rods || RODS, out = {}, W = [60, 25, 10, 4, 1.2];
+    o = o || {}; const n = o.n || 300, rods = o.rods || RODS, out = {};
     const pool = (r, rod) => (o.fish || FISH).filter(f => f.rarity === r && f.rod <= rod && f.id !== BIG_ID && !f.need);
     for (const skill of o.skills || ['careless', 'ordinary', 'expert']) for (let rod = 0; rod < rods.length; rod++) {
       // a first pass over an everyday mix of fish gives how often this player loses one, and so how often the next fish is a "mercy" fish
-      let p = 0; { let lostN = 0, streak = 0, m = Math.max(200, n); for (let i = 0; i < m; i++) { let x = fightRnd() * 100.2, r = 1; for (; r < 5; r++) { x -= W[r - 1]; if (x <= 0) break; } let fs = pool(r, rod); while (!fs.length && r > 1) fs = pool(--r, rod); const res = botFight(fs[i % fs.length], rod, skill, rods, streak).res; if (res === 'land') streak = 0; else { streak++; lostN++; } } p = lostN / m; }
+      let p = 0; { let lostN = 0, streak = 0, m = Math.max(200, n); for (let i = 0; i < m; i++) { const W = ODDS.tier[Math.min(rod, ODDS.tier.length - 1)]; let x = fightRnd() * 100, r = 1; for (; r < 5; r++) { x -= W[r - 1]; if (x <= 0) break; } let fs = pool(r, rod); while (!fs.length && r > 1) fs = pool(--r, rod); const res = botFight(fs[i % fs.length], rod, skill, rods, streak).res; if (res === 'land') streak = 0; else { streak++; lostN++; } } p = lostN / m; }
       for (let r = 1; r <= 5; r++) { const fs = pool(r, rod); if (!fs.length) continue;
         const c = { n: 0, snap: 0, slack: 0, away: 0, time: 0, land: 0, t: 0 };
         for (let i = 0; i < n; i++) { let streak = 0; while (streak < 3 && fightRnd() < p) streak++; const x = botFight(fs[i % fs.length], rod, skill, rods, streak); c.n++; c[x.res]++; if (x.res === 'land') c.t += x.t; }
@@ -1382,7 +1469,7 @@
     AU.sfx('hook'); buzz(30); const el = $('reel'); el.classList.add('on'); el.classList.remove('tell', 'surge', 'slack', 'tired', 'hot');
     if (f.id === BIG_ID) { F.tension = .35; F.dist = 1; F.pull = 0; F.pullT = 1 + Math.random(); F.fight = f.fight; F.lo = .18; F.hi = Math.min(.95, X.mod('zone', Math.min(.92, .72 + rod.zone), s)); }   // the Big One keeps its own rules (reelBig)
     else { fightStart(F, f, rod, null, v => X.mod('zone', v, s), newbie ? 0 : G.mercy); F.easy = newbie; F.sway = F.turn = 0; F.sgn = 1; }
-    X.emit('hooked', s, F.q);   // F.q: 1 = hooked the instant it bit, 0 = at the last moment
+    dryHook(s); X.emit('hooked', s, F.q);   // F.q: 1 = hooked the instant it bit, 0 = at the last moment
     $('rZone').style.left = F.lo * 100 + '%'; $('rZone').style.width = (F.hi - F.lo) * 100 + '%';
   }
   function updateFishing(dt) {
@@ -1439,18 +1526,18 @@
     else if (F.ev === 'surge') buzz([30, 20, 30]); else if (F.ev === 'pull') buzz(15);
     const el = $('reel'), hot = F.tension > F.hi;
     $('rMark').classList.toggle('hot', hot); el.classList.toggle('hot', hot); el.classList.toggle('tell', ph === 'tell'); el.classList.toggle('surge', ph === 'surge'); el.classList.toggle('slack', F.slackT > .35); el.classList.toggle('tired', F.stam < .35);
-    $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist / K.away, 0, 1) * 100 + '%';
+    $('rMark').style.left = clamp(F.tension, 0, 1) * 100 + '%'; $('rDist').style.width = clamp(1 - F.dist / K.away[F.r | 0], 0, 1) * 100 + '%';
     AU.reel(hold || ph === 'tell', ph === 'tell' ? 1 : F.tension);
     // the bobber and the fish are drawn in toward you; a running fish swings wide
     F.sway += ((ph === 'surge' ? F.sgn * 1.2 : 0) - F.sway) * Math.min(1, dt * 4); F.turn += ((ph === 'tell' ? F.sgn * .8 : ph === 'surge' ? F.sgn * 1.5 : 0) - F.turn) * Math.min(1, dt * 9);
-    const k = clamp(F.dist, 0, K.away), bx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), bz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k), ux = bx - G.px, uz = bz - G.pz, ul = Math.hypot(ux, uz) || 1;
+    const k = clamp(F.dist, 0, K.away[F.r | 0]), bx = lerp(G.px + Math.sin(G.ry) * 1.6, F.tg.x, k), bz = lerp(G.pz + Math.cos(G.ry) * 1.6, F.tg.z, k), ux = bx - G.px, uz = bz - G.pz, ul = Math.hypot(ux, uz) || 1;
     const jig = Math.sin(G.t * (ph === 'surge' ? 17 : 9)) * (ph === 'surge' ? .28 : ph === 'pull' ? .15 : .05), off = F.sway + jig, tx = bx - uz / ul * off, tz = bz + ux / ul * off;
     const w = Wd.waterAt(tx, tz); bobber.position.set(tx, F.wy - (ph === 'surge' ? .16 : .05), tz);
     if (s && w) { const sd = .3 + SIZE[s.f.shadow - 1] * .5; s.x = tx + ux / ul * sd; s.z = tz + uz / ul * sd; s.dir = Math.atan2(-uz, -ux) + F.turn; }
     if (res === 'land') landed();
     else if (res === 'snap') { F.why = 'snap'; lineSnap(); }
     else if (res === 'slack') { F.why = 'away'; lost('The line went slack and it slipped the hook. Keep the bar in the green.'); }
-    else if (res === 'away') { F.why = 'away'; lost('It ran off with all your line. Reel hard between its runs.'); }
+    else if (res === 'away') { F.why = 'away'; lost('It ran off with all your line. Let go the moment it turns, and reel hard between its runs.'); }
   }
   /* the Big One: the old tug-of-war, which only comes in while family reel with you */
   function reelBig(dt) {
@@ -1506,7 +1593,8 @@
     const day = new Date(e.first).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), seen = Object.keys(save.journal).length;
     $('cStats').innerHTML = `<div><b>${e.n}</b>caught ever</div><div class="${record ? 'up' : ''}"><b>${e.best}</b>your biggest</div><div><b>${e.small}</b>your smallest</div><div><b>${first ? 'Today' : day}</b>first caught</div><div><b>🐚 ${Math.round(ECON.sellFish(f, gold)).toLocaleString()}</b>Barnaby pays</div><div class="${first ? 'up' : ''}" id="cFam"><b>${e.gold ? '✨ ' + e.gold : seen + '/' + FISH.length}</b>${e.gold ? 'golden ones caught' : 'species found'}</div>`;
     { let wb = $('cWiki'); if (!wb) { wb = document.createElement('span'); wb.id = 'cWiki'; $('cMore').insertAdjacentElement('afterend', wb); } wb.innerHTML = wikiBtn('fish', f.id); }
-    $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) m.textContent = (save.museum.includes(f.id) ? '🏛️ Already in the museum' : '🏛️ The museum would love one') + (famNeeds(f.id) ? ' · 🐠 The family aquarium needs one' : '') + (fishHome(f.id) ? ` · 🏠 ${fishHome(f.id)}` : ''); }
+    $('cFact').textContent = f.fact; { const m = $('cMus'); if (m) { const fa = famNeeds(f.id), T = window.NNTown, F = T && T.fam && T.fam(), known = !!(F && F.rows.length);
+      m.innerHTML = `<span class="need ${save.museum.includes(f.id) ? 'has' : 'wants'}">${save.museum.includes(f.id) ? '🏛️ In the museum' : '🏛️ Museum needs one'}</span><span class="need ${fa ? 'wants' : 'has'}">${fa ? '🐠 Family aquarium needs one' : known ? '🐠 In the family aquarium' : '🐠 Aquarium: checking…'}</span>` + (fishHome(f.id) ? `<span class="need home">🏠 ${esc(fishHome(f.id))}</span>` : ''); if (!known && T && T.loadFamily) T.loadFamily().then(() => { const n = save.stats.caught; if ($('catch').classList.contains('on') || G.showing) { const sp = m.children[1], fb = famNeeds(f.id); if (sp) { sp.className = 'need ' + (fb ? 'wants' : 'has'); sp.textContent = fb ? '🐠 Family aquarium needs one' : '🐠 In the family aquarium'; } } }).catch(() => {}); } }
     if (window.ONLINE && ONLINE.familyBest) { const n = save.stats.caught; ONLINE.familyBest(f.id).then(b => { if (b && n === save.stats.caught && b.user_id !== ONLINE.myId()) $('cFact').textContent = `${b.value >= cm ? 'Family record' : 'You beat the family record'}: ${b.name}, ${b.value} cm. ${f.fact}`; }).catch(() => {}); }
     const full = bagFree() <= 0;
     $('cBtns').innerHTML = `<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep">${full ? 'Bag full: swap' : 'Keep'}</button>`; { const o = $('cSwap'); if (o) o.remove(); }
@@ -1881,12 +1969,12 @@
     for (let season = 0; season < 4; season++) for (const part of PARTS) for (const [weather, w] of Object.entries(WX_TABLE[season])) { cw += HOURS[part] * w; clocks.push({ c: { season, part, weather, day: 0, hour: 12, dayOfSeason: 2 }, at: cw }); }
     const anyClock = () => { const r = Math.random() * cw; for (const q of clocks) if (r <= q.at) return q.c; return clocks[0].c; };
     const keep = { baitT: G.baitT, ev: G.ev }; G.baitT = 0; G.ev = Object.assign({}, G.ev, { legend: null, goldMul: 1 });
-    const fish = {}, t0 = performance.now();
+    const fish = {}, t0 = performance.now(), PLAIN = { plain: true };
     try {
       for (const rod of rodsL) { const L = land(rod), row = fish['rod' + rod] = {};
         for (const w of waters) { const sts = Object.keys(STRETCH[w] || {}); if (!sts.length) sts.push(null);
           let hooks = 0, now = 0, was = 0, got = 0, rare = 0;
-          for (let i = 0; i < n; i++) { const f = rollFishAt(w, sts[i % sts.length], anyClock(), rod); if (!f) continue; hooks++; if (f.rarity >= 3) rare++;
+          for (let i = 0; i < n; i++) { const f = rollFishAt(w, sts[i % sts.length], anyClock(), rod, PLAIN); if (!f) continue; hooks++; if (f.rarity >= 3) rare++;
             if (Math.random() >= L[f.rarity - 1]) continue; got++;
             const gold = Math.random() < 1 / 55, size = X.sizeMul ? X.sizeMul({ f: f.id, cm: rollSize(f), g: gold ? 1 : 0 }) : 1;
             now += f.price * cur.rar[f.rarity - 1] * (gold ? cur.gold : 1) * size; was += f.price * (gold ? OLD.gold : 1) * size; }
@@ -2161,9 +2249,17 @@
   const soBag = () => welcomed() && !!NET && NET.count() > 0;   // the Bag's "Show off" buttons are only there while family are on the island
   /* the pockets list is drawn by finds.js; each of its cells gets a Show off button, in the same order as save.pack */
   function soPack(html) { if (!soBag()) return html; const ids = Object.keys(save.pack); let k = 0; const out = html.replace(/(<small>× \d+<\/small>)(<\/div>)/g, (m, a, b) => { const id = ids[k++]; return id ? `${a}<button class="btn rel so" data-sof="${esc(id)}">Show off</button>${b}` : m; }); return k === ids.length ? out : html; }
-  function settingsHTML() { const st = AU.state();
+  /* full screen: a Settings row everywhere the browser allows it, and on laptops a small button beside the menu */
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsCan() { const e = document.documentElement; return !!(e.requestFullscreen || e.webkitRequestFullscreen) && document.fullscreenEnabled !== false; }
+  function fsOn() { return !!fsEl(); }
+  function fsToggle() { try { const e = document.documentElement; if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const p = (e.requestFullscreen || e.webkitRequestFullscreen).call(e); if (p && p.catch) p.catch(() => toast('This browser would not go full screen. Try F11.')); } } catch (err) { toast('This browser would not go full screen. Try F11.'); } }
+  function fsButton() { if (TOUCH || !fsCan() || $('bFull')) return; const m = $('bMenu'); if (!m) return; const b = document.createElement('button'); b.id = 'bFull'; b.className = 'round'; b.setAttribute('aria-label', 'Full screen'); b.title = 'Full screen'; b.textContent = '⛶'; m.insertAdjacentElement('beforebegin', b);
+    b.onclick = () => { fsToggle(); b.blur(); }; const sync = () => { b.classList.toggle('on', fsOn()); b.title = fsOn() ? 'Leave full screen' : 'Full screen'; }; document.addEventListener('fullscreenchange', sync); document.addEventListener('webkitfullscreenchange', sync); }
+  function settingsHTML() { fsButton(); const st = AU.state();
     return `<div class="toggle">Music <button class="btn" data-set="music">${st.music ? 'On' : 'Off'}</button></div><div class="toggle">Sound <button class="btn" data-set="sound">${st.sound ? 'On' : 'Off'}</button></div>
         <div class="toggle">Corner map <button class="btn" data-set="map">${document.body.classList.contains('nomap') ? 'Off' : 'On'}</button></div>
+        ${fsCan() ? `<div class="toggle"><span>Full screen<small class="tsub">Fills the whole screen. ${TOUCH ? '' : 'The ⛶ button by the menu, or F11, does the same. '}Esc leaves it.</small></span> <button class="btn" data-set="fs">${fsOn() ? 'On' : 'Off'}</button></div>` : ''}
         <div class="toggle"><span>Quiet island<small class="tsub">Hides family news, the "on the island" strip and your pinned line</small></span> <button class="btn" data-set="quiet">${document.body.classList.contains('quiet') ? 'On' : 'Off'}</button></div>
         ${window.NNChat ? NNChat.settingsRow() : ''}
         <div class="toggle">Camera <span><button class="btn" data-set="zin">Closer</button> <button class="btn" data-set="zout">Further</button> <button class="btn" data-set="zhome">Reset</button></span></div>
@@ -2181,6 +2277,7 @@
       if (d.set === 'music') { AU.music(!AU.state().music); rerender(); }
       if (d.set === 'sound') { AU.sound(!AU.state().sound); rerender(); }
       if (d.set === 'map') { const off = document.body.classList.toggle('nomap'); localStorage.setItem('nibblenook-map', off ? 'off' : 'on'); rerender(); }
+      if (d.set === 'fs') { fsToggle(); setTimeout(rerender, 350); }
       if (d.set === 'quiet') { const on = document.body.classList.toggle('quiet'); localStorage.setItem('nibblenook-quiet', on ? 'on' : 'off'); if (on) $('news').classList.remove('on'); rerender(); }
       if ((d.set === 'zin' || d.set === 'zout') && G.lookOn) { const L = G.interior.look || LOOK0; G.camHome = 0; lookSet(G.lk.y, G.lk.p, G.lk.z * (d.set === 'zin' ? .85 : 1.18), true); toast(G.lk.z <= L.zoomIn ? 'As close as it goes.' : G.lk.z >= L.zoomOut ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
       else if (d.set === 'zin' || d.set === 'zout') { G.camHome = 0; G.camTouchT = G.t; setZoom(G.camD + (d.set === 'zin' ? -2 : 2)); toast(G.camD <= 11 ? 'As close as it goes.' : G.camD >= 38 ? 'As far as it goes.' : 'Camera moved. Pinch with two fingers works too.'); }
@@ -2253,7 +2350,7 @@
         p.far = far; if (far) { g.position.set(st.x, st.y, st.z); g.rotation.y = st.r; g.visible = false; if (p.bob && p.bob.parent) p.bob.parent.remove(p.bob); updateHeld(g, dt); if (g.userData.bub && (g.userData.bubT -= dt) < 0) { g.remove(g.userData.bub); g.userData.bub = null; } continue; } } g.position.x += (st.x - g.position.x) * Math.min(1, dt * 10); g.position.z += (st.z - g.position.z) * Math.min(1, dt * 10); g.position.y += (st.y - g.position.y) * Math.min(1, dt * 10);
       g.rotation.y += angTo(g.rotation.y, st.r) * Math.min(1, dt * 10);   /* no loops here: a facing angle from another player can be any number */
       { const b = g.userData.body; if (b) b.rotation.x += ((st.rn ? RUN.lean : 0) - b.rotation.x) * Math.min(1, dt * 8); }
-      A.animate(g, dt, { speed: st.s * (st.rn ? RUN.legs : 1), fishing: st.f, reel: st.re, bite: false, show: !!g.userData.held, net: st.n });
+      A.animate(g, dt, { speed: st.s * (st.rn ? RUN.legs : 1), fishing: st.f, reel: st.re, bite: false, show: !!g.userData.held, net: st.n, pose: st.po });
       if (A.setRodLook && g.userData.rodLv !== st.rl) { g.userData.rodLv = st.rl; A.setRodLook(g, st.rl || 0); }
       // their bobber
       if (st.b && p.area === G.area) { if (!p.bob) { p.bob = bobber.clone(); } if (p.bob.parent !== G.scene) G.scene.add(p.bob); p.bob.position.set(st.b[0], st.b[1] + (st.re ? 0 : Math.sin(G.t * 2.5 + st.b[0]) * .025), st.b[2]); }
@@ -2381,7 +2478,7 @@
   /* Every file of the game leaves one of these names behind when it has run. The loader in index.html retries a file
      that does not arrive and never starts game.js without the rest; this is the second lock, for a file that arrived
      but stopped half way, or an older page that loaded files the old way. */
-  const FILES = { NN_FISH: 'fishdata.js', NN_FISHINFO: 'fishdata.js', NNFishArt: 'fishart.js', NN_FINDS: 'finddata.js', NN_FINDINFO: 'finddata.js', NNFindArt: 'findart.js', NN_DECOR: 'decordata.js', NN_DECORINFO: 'decordata.js', NN_ECON: 'econdata.js', NN_VISITORS: 'visitordata.js', NNDecorArt: 'decorart.js', NNAudio: 'audio.js', NN_WORLDDATA: 'worlddata.js', NNWorld: 'world.js', NNBuildings: 'buildings.js', NNActors: 'actors.js', NNNet: 'net.js', NNInteriors: 'interiors.js', NNMap: 'map.js', NNFinds: 'finds.js', NNNook: 'nook.js', NNTown: 'town.js', NNStyle: 'town.js', NNTour: 'tour.js', NNVoyage: 'voyage.js', NNSocial: 'social.js', NNProgress: 'progress.js', NNChatter: 'chatter.js', NNAngling: 'angling.js', NNTackle: 'tackle.js', NNKin: 'kin.js', NNWays: 'ways.js', NNSnorkel: 'snorkel.js', NNMuseum: 'museum.js', NNMuseum2: 'museum2.js', NNAquarium: 'aquarium.js', NNBank: 'bank.js', NNProjects: 'projects.js', NNHome: 'home.js', NNNotebook: 'notebook.js', NNShops: 'shops.js', NNBag: 'bagui.js', NNWiki: 'wiki.js', NNBooth: 'booth.js', NNVisitors: 'visitors.js', NNChat: 'chat.js' };
+  const FILES = { NN_FISH: 'fishdata.js', NN_FISHINFO: 'fishdata.js', NNFishArt: 'fishart.js', NN_FINDS: 'finddata.js', NN_FINDINFO: 'finddata.js', NNFindArt: 'findart.js', NN_DECOR: 'decordata.js', NN_DECORINFO: 'decordata.js', NN_ECON: 'econdata.js', NN_VISITORS: 'visitordata.js', NNDecorArt: 'decorart.js', NNAudio: 'audio.js', NN_WORLDDATA: 'worlddata.js', NNWorld: 'world.js', NNBuildings: 'buildings.js', NNActors: 'actors.js', NNNet: 'net.js', NNInteriors: 'interiors.js', NNMap: 'map.js', NNFinds: 'finds.js', NNNook: 'nook.js', NNTown: 'town.js', NNStyle: 'town.js', NNTour: 'tour.js', NNVoyage: 'voyage.js', NNSocial: 'social.js', NNProgress: 'progress.js', NNChatter: 'chatter.js', NNAngling: 'angling.js', NNTackle: 'tackle.js', NNKin: 'kin.js', NNWays: 'ways.js', NNSnorkel: 'snorkel.js', NNMuseum: 'museum.js', NNMuseum2: 'museum2.js', NNAquarium: 'aquarium.js', NNBank: 'bank.js', NNProjects: 'projects.js', NNHome: 'home.js', NNNotebook: 'notebook.js', NNShops: 'shops.js', NNBag: 'bagui.js', NNWiki: 'wiki.js', NNBooth: 'booth.js', NNVisitors: 'visitors.js', NNChat: 'chat.js', NNShared: 'world2p.js' };
   function missingFiles() { const out = []; for (const k in FILES) if (!window[k] && !out.includes(FILES[k])) out.push(FILES[k]);
     if (!FISH.length && !out.includes('fishdata.js')) out.push('fishdata.js'); if (!Object.keys(FINDS).length && !out.includes('finddata.js')) out.push('finddata.js');
     { const di = window.NN_DECORINFO, wr = window.NNActors && NNActors.WEAR; if (di && !Object.keys(di.byId || {}).length && !out.includes('decordata.js')) out.push('decordata.js'); if (window.NNActors && (!wr || !Object.keys(wr).length) && !out.includes('actors.js')) out.push('actors.js'); }   /* a list that is there but empty is as bad as a missing one */
@@ -2397,14 +2494,14 @@
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { NIBBLE, nibblePlan, look: lookSet, camHome, camAway, skyOn, skyOff, skyCan, tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, STACK_MAX, bagUsed, bagFree, bagSize, bagRoom, bagNext, keepers, careWhy, fishName, soBag, soWhy, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
       hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, BIG_ID,
-      catchFish, rollFish, rollSize, available, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
+      catchFish, rollFish, rollSize, available, ODDS, isFin, luckNow, luckOf, tierShares, rollOdds, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
       ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay, openDonate, inStore, storeHint,
       SPEED, RUN, CALM, FIGHT, scareFish, once, get FAR() { return FAR_OUT; }, get lite() { return RUNGS[rung].lite; }, seen, clearSpot, npcPut, npcSlip, npcStep, stretchAt, fishHome, homeMul, homeLine, wikiBtn,
       giveDecor(id, n = 1, quiet) { const d = window.NN_DECORINFO && NN_DECORINFO.byId[id]; if (!d) return; save.decor[id] = (save.decor[id] || 0) + n; writeSave(); if (!quiet) { AU.sfx('rare'); toast(`🎁 New for your nook: ${d.name}!`, 3600); } },
       rebuildMe(preview) { const ng = A.avatar(A.paletteFor(G.me.id, preview || save.look)); ng.position.copy(me.position); ng.rotation.y = me.rotation.y; const par = me.parent; par.remove(me); A.free(me); par.add(ng); me = ng; A.setRodLook(me, save.rod); if (!preview) netInfo.pal = save.look; },
       postNook() { if (window.ONLINE) ONLINE.event('nook', { nook: save.nook, look: save.look, cabin: Object.assign({}, save.cabin, { bed: (save.home && save.home.bed) | 0 }), charm: NNNook.charm(save.nook) }); } });
     Object.defineProperty(X, 'save', { get: () => save }); Object.defineProperty(X, 'me', { get: () => me });
-    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel, window.NNMuseum, window.NNMuseum2, window.NNAquarium, window.NNBuildings, window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNBag]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
+    for (const m of [window.NNNook, window.NNFinds, window.NNStyle, window.NNTown, window.NNTour, window.NNVoyage, window.NNSocial, window.NNProgress, window.NNChatter, window.NNAngling, window.NNTackle, window.NNKin, window.NNWays, window.NNSnorkel, window.NNMuseum, window.NNMuseum2, window.NNAquarium, window.NNBuildings, window.NNBank, window.NNProjects, window.NNHome, window.NNNotebook, window.NNShops, window.NNWiki, window.NNBooth, window.NNVisitors, window.NNBag, window.NNShared]) if (m && m.init) try { m.init(X); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'add-on start'); else console.error(e); }   // one add-on failing must not stop the rest
     X.shopParts = X.shopTabs.slice(); X.shopTabs.length = 0;   // the old shop tabs (wardrobe, decor, lures, ways) are not sold from any more: the three shops sell through shops.js
     if (window.NNChat) try { NNChat.init(X, { says: SAYS, sayIt }); } catch (e) { if (window.NNSafe) NNSafe.oops(e, 'chat start'); else console.error(e); }
     if (NET) { netInfo.id = G.me.id; netInfo.name = G.me.name; netInfo.pal = save.look; NET.onChat = chatOver; NET.start(netInfo); NET.on(netEvents); }

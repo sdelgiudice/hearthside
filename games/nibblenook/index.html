@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="../../icons/icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=202612312340">
+<link rel="stylesheet" href="style.css?v=202701011107">
 </head>
 <body>
 <canvas id="cv"></canvas>
@@ -94,7 +94,7 @@
 </div></div>
 
 <!-- Hearthside connection. Harmless when the game is opened on its own (these files just won't load). -->
-<script src="../../config.js?v=202612312340"></script>
+<script src="../../config.js?v=202701011107"></script>
 <script>
 /* Start the game without letting a slow network hold it up, and never start it with a piece missing.
    The Supabase library comes from a CDN: it gets 6 seconds, then the game starts without it (the hub then runs in its
@@ -106,7 +106,7 @@
    is opened on its own, outside the hub.
    Any script added to the game must be added to REST, in order (and to FILES in game.js). */
 (function(){
-  var REST = ['../../api.js', 'online.js', 'lib/three.min.js', 'fishdata.js', 'fishart.js', 'finddata.js', 'findart.js', 'decordata.js', 'econdata.js', 'visitordata.js', 'decorart.js', 'audio.js', 'worlddata.js', 'world.js', 'buildings.js', 'actors.js', 'net.js', 'interiors.js', 'map.js', 'finds.js', 'nook.js', 'town.js', 'tour.js', 'voyage.js', 'social.js', 'progress.js', 'chatter.js', 'angling.js', 'tackle.js', 'kin.js', 'ways.js', 'snorkel.js', 'museum.js', 'museum2.js', 'aquarium.js', 'bank.js', 'projects.js', 'home.js', 'notebook.js', 'shops.js', 'wiki.js', 'booth.js', 'visitors.js', 'bagui.js', 'chat.js', 'game.js'];
+  var REST = ['../../api.js', 'online.js', 'lib/three.min.js', 'fishdata.js', 'fishart.js', 'finddata.js', 'findart.js', 'decordata.js', 'econdata.js', 'visitordata.js', 'decorart.js', 'audio.js', 'worlddata.js', 'world.js', 'buildings.js', 'actors.js', 'net.js', 'world2p.js', 'interiors.js', 'map.js', 'finds.js', 'nook.js', 'town.js', 'tour.js', 'voyage.js', 'social.js', 'progress.js', 'chatter.js', 'angling.js', 'tackle.js', 'kin.js', 'ways.js', 'snorkel.js', 'museum.js', 'museum2.js', 'aquarium.js', 'bank.js', 'projects.js', 'home.js', 'notebook.js', 'shops.js', 'wiki.js', 'booth.js', 'visitors.js', 'bagui.js', 'chat.js', 'game.js'];
   var L = window.NN_LOAD = { ok: false, failed: null, got: 0, total: REST.length, retries: 0 };
   var inHub = /\/games\/[^\/]+\/(?:index\.html)?$/.test(location.pathname);   // the hub serves every game from games/<id>/
   var WAITS = [400, 1200, 3000], started = false;

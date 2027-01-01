@@ -10,12 +10,17 @@
    Fish with need 'fly' | 'ice' | 'lantern' (fishdata.js, WAYS-FISH markers) are rolled only here: roll() switches
    X.need[name] on for the length of one X.rollFish call, so they never turn up in ordinary fishing.
    Save: save.kit = { fly:1, lantern:1, sf:1, si:1, sl:1 } (owned kits, and which first-time explanations were seen).
-   Exposes window.NNWays = { init(X), frozen(), lantern(), holes(), dbg }. */
+   Exposes window.NNWays = { init(X), frozen(), lantern(), holes(), pose(), dbg }.
+   One shared world (world2p.js, NNShared): my lantern and my ice holes are told to family (they ride in my room info),
+   and theirs are drawn here (glans, gholes) and may be used: fish gather in a family lantern's light for whoever stands
+   by it, and anyone may drop a line in anyone's hole, one angler at a hole at a time (the first to start; the hole's
+   owner has no priority). pose() = 'fly' | 'cut' | 'jig' | '' is what family see me doing. */
 (function () {
   /* ---------------- numbers to tune (first guesses) ---------------- */
   const FLY_PRICE = 3000, LAN_PRICE = 2500;   // only used if the economy table is missing: the real prices come from X.cost('kit:fly' | 'kit:lantern')
   const kitCost = id => { const n = X.cost ? X.cost('kit:' + id) : null; return n == null ? (id === 'fly' ? FLY_PRICE : LAN_PRICE) : n; };
-  const BOOST = { fly: 3, ice: 2, lantern: 2.5 };      // how much likelier a way's own fish (rarity 1 to 3) are in that way's rolls
+  const BOOST = { fly: 3, ice: 2, lantern: 2.5 };      // how much likelier a way's own fish (rarity 1 to 3) are in that way's rolls, within their tier
+  const LUCK = { fly: .15, ice: .15, lantern: .15 }, LUCK_SAY = { fly: 'a well-laid fly', ice: 'jigging through the ice', lantern: 'the lantern' };   // luck points toward the rarer tiers for a fish drawn that way (game.js ODDS; the 'tier' modifier)
   // fly
   const FLY_SWEEP = [1.25, 1.1, .95];                  // seconds for the feather to cross the bar, for flick 1, 2, 3
   const FLY_ZONE = [.32, .28, .25];                    // width of the gold sweet spot (share of the bar)
@@ -149,7 +154,8 @@
 
   /* ================= 2. ice fishing ================= */
   let frozen = false, iceMeshes = null, iceMat = null, blocked0 = null, walkH0 = null, cut = null, auger = null, jig = null, holeGeo = null, rimGeo = null, edgeGeo = null, edgeMat = null, holeMat = null, rimMat = null;
-  const holes = [], spot = { x: 0, z: 0, y: 0, type: '' };
+  const holes = [], gholes = [], spot = { x: 0, z: 0, y: 0, type: '' };   // gholes = holes family have cut (same shape, plus guest = whose, name, until)
+  const SHW = () => { const s = window.NNShared; return s && s.ready && s.ready() ? s : null; }, nowS = () => Date.now() / 1000;
   function byIce(x, z) { for (const P of PONDS) { const dx = x - P.x, dz = z - P.z, r = P.r + 1.5; if (dx * dx + dz * dz < r * r) return P; } return null; }   // a cheap test first: most of the island is nowhere near ice
   function iceW(x, z) { if (!byIce(x, z)) return null; const w = Wd.waterAt(x, z); return w && isIce(w.type) ? w : null; }
   function iceTex() {
@@ -179,12 +185,12 @@
   function setFrozen(on) {
     if (on === frozen) return; frozen = on;
     if (on) {
-      if (!iceMeshes) buildIce();
+      if (!iceMeshes) buildIce(); if (SHW()) setTimeout(syncGuests, 0);
       for (const s of [...G.shadows]) if (isIce(s.water) && s.state === 'swim') X.removeShadow(s);
       if (G.fish && isIce(G.fish.water) && !G.fish.ice) X.stopFishing(true);
     } else {
       if (G.fish && G.fish.ice) X.stopFishing(true);
-      cutStop(); jig = null; while (holes.length) dropHole(holes[0]);
+      cutStop(); jig = null; while (holes.length) dropHole(holes[0]); while (gholes.length) dropHole(gholes[0]);
       const w = G.area === 'island' && iceW(G.px, G.pz);
       if (w && w.depth > .3) {                                    // standing out on the ice as it melts: hop back to the bank
         const P = byIce(G.px, G.pz) || PONDS[0]; let done = false, wade = null;
@@ -206,13 +212,13 @@
     Wd.blocked = function (x, z, fromY) {
       if (frozen && G.area === 'island' && Math.abs(x - G.px) < 1 && Math.abs(z - G.pz) < 1) {
         const w = iceW(x, z);
-        if (w && !Wd.deckAt(x, z)) { for (const c of (Wd.collidersNear ? Wd.collidersNear(x, z, 0) : Wd.COLLIDERS)) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; } for (const h of holes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; return false; }
+        if (w && !Wd.deckAt(x, z)) { for (const c of (Wd.collidersNear ? Wd.collidersNear(x, z, 0) : Wd.COLLIDERS)) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; } for (const h of holes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; for (const h of gholes) if (Math.hypot(x - h.x, z - h.z) < .45) return true; return false; }
       }
       return blocked0(x, z, fromY);
     };
     Wd.walkH = function (x, z) { const h = walkH0(x, z); if (frozen) { const w = iceW(x, z); if (w && w.y + .08 > h) return w.y + .08; } return h; };
   }
-  function nearHole() { let b = null, bd = HOLE_NEAR; for (const h of holes) { const d = Math.hypot(h.x - G.px, h.z - G.pz); if (d < bd && h.life > 4) { bd = d; b = h; } } return b; }
+  function nearHole() { let b = null, bd = HOLE_NEAR; for (const h of holes) { const d = Math.hypot(h.x - G.px, h.z - G.pz); if (d < bd && h.life > 4) { bd = d; b = h; } } for (const h of gholes) { const d = Math.hypot(h.x - G.px, h.z - G.pz); if (d < bd && h.until - nowS() > 4) { bd = d; b = h; } } return b; }
   /* where a hole would go: one step ahead, on ice with enough water under it */
   function cutSpot() {
     const x = G.px + Math.sin(G.ry) * 1.05, z = G.pz + Math.cos(G.ry) * 1.05, w = iceW(x, z); if (!w || w.depth < .5 || Wd.deckAt(x, z)) return null;
@@ -223,16 +229,25 @@
     auger.position.set(cut.x, cut.y + .08, cut.z); X.island.add(auger); X.AU.sfx('ui');
   }
   function cutStop() { if (!cut) return; cut = null; X.AU.reel(false); if (auger) X.island.remove(auger); if (mode === 'cut') show(''); }
-  function addHole(c) {
-    while (holes.length >= HOLE_MAX) dropHole(holes[0]);
+  function addHole(c, guest) {
+    if (!guest) while (holes.length >= HOLE_MAX) dropHole(holes[0]);
     const g = new T.Group(), d = new T.Mesh(holeGeo, holeMat), r = new T.Mesh(rimGeo, rimMat); const ed = new T.Mesh(edgeGeo, edgeMat); d.position.y = .012; r.position.y = .008; ed.position.y = .006; d.renderOrder = 5; r.renderOrder = ed.renderOrder = 4; g.add(ed, r, d); g.position.set(c.x, c.y + .07, c.z); X.island.add(g);
-    holes.push({ x: c.x, z: c.z, y: c.y, type: c.type, life: HOLE_LIFE, g });
+    if (guest) { gholes.push({ x: c.x, z: c.z, y: c.y, type: c.type, life: HOLE_LIFE, g, guest: guest.pid, name: guest.name, until: c.until }); return; }
+    holes.push({ x: c.x, z: c.z, y: c.y, type: c.type, life: HOLE_LIFE, g, until: nowS() + HOLE_LIFE });   // until = when it freezes over, as family are told (kept within 20 s of the truth, see iceUpdate)
   }
-  function dropHole(h) { const i = holes.indexOf(h); if (i < 0) return; holes.splice(i, 1); X.island.remove(h.g); if (G.fish && G.fish.ice === h) X.stopFishing(true); }
+  function dropHole(h) { const L = h.guest ? gholes : holes, i = L.indexOf(h); if (i < 0) return; L.splice(i, 1); X.island.remove(h.g); if (G.fish && G.fish.ice === h) X.stopFishing(true); }
+  /* family's holes, as NNShared says they stand now: cut the new ones into my ice, take away the ones that have gone */
+  function syncHoles() {
+    const S = SHW(), want = []; if (S && frozen) for (const o of S.placed()) for (const h of o.h) { const w = iceW(h.x, h.z); if (w && w.depth >= .5 && !Wd.deckAt(h.x, h.z) && want.length < 8) want.push({ pid: o.pid, name: o.name, x: h.x, z: h.z, y: w.y, type: w.type, until: h.until }); }
+    for (const h of gholes.slice()) { const m = want.find(q => q.pid === h.guest && Math.hypot(q.x - h.x, q.z - h.z) < .3); if (m) { h.until = m.until; h.name = m.name; m.have = true; } else if (G.fish && G.fish.ice === h) h.until = Math.min(h.until, nowS() + 6);   /* its owner's hole has closed, but I have a line down it: it stays open for me until I am done */ else dropHole(h); }
+    for (const q of want) if (!q.have) { if (!iceMeshes) buildIce(); addHole(q, q); }
+  }
   function dropLine(h) {
-    if (G.fish || cut) return; G.ry = Math.atan2(h.x - G.px, h.z - G.pz);
+    if (G.fish || cut) return;
+    { const S = SHW(), who = S && S.busyAt(h.x, h.z, 'jig', 2.6); if (who) { X.toast(`${who} is fishing at this hole. Cut one beside it, or wait a moment.`, 3200); return; } }   /* one angler at a hole at a time: the first to start */
+    G.ry = Math.atan2(h.x - G.px, h.z - G.pz);
     ownCast = true; try { X.startCast({ x: h.x, z: h.z, w: { type: h.type, y: h.y, depth: 1 } }); } finally { ownCast = false; }
-    if (G.fish) { G.fish.ice = h; jig = { ph: 'empty', t: rnd(JIG_WAIT[0], JIG_WAIT[1]), d: 1, f: null, ip: 0, lift: 0, taps: [-9, -9, -9], used: false, msg: '', msgT: 0, a: Math.random() * 6.28, handed: false, flash: 0 }; }
+    if (G.fish) { G.fish.ice = h; jig = { born: G.t, ph: 'empty', t: rnd(JIG_WAIT[0], JIG_WAIT[1]), d: 1, f: null, ip: 0, lift: 0, taps: [-9, -9, -9], used: false, msg: '', msgT: 0, a: Math.random() * 6.28, handed: false, flash: 0 }; }
   }
   const jigOn = () => !!(jig && G.fish && G.fish.ice && G.fish.state === 'wait' && !X.uiOpen());
   const jigInterest = () => .5 - .5 * Math.cos(jig.ip * 6.2832);
@@ -294,7 +309,11 @@
     if (iceMat) { const want = frozen ? .9 : 0; iceMat.opacity += (want - iceMat.opacity) * Math.min(1, dt * 1.5); const vis = iceMat.opacity > .02; for (const m of iceMeshes) { const P = m.userData.P; m.visible = vis && G.area === 'island' && Math.hypot(G.px - P.x, G.pz - P.z) < P.r + ICE_FAR; } if (vis) rimMat.opacity = .95; }
     if (!frozen) return;
     if (G.area === 'island' && !G.fish && iceW(G.px, G.pz)) G.fishCred = Math.max(G.fishCred || 0, 1);   // (keeps the "walk along the water" hint quiet out on the ice)
-    for (let i = holes.length - 1; i >= 0; i--) { const h = holes[i]; if (!(G.fish && G.fish.ice === h)) h.life -= dt; const k = Math.min(1, Math.max(0, h.life / 5)); h.g.scale.setScalar(.25 + k * .75); if (h.life <= 0) dropHole(h); }
+    for (let i = holes.length - 1; i >= 0; i--) { const h = holes[i]; if (!(G.fish && G.fish.ice === h)) h.life -= dt; const k = Math.min(1, Math.max(0, h.life / 5)); h.g.scale.setScalar(.25 + k * .75); if (Math.abs(nowS() + h.life - h.until) > 20) h.until = nowS() + h.life; if (h.life <= 0) dropHole(h); }
+    { const t = nowS(); for (let i = gholes.length - 1; i >= 0; i--) { const h = gholes[i], left = G.fish && G.fish.ice === h ? Math.max(6, h.until - t) : h.until - t, k = Math.min(1, Math.max(0, left / 5)); h.g.scale.setScalar(.25 + k * .75); if (left <= 0) dropHole(h); } }
+    /* two of us dropped a line in the same hole in the same instant: the one whose id sorts first keeps it, the other steps back kindly */
+    if (jig && G.fish && G.fish.ice && G.t - jig.born < 3 && G.t - jig.born > .6) { const S = SHW(), who = S && S.busyAt(G.fish.ice.x, G.fish.ice.z, 'jig', 2.6, true); if (who) { X.stopFishing(true); X.toast(`${who} dropped a line here just before you. Cut a hole beside theirs.`, 3400); } }
+    if (gholes.length && !G.fish && !cut) { const h = nearHole(); if (h && h.guest && X.once) X.once('ghole', `${h.name} cut this hole, and it is yours to fish in too. One angler at a hole at a time.`, 4600); }
     if (cut) {
       if (quiet() || G.fish || Math.hypot(G.px - cut.px, G.pz - cut.pz) > .3) { cutStop(); return; }
       if (!cut.auto && !G.holding) { const short = cut.t > .15; cutStop(); if (short) X.toast('Keep holding until the auger is through.', 2000); return; }
@@ -320,6 +339,24 @@
     lanDisc = new T.Mesh(dg, new T.MeshBasicMaterial({ map: Wd.TX.glow, color: '#ffc870', blending: T.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false })); lanDisc.renderOrder = 4;
   }
   /* where the lantern would stand (the last dry step toward the water) and where its light would fall */
+  /* ---- family's lanterns (one shared world): drawn for everyone, and fish gather in their light for whoever stands by ---- */
+  const glans = []; let gT = 0;
+  function glanDrop(L) { const i = glans.indexOf(L); if (i < 0) return; glans.splice(i, 1); X.island.remove(L.g, L.disc); L.disc.material.dispose(); if (Wd.lanterns) { const k = Wd.lanterns.indexOf(L.where); if (k >= 0) Wd.lanterns.splice(k, 1); } }
+  function syncLans() {
+    const S = SHW(), want = [], night = G.clock && G.clock.part === 'night';
+    if (S && night && lanG) for (const o of S.placed()) { const l = o.l; if (!l || want.length >= 4) continue; const w = Wd.waterAt(l.x, l.z); if (!w || !LAN_WATERS[w.type] || (frozen && isIce(w.type)) || w.depth < .1) continue; want.push({ pid: o.pid, name: o.name, px: l.px, pz: l.pz, x: l.x, z: l.z, wy: w.y, type: w.type }); }
+    for (const L of glans.slice()) { const m = want.find(q => q.pid === L.pid && Math.hypot(q.px - L.px, q.pz - L.pz) < .3 && Math.hypot(q.x - L.x, q.z - L.z) < .3); if (m) { m.have = true; L.name = m.name; } else glanDrop(L); }
+    for (const q of want) if (!q.have) { const L = Object.assign({ y: Wd.walkH(q.px, q.pz), t: 0, next: LAN_FIRST, k: 0, guest: 1, where: [q.px, q.pz] }, q);
+      L.g = lanG.clone(); L.g.position.set(L.px, L.y, L.pz); L.g.rotation.y = Math.atan2(L.x - L.px, L.z - L.pz);
+      L.disc = new T.Mesh(lanDisc.geometry, lanDisc.material.clone()); L.disc.renderOrder = 4; L.disc.position.set(L.x, L.wy + .07, L.z); L.disc.scale.setScalar(LAN_R * 1.35); L.disc.material.opacity = 0;
+      X.island.add(L.g, L.disc); if (Wd.lanterns) Wd.lanterns.push(L.where); glans.push(L); }
+  }
+  function syncGuests() { try { syncHoles(); syncLans(); } catch (e) { console.error(e); } }
+  /* the lantern whose light I am fishing by: my own if I am near it, else a family member's */
+  function lanFor() {
+    if (G.area !== 'island') return null; if (lan && Math.hypot(G.px - lan.x, G.pz - lan.z) < LAN_NEAR) return lan;
+    let b = null, bd = LAN_NEAR; for (const L of glans) { const d = Math.hypot(G.px - L.x, G.pz - L.z); if (d < bd) { bd = d; b = L; } } return b;
+  }
   function lanSpot() {
     if (quiet() || G.clock.part !== 'night') return null;
     const tg = X.castTarget(LAN_OUT); if (!tg || !LAN_WATERS[tg.w.type] || (frozen && isIce(tg.w.type))) return null;
@@ -342,34 +379,38 @@
     if (!silent) X.AU.sfx('pop');
   }
   const lanClose = () => !!lan && Math.hypot(G.px - lan.px, G.pz - lan.pz) < 2.4;
-  const lanLit = () => !!lan && G.area === 'island' && Math.hypot(G.px - lan.x, G.pz - lan.z) < LAN_NEAR;
+  const lanLit = () => !!lanFor();   // by my own lantern, or by one a family member has standing
   function lanButton() {
     if (!kit().lantern || quiet() || G.fish) return;
     if (lanClose()) { lanTake(); X.toast('🏮 Lantern packed away.', 1600); return; }
     const p = lanSpot(); if (p) lanSet(p); else if (G.clock.part === 'night') X.toast('Stand at the edge of the sea, the pier, the pond or the lake, and face the water.', 3000);
   }
   function lanUpdate(dt, c) {
-    if (!lan) return;
-    if (c.part !== 'night') { lanTake(true); if (G.started) X.toast('🌅 Dawn. The lantern goes out and tucks itself back in your pack.', 3600); return; }
+    if (lan && c.part !== 'night') { lanTake(true); if (G.started) X.toast('🌅 Dawn. The lantern goes out and tucks itself back in your pack.', 3600); }
+    if (glans.length && c.part !== 'night') while (glans.length) glanDrop(glans[0]);
     if (G.area !== 'island') return;
-    lan.t += dt; lan.k += (1 - lan.k) * Math.min(1, dt * 1.2);
-    const fl = .9 + .1 * Math.sin(lan.t * 7) * Math.sin(lan.t * 2.3);
-    lanLight.intensity = 1.5 * lan.k * fl; lanDisc.material.opacity = .42 * lan.k * fl; lanGlow.material.opacity = .85 * fl;
-    if (!lanLit()) return;
+    if (lan) {
+      lan.t += dt; lan.k += (1 - lan.k) * Math.min(1, dt * 1.2);
+      const fl = .9 + .1 * Math.sin(lan.t * 7) * Math.sin(lan.t * 2.3);
+      lanLight.intensity = 1.5 * lan.k * fl; lanDisc.material.opacity = .42 * lan.k * fl; lanGlow.material.opacity = .85 * fl;
+    }
+    for (const g of glans) { g.t += dt; g.k += (1 - g.k) * Math.min(1, dt * 1.2); g.disc.material.opacity = .42 * g.k * (.9 + .1 * Math.sin(g.t * 7) * Math.sin(g.t * 2.3)); if (!lan) lanGlow.material.opacity = .85; }   // a family lantern: the glow and the pool of light, no lamp of its own (one real light is enough for a phone)
+    const L = lanFor(); if (!L) return;                               // my own lantern, or a family member's that I am standing by
+    if (L.guest && X.once) X.once('glan', `${L.name} has a fishing lantern here. Fish gather in its light for you too: cast into the glow.`, 4600);
     let inside = 0;
     for (const s of G.shadows) {                                     // fish nearby drift toward the light and linger in it
-      if (s.state !== 'swim' || s.water !== lan.type) continue;
-      const dx = lan.x - s.x, dz = lan.z - s.z, d = Math.hypot(dx, dz); if (d > LAN_R + 7) continue;
+      if (s.state !== 'swim' || s.water !== L.type) continue;
+      const dx = L.x - s.x, dz = L.z - s.z, d = Math.hypot(dx, dz); if (d > LAN_R + 7) continue;
       if (d < LAN_R + .5) { inside++; if (s.lan && s.life < 20) s.life = 20; }
       if (d > LAN_R * .55) s.dir += turn(s.dir, Math.atan2(dz, dx)) * Math.min(1, dt * 2.5);
     }
-    lan.next -= dt;
-    if (lan.next <= 0 && !G.running) {
-      lan.next = rnd(LAN_EVERY[0], LAN_EVERY[1]);
+    L.next -= dt;
+    if (L.next <= 0 && !G.running) {
+      L.next = rnd(LAN_EVERY[0], LAN_EVERY[1]);
       if (inside < LAN_MAX) for (let k = 0; k < 5; k++) {
-        const a = Math.random() * 6.2832, r = LAN_R + 1.5 + Math.random() * 2, x = lan.x + Math.cos(a) * r, z = lan.z + Math.sin(a) * r, w = X.okWater(x, z);
-        if (!w || w.type !== lan.type || w.depth < .45) continue;
-        const f = roll('lantern', w.type); if (f) { const s = X.makeShadow(x, z, w, f); s.lan = 1; s.dir = Math.atan2(lan.z - z, lan.x - x); s.face = s.dir; G.shadows.push(s); } break;
+        const a = Math.random() * 6.2832, r = LAN_R + 1.5 + Math.random() * 2, x = L.x + Math.cos(a) * r, z = L.z + Math.sin(a) * r, w = X.okWater(x, z);
+        if (!w || w.type !== L.type || w.depth < .45) continue;
+        const f = roll('lantern', w.type); if (f) { const s = X.makeShadow(x, z, w, f); s.lan = 1; s.dir = Math.atan2(L.z - z, L.x - x); s.face = s.dir; G.shadows.push(s); } break;
       }
     }
   }
@@ -414,13 +455,17 @@
 
   window.NNWays = {
     frozen: () => frozen, lantern: () => lan, holes: () => holes,
+    /* what family see me doing (a short flag in my position state): flicking a fly, cutting a hole, jigging through the ice */
+    pose: () => fly ? 'fly' : cut ? 'cut' : G && G.fish && G.fish.ice ? 'jig' : '', guests: () => ({ glans, gholes }),
     init(x) {
       X = x; G = X.G; Wd = X.Wd; T = window.THREE; if (!T || !Wd || !X.island || !X.addMod) return;
       PONDS = (Wd.PONDS || [Object.assign({ type: 'pond' }, Wd.POND), Object.assign({ type: 'lake' }, Wd.LAKE)]).filter(P => P && isFinite(P.x) && isFinite(P.r) && P.type); ICE = {}; for (const P of PONDS) ICE[P.type] = 1;
       buildUI(); buildLantern(); patchWorld();
       X.addMod('weight', (v, c) => { if (rolling) return c.f.need === rolling && c.f.rarity < 4 ? v * BOOST[rolling] : v; if (frozen && isIce(c.water)) return 0; });
+      X.addMod('tier', B => { const k = rolling || (lanLit() ? 'lantern' : G.fish && G.fish.ice ? 'ice' : null); if (k) B.add(LUCK_SAY[k], LUCK[k]); });
       X.addMod('free', v => v || (lanLit() && !G.running)); X.addMod('cap', v => lanLit() ? v + 2 : v);
-      X.on('scared', s => { if (lan && s && s.lan) lan.next = Math.max(lan.next, LAN_EVERY[1]); });
+      X.on('scared', s => { const L = s && s.lan ? lanFor() : null; if (L) L.next = Math.max(L.next, LAN_EVERY[1]); });
+      try { if (window.NNShared && NNShared.ON && NNShared.onPlaced) NNShared.onPlaced(syncGuests); } catch (e) {}   /* family's lanterns and ice holes changed */
       X.on('cast', tg => { if (frozen && !ownCast && tg && tg.w && isIce(tg.w.type)) { X.stopFishing(true); X.toast('It’s frozen solid! Walk out on the ice and cut a hole to fish here.', 3200); } });
       X.shopTabs.push({ k: 'ways', n: 'Ways', render: shopHTML, click: shopClick });
       X.hooks.interact.push(() => {
@@ -436,9 +481,9 @@
       X.hooks.update.push((dt, c) => {
         iceUpdate(dt, c); flyUpdate(dt); lanUpdate(dt, c);
         if (!fly && !cut && mode && !(mode === 'jig' && jigOn())) show('');
-        if ((uiT -= dt) <= 0) { uiT = .2; buttons(); }
+        if ((uiT -= dt) <= 0) { uiT = .2; buttons(); if ((gT -= .2) <= 0) { gT = 2; const S = SHW(); if (S && (glans.length || gholes.length || S.placed().length)) syncGuests(); } }   /* family's lanterns and holes are looked over again now and then: night falls, the pond freezes */
       });
-      X.hooks.marks.push(m => { if (lan) m.push({ x: lan.px, z: lan.pz, i: '🏮', n: 'Your lantern', s: .9 }); });
+      X.hooks.marks.push(m => { if (lan) m.push({ x: lan.px, z: lan.pz, i: '🏮', n: 'Your lantern', s: .9 }); for (const L of glans) m.push({ x: L.px, z: L.pz, i: '🏮', s: .8 }); });
       /* laptop keys: F = fly, L = lantern; while jigging, Space (or J) jigs instead of reeling in */
       addEventListener('keydown', e => {
         if (!G.started || X.uiOpen() || G.deco) return;

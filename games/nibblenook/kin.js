@@ -34,7 +34,8 @@
   const RUN_NEAR = 16;              // how close to the river or its mouth you must be for the run to count
   const NET_R = 2.4, NET_SECS = 12; // how close to a post you stand, and how long a haul takes
   const HAUL_MIN = 4, HAUL_MAX = 7, HAUL_RARE = .12, HAUL_CHARM = .06;
-  const HUNT_MUL = 5;               // a hunted legend is this many times more likely when its conditions are met
+  const HUNT_MUL = 5;               // a hunted legend weighs this much among the legendaries that are out when its conditions are met
+  const HUNT_TIER = 1.5;            // ...and the legendary share of the roll is multiplied by this (game.js caps all such things together at ODDS.legendMax)
 
   const EMPTY = new Map();
   const peers = () => (X.NET && X.NET.peers ? X.NET.peers() : EMPTY);
@@ -341,6 +342,7 @@
       X.addMod('few', (v, w) => (run && w === 'river' ? Math.max(v, RUN_FEW) : undefined));
       X.addMod('free', v => (run && nearRun && !G.running ? true : undefined));
       X.addMod('weight', (v, c) => (c && c.f && c.f.rarity === 5 && hunting(c.f) ? v * HUNT_MUL : undefined));
+      X.addMod('tier', (B, c) => { if (c && c.list && c.list.some(f => f.rarity === 5 && hunting(f))) { B.leg *= HUNT_TIER; if (!B.why.includes('a legend hunt')) B.why.push('a legend hunt'); } });
       X.addMod('state', st => { if (G.netHold) st.nh = G.netHold; });
 
       X.on('spawn', ns => { save = X.save; if (!ns || !G.clock || ns.onLand || ns.f.id === X.BIG_ID) return; if (tagSpawn(ns)) return;

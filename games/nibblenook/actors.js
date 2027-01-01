@@ -842,9 +842,21 @@
       u.arms[1].rotation.set(a, 0, 0); u.arms[0].rotation.set(-.7 + (pose.reel ? Math.sin(performance.now() / 70) * .25 : 0), 0, .2);
     } else if (u.net.visible) {
       const k = u.swing > 0 ? Math.sin((1 - u.swing) * Math.PI) : 0; u.arms[0].rotation.set(-1.9 + k * 1.5, 0, .1); u.arms[1].rotation.set(sw * .8, 0, 0);
+    } else if (pose.pose === 'kn' || pose.pose === 'cu' || pose.pose === 'cut') {   // both hands busy in front: a hand line, cupped hands or the ice auger (arms set below)
     } else {
       u.arms[0].rotation.set(-sw * .8, 0, 0); u.arms[1].rotation.set(sw * .8, 0, 0);
     }
+    /* What a family member is doing (the one shared world; a short flag in their position state, so only these known words
+       are ever acted on): 'fly' = flicking a fly rod back and forth, 'jig' = little lifts of the rod over an ice hole,
+       'cut' = turning the ice auger, 'kn' = kneeling with a hand line, 'cu' = kneeling with cupped hands. u.low eases
+       the kneel in and out; nothing here runs for a plain pose once it has eased back. */
+    { const pp = pose.pose, kneel = pp === 'kn' || pp === 'cu', tn = performance.now() / 1000; u.low = (u.low || 0) + ((kneel ? 1 : 0) - (u.low || 0)) * Math.min(1, dt * 5);
+      if (u.low > .01 || u.lowOn) { const k = u.low < .01 ? 0 : u.low; u.lowOn = k > 0; u.body.position.y -= .4 * k; u.body.rotation.x = .42 * k; u.legs[0].rotation.x = u.legs[0].rotation.x * (1 - k) + 1.25 * k; u.legs[1].rotation.x = u.legs[1].rotation.x * (1 - k) + 1.25 * k; }
+      if (pp === 'kn') { const bob = Math.sin(tn * 2.2) * .06; u.rod.visible = false; u.arms[0].rotation.set(-1.15 + bob, 0, .22); u.arms[1].rotation.set(-1.05 - bob, 0, -.22); }
+      else if (pp === 'cu') { u.rod.visible = false; u.arms[0].rotation.set(-.95, 0, .42 + Math.sin(tn * 1.3) * .05); u.arms[1].rotation.set(-.95, 0, -.42 - Math.sin(tn * 1.3) * .05); }
+      else if (pp === 'cut') { const a = tn * 9; u.rod.visible = false; u.arms[0].rotation.set(-1.25 + Math.sin(a) * .22, 0, .3); u.arms[1].rotation.set(-1.25 - Math.sin(a) * .22, 0, -.3); u.body.position.y += Math.abs(Math.sin(a * .5)) * .03; }
+      else if (pp === 'fly') { const q = Math.sin(tn * 5.2); u.rod.visible = true; u.net.visible = false; u.arms[1].rotation.set(-1.75 + q * .95, 0, 0); u.arms[0].rotation.set(-.5, 0, .2); }
+      else if (pp === 'jig' && pose.fishing && !pose.reel) { const q = Math.max(0, Math.sin(tn * 2.6)); u.arms[1].rotation.set(-.8 - q * q * .4, 0, 0); } }
     u.blink -= dt; if (u.blink < 0) u.blink = 2 + Math.random() * 4; u.eyes.scale.y = u.blink < .13 ? .1 : 1;
     const now = performance.now();
     for (let i = 0; i < u.sways.length; i++) u.sways[i].rotation.z = Math.sin(now / 900 + g.id + i * 1.7) * .07 - sp * .12;

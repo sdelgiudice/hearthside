@@ -220,10 +220,12 @@
     /* an island day is six real hours, so say both: "in 2 island days (about 9 hours)" */
     const inDays = n => { const hrs = (n * X.DAY_MS - c.ms % X.DAY_MS) / 3600000, real = hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} minutes` : hrs < 1.5 ? 'an hour' : hrs < 21 ? `${Math.round(hrs)} hours` : hrs < 28 ? 'a day' : `${Math.round(hrs / 12) / 2} days`; return `in ${n} island day${n > 1 ? 's' : ''}<br>(about ${real})`; };
     const nw = window.NNFinds ? NNFinds.newNow() : {}, hot = X.hotToday().map(X.thingName).join(', ');
-    return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>${window.NNKin && NNKin.nowHTML ? NNKin.nowHTML() : ''}
+    /* the weather's own word on the fishing (game.js ODDS.weather and ODDS.fin): said in the island's voice, the wiki has the numbers */
+    const WXF = { rain: '🌧️ Rain on the water: rarer fish are about. And when it rains, the big fins come close to shore.', storm: '⛈️ A storm stirs everything up: the rarest fish are bolder than on any other day, and the big fins hunt right off the rocks.', fog: '🌫️ Fog: shy fish feel safe, and a few rarer ones drift in.', snow: '❄️ Snow hushes the island. The fishing is a touch better for it.' }, wxf = G.area === 'island' || !G.test ? WXF[c.weather] : '';
+    return `<div class="sec">Right now</div><p>${G.ev.label ? G.ev.label.split('  ·  ').join('<br>') : 'A quiet, lovely day on the island.'}</p>${wxf ? `<p>${wxf}</p>` : ''}${window.NNKin && NNKin.nowHTML ? NNKin.nowHTML() : ''}
       <p>🔥 <b>Barnaby pays double today for:</b> ${hot}${X.homeLine ? X.hotToday().map(id => X.homeLine(id, true)).filter(Boolean).map(t => `<br><span class="dim">${t}</span>`).join('') : ''}</p>
       <p>✨ <b>New to you and around right now:</b> ${[['bug', 'bugs'], ['shell', 'beach finds'], ['creature', 'sea creatures']].map(([k, n]) => `${nw[k] || 0} ${n}`).join(' · ')}</p>
-      <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p>
+      <div class="sec">Weather coming up</div><p>${G.test ? '' : rows.join(' ')}</p><p class="small dim">Wet weather is fishing weather: rarer fish in the rain, more still in a storm.</p>
       <div class="sec">Island calendar</div>
       <div class="row"><div class="grow"><b>🏆 Fishing derby</b><small>Every Day 4. Each catch scores by how big it is for its kind, so any rod can win. Prizes for your nook.</small></div><small style="text-align:right">${G.ev.derby ? 'today!' : inDays(toDerby)}</small></div>
       <div class="row"><div class="grow"><b>🎉 Season festival</b><small>Day 1 of each season: bunting, 20% off at the Workshop, and a gift from Marigold.</small></div><small style="text-align:right">${G.ev.festival ? 'today!' : inDays(toFest)}</small></div>

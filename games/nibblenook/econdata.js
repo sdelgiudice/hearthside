@@ -15,7 +15,7 @@
   /* What Barnaby pays = the row's price x rar[rarity] (x gold for a golden fish) (x hot when it is on today's wanted list)
      x the size bonus (progress.js, up to +25%). Fish rows and find rows are never edited: this is the one place to tune. */
   E.SELL = {
-    rar:  [1, .9, .8, .7, .5],     // fish: common .. legendary
+    rar:  [1, .72, .36, .32, .25],     // fish: common .. legendary
     find: [1, .9, .8, .7, .5],     // finds: the same curve
     gold: 3,                       // a golden fish (was 5)
     hot: 2                         // Barnaby's wanted list

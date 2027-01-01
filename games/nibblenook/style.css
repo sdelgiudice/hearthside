@@ -1221,3 +1221,15 @@ body.looking .gr-slot{padding:6px 8px}body.looking .gr-ico{width:32px;height:32p
 @media (max-width:480px){.bg-head{gap:6px;flex-wrap:nowrap}.bg-head>b{font-size:16px}.bg-sb{padding:2px 8px;font-size:12.5px}.bg-gear{padding:2px 9px}.bg-gear span{display:none}}
 @media (prefers-reduced-motion:reduce){.bg-slot.gold::after{animation:none;background:none}.bg-slot.sel{transform:none}}
 /* ==== bag (end) ==== */
+
+/* ==== cardneeds (start) ==== */
+.cmus{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;opacity:1;margin-top:5px}
+.cmus .need{display:inline-block;padding:3px 9px;border-radius:12px;font-size:13px;font-weight:600;border:2px solid rgba(74,53,38,.25);background:rgba(255,255,255,.5);color:inherit;opacity:.75}
+.cmus .need.wants{opacity:1;border-color:#2f8f5b;background:#e3f6e8;color:#17603a}
+.cmus .need.home{opacity:.85}
+.ccard.find .cmus{display:flex}
+/* ==== cardneeds (end) ==== */
+
+/* ==== fullscreen (start) ==== */
+#bFull{margin-right:6px;font-size:20px}@media(max-width:700px){#bFull{display:none}}#bFull.on{background:#dff3e4}
+/* ==== fullscreen (end) ==== */

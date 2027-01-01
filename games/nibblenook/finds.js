@@ -119,6 +119,15 @@
   const cells = new Map(), awake = new Map(); let keep = [], wakeQ = [], tendT = 0, KEY = 0, ofMemo = {};
   const hsh = (a, b, c) => (Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663) ^ Math.imul(c | 0, 83492791)) >>> 0;
   const free = s => { X.island.remove(s); if (s.material && s.material.dispose) s.material.dispose(); };
+  /* ---------- one shared world (world2p.js, NNShared): ONE FOR ALL ----------
+     A shell, creature, heap, star piece or bottle taken by one player is gone for everyone. The thing leaves my screen
+     the moment I reach for it; claim() asks the room's host, and only a yes puts it in my bag (alone, or as host, the
+     answer is immediate, so solo play is as before). shGone() = somebody has already taken it this stock. */
+  const SH = () => { const s = window.NNShared; return s && s.ready && s.ready() ? s : null; };
+  const shGone = (id, list) => { const s = SH(); return !!s && s.has(id, list); };
+  const mine = (P, id) => { if (P && Array.isArray(P.ids) && !P.ids.includes(id)) P.ids.push(id); };   /* written in my own list of what is gone this stock, once */
+  function claim(id, list, yes, no) { const s = SH(); if (!s) { yes(); return; } s.take(id, ok => { try { if (ok) yes(); else no(); } catch (e) { console.error(e); } }, list); }
+  function beaten(what, id, list) { const s = SH(), who = s && s.takenBy(id, list); X.toast(`${who || 'Someone else'} reached ${what} a moment before you. There will be more along the way.`, 3400); try { X.AU.sfx('pop'); } catch (e) {} }
   const nearList = (kind, x, z, r) => { if (Wd.near) return Wd.near(kind, x, z, r); const src = kind === 'trees' ? Wd.trees : kind === 'flowers' ? Wd.flowerSpots : Wd.lanterns; return (src || []).filter(o => Math.hypot((o.x !== undefined ? o.x : o[0]) - x, (o.z !== undefined ? o.z : o[1]) - z) < r); };
   const paved = (x, z, pad) => { if (Wd.paved) { if (Wd.paved(x, z)) return true; for (let a = 0; pad > .3 && a < 6.2; a += 1.571) if (Wd.paved(x + Math.cos(a) * pad, z + Math.sin(a) * pad)) return true; return false; } for (const P of D0.PAVED || []) if (Math.hypot(x - P.x, z - P.z) < P.r + pad) return true; return false; };
   const offPath = (x, z) => !paved(x, z, .8) && (!Wd.pathDist || Wd.pathDist(x, z) > 1.7);
@@ -176,7 +185,7 @@
   /* ---------- pickups: shells, tide-pool creatures, star fragments, bottles ---------- */
   function wake(c, ck) {
     awake.set(c.key, { c }); const cx = c.cx, cz = c.cz, r = rng(hsh(cx, cz, KEY * 7919 + 13)), wet = ck.weather === 'rain' || ck.weather === 'storm', low = ck.part === 'morning' || ck.part === 'evening';
-    const of = w => ofMemo[w] || (ofMemo[w] = LIST.filter(f => f.where === w && (w === 'star' || out(f, ck)) && (w !== 'beach' || f.kind !== 'bug'))), gone = id => save.picked.ids.includes(id);
+    const of = w => ofMemo[w] || (ofMemo[w] = LIST.filter(f => f.where === w && (w === 'star' || out(f, ck)) && (w !== 'beach' || f.kind !== 'bug'))), gone = id => save.picked.ids.includes(id) || shGone(id);
     /* no two finds on the same spot, and as far apart as the cell's sand allows (the widest gap that still fits, so nothing sits in a little heap and the count stays the same); rock pools count as taken */
     const taken = c.rocks.slice(), spot = (src, u, gap) => { const k = Math.floor(u * src.length); for (const g of SPREAD) { if (g < gap && g !== SPREAD[SPREAD.length - 1]) continue; const gg = Math.max(g, gap); for (let j = 0; j < src.length; j++) { const p = src[(k + j) % src.length]; if (taken.every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) > gg)) { taken.push(p); return p; } } } return null; };
     const add = (f, p, id) => { if (!f || !p || gone(id)) return; const s = sprite(NNFindArt.texture(f), f.where === 'star' ? .95 : .78), y = Math.max(Wd.H(p[0], p[1]), 0) + .36; s.position.set(p[0], y, p[1]); X.island.add(s); items.push({ id, f, s, x: p[0], z: p[1], y, t0: id * 2.3 % 6, ck: c.key }); };
@@ -185,7 +194,7 @@
       for (let i = 0; i < n; i++) { const u = [r(), r(), r()], tp = low && tide.length && c.pools.length && u[0] < .4, p = spot(tp ? c.pools : c.beach, u[2], 1.3); if (p) add(pickAt(tp ? tide : shells, u[1], wet ? 2 : 1, ctxAt(p[0], p[1])), p, c.idb + i); } }
     { const u = [r(), r(), r()]; if (G.ev.meteor && c.lawn.length && u[0] < STAR_P * Math.min(1, c.lawn.length / (SAMPLES * .5))) { const p = spot(c.lawn, u[2], 1.3); if (p) add(pickAt(of('star'), u[1], 1, ctxAt(p[0], p[1])), p, c.idb + 16); } }
     /* bottles: a few wash up round the island each day, and the first one you open is your bottle for the day */
-    if (c.beach.length > 2 && save.bottleDay !== ck.day) { const seed = hsh(cx, cz, ck.day * 104729 + 7), b = rng(seed); if (b() < BOTTLE_P) { const p = c.beach[Math.floor(b() * c.beach.length)], s = sprite(bottleTex, .8); s.position.set(p[0], Wd.H(p[0], p[1]) + .36, p[1]); X.island.add(s); bottles.push({ s, x: p[0], z: p[1], day: ck.day, seed: seed + 5, ck: c.key }); } }
+    if (c.beach.length > 2 && save.bottleDay !== ck.day) { const seed = hsh(cx, cz, ck.day * 104729 + 7), b = rng(seed); if (b() < BOTTLE_P && !shGone(c.idb + 40, 'b')) { const p = c.beach[Math.floor(b() * c.beach.length)], s = sprite(bottleTex, .8); s.position.set(p[0], Wd.H(p[0], p[1]) + .36, p[1]); X.island.add(s); bottles.push({ s, x: p[0], z: p[1], day: ck.day, seed: seed + 5, ck: c.key, bid: c.idb + 40 }); } }
     if (cReady) wakeC(c, ck, r, of, gone, spot);
   }
   function sleep(key) {
@@ -219,11 +228,14 @@
     rockIM.count = rockAt.length * per; rockWM.count = rockAt.length; rockIM.instanceMatrix.needsUpdate = rockWM.instanceMatrix.needsUpdate = true;
   }
   /* each frame: a new part of the day puts everything away; a few times a second, see which cells are near; wake at most one cell a frame */
+  /* the stock number of a moment on the shared clock (the same sum tend() does; here so the shared list of what is gone is right even for someone indoors or still on the title screen) */
+  const stockOf = ck => ck.day * 8 + X.PARTS.indexOf(ck.part) * 2 + ((ck.part === 'morning' ? ck.hour >= 7.5 : ck.part === 'day' ? ck.hour >= 13.5 : ck.part === 'evening' ? ck.hour >= 19 : (ck.hour >= 1 && ck.hour < 5)) ? 1 : 0);
   function tend(dt, ck) {
     if (G.area !== 'island') return;
     if ((tendT -= dt) <= 0 || !itemKey) { tendT = .4; const px = G.px, pz = G.pz, C = Wd.CAVE; let changed = false;
-      const key = ck.day + '|' + ck.part + '|' + (G.ev.meteor ? 1 : 0) + '|' + ck.season + ck.weather + (cReady && lowNow(ck) ? 'L' : '') + (cReady && wetNow(ck) ? 'W' : '');
-      if (key !== itemKey) { itemKey = key; ofMemo = {}; KEY = ck.day * 4 + X.PARTS.indexOf(ck.part); if (!save.picked || save.picked.k !== KEY) save.picked = { k: KEY, ids: [] }; for (const k of Array.from(awake.keys())) sleep(k); changed = true; }
+      const half = ck.part === 'morning' ? ck.hour >= 7.5 : ck.part === 'day' ? ck.hour >= 13.5 : ck.part === 'evening' ? ck.hour >= 19 : (ck.hour >= 1 && ck.hour < 5);   /* the beaches are re-stocked twice in each part of the day (owner: a little more often), about every 30 to 55 real minutes */
+      const key = ck.day + '|' + ck.part + (half ? 'b' : 'a') + '|' + (G.ev.meteor ? 1 : 0) + '|' + ck.season + ck.weather + (cReady && lowNow(ck) ? 'L' : '') + (cReady && wetNow(ck) ? 'W' : '');
+      if (key !== itemKey) { itemKey = key; ofMemo = {}; KEY = ck.day * 8 + X.PARTS.indexOf(ck.part) * 2 + (half ? 1 : 0); if (!save.picked || save.picked.k !== KEY) save.picked = { k: KEY, ids: [] }; for (const k of Array.from(awake.keys())) sleep(k); changed = true; }
       for (const [k, L] of awake) if (Math.hypot(L.c.x - px, L.c.z - pz) > R_OUT) { sleep(k); changed = true; }
       wakeQ = []; for (let cx = Math.floor((px - R_IN) / CELL); cx <= Math.floor((px + R_IN) / CELL); cx++) for (let cz = Math.floor((pz - R_IN) / CELL); cz <= Math.floor((pz + R_IN) / CELL); cz++) {
         const d = Math.hypot((cx + .5) * CELL - px, (cz + .5) * CELL - pz); if (d < R_IN && !awake.has(cx * 4096 + cz)) wakeQ.push([d, cx, cz]); }
@@ -285,6 +297,8 @@
     $('cBadges').innerHTML = first ? '<span>New find!</span>' : '';
     const c = $('cFish'), g = c.getContext('2d'); c.width = 300; c.height = 180; try { g.drawImage(NNFindArt.portrait(f, 256), 60, 0, 180, 180); } catch (err) {}
     $('cName').textContent = f.name; $('cSize').innerHTML = `<small>${INFO.kinds[f.kind]}</small>`;
+    { const m = $('cMus'); if (m) { const inM = save.museumF.includes(f.id), fa = f.kind === 'creature' && X.famNeeds && X.famNeeds(f.id), T = window.NNTown, F = T && T.fam && T.fam(), known = !!(F && F.rows.length);
+      m.innerHTML = `<span class="need ${inM ? 'has' : 'wants'}">${inM ? '🏛️ In the museum' : '🏛️ Museum needs one'}</span>` + (f.kind === 'creature' ? `<span class="need ${fa ? 'wants' : 'has'}">${fa ? '🐠 Family aquarium needs one' : known ? '🐠 In the family aquarium' : ''}</span>` : ''); if (m.lastChild && !m.lastChild.textContent) m.lastChild.remove(); } }
     $('cStats').innerHTML = `<div><b>${e.n}</b>found ever</div><div><b>🐚 ${X.findPrice(f.id).toLocaleString()}</b>${X.hotToday().includes(f.id) ? '🔥 wanted today' : 'sells for'}</div><div class="${first ? 'up' : ''}"><b>${have}/${total}</b>${f.kind === 'bug' ? 'bugs' : f.kind === 'shell' ? 'beach finds' : f.kind === 'creature' ? 'creatures' : 'treasures'}</div>`;
     $('cFact').textContent = f.fact + (first ? homeLine(f) + ' ' + (save.museumF.includes(f.id) ? '' : 'Odalie would love one for the museum. ') + (f.kind === 'creature' ? 'It can live in a tank at home, or Barnaby will buy it.' : f.kind === 'bug' ? 'It can live in a terrarium at home, or Barnaby will buy it.' : 'You can show it off at home, even inside a tank, or sell it to Barnaby.') : save.museumF.includes(f.id) ? '' : ' Odalie would love one for the museum.');
     $('cBtns').innerHTML = opts.release ? '<button class="btn" id="cRel">Let it go</button><button class="btn p" id="cKeep">Keep</button>' : '<button class="btn p" id="cKeep">Lovely!</button><button id="cRel" hidden></button>';
@@ -296,7 +310,11 @@
 
   /* ---------- bottles, maps and digging ---------- */
   function openBottle(b) {
-    if (!b || !bottles.includes(b)) return; for (const o of bottles) free(o.s); bottles = []; save.bottleDay = b.day; const r = rng(b.seed), note0 = NOTES[Math.floor(r() * NOTES.length)], note = note0; X.AU.sfx('pop');
+    if (!b || !bottles.includes(b) || b.pend) return; b.pend = true; b.s.visible = false;   /* one for all: the bottle is mine only if nobody opened it first */
+    claim(b.bid, 'b', () => openBottle2(b), () => { bottles = bottles.filter(o => o !== b); free(b.s); beaten('that bottle', b.bid, 'b'); });
+  }
+  function openBottle2(b) {
+    free(b.s); for (const o of bottles) free(o.s); bottles = []; save.bottleDay = b.day; const r = rng(b.seed), note0 = NOTES[Math.floor(r() * NOTES.length)], note = note0; X.AU.sfx('pop');
     const p = save.maps.length < 3 && (!X.bagFree || X.bagFree() > 0) && r() < .65 ? mapSpot(b.x, b.z, r) : null;   // a map takes a slot in the bag: with none free the bottle holds shells instead
     if (p) { save.maps.push({ x: +p[0].toFixed(1), z: +p[1].toFixed(1) }); digs(); X.writeSave();
       X.say('Message in a bottle', `${note}\n\n🗺️ There's a treasure map rolled up inside! An ❌ is now on your map (press M).`, [{ t: 'Ooh!', p: true }]); }
@@ -371,6 +389,7 @@
     /* a bug on a trunk is drawn over the leaves, or the high camera would never see it */
     if (f.where === 'trees') { s.material.depthTest = false; s.renderOrder = 5; }
     const b = { f, s, bx: p[0], bz: p[1], by: y, x: p[0], z: p[1], r, t0: Math.random() * 9, a: 0, state: 'idle', life: (45 + Math.random() * 50) * (SLOW[mv] ? 2 : 1), size: s.scale.x, wing: mv ? mv === 'swarm' : f.where === 'flowers' || f.where === 'lights' || f.where === 'water', mv, dbg };
+    b.sn = bugN = bugN % 900 + 1; b.fi = LIST.indexOf(f);   /* its number and kind, as family are told (bugState) */
     bugs.push(b); dress(b, wy != null ? wy : Wd.H(p[0], p[1]));
     if (mv) startMove(b, tree, ang, prop, wy);
     return b;
@@ -403,9 +422,11 @@
       b.x0 = b.bx; b.z0 = b.bz; b.x1 = x; b.z1 = z; b.h = a; b.ph = 'air'; b.pt = 0; b.sq = 1; if (Math.hypot(b.bx - G.px, b.bz - G.pz) < 10) X.AU.sfx('pop'); return; }
     b.ph = 'tired'; b.pt = 6;
   }
-  function nudgeBug(b) {
-    if (!b.hid || b.mv !== 'hide') return; if (b.shy > 0) { X.toast('It has gone very still under there. Give it a moment.', 2400); return; } const rr = Math.min(5, Math.max(1, b.f.rarity || 1)) - 1, j = b.f.jumpy || 0, p = b.prop;
-    b.hid = false; b.off = false; b.tipT = .6; b.out = OUT_T[rr] * (bugsFound() < 3 ? 1.8 : 1); b.ph = 'run'; b.pt = .6 + j * .5; b.h = Math.atan2(p.x - G.px, p.z - G.pz) + (rnd() - .5) * 1.6; b.ox = p.x; b.oz = p.z;
+  /* by = { x, z } when a family member gave the nudge (it runs from them, and my own character does nothing) */
+  function nudgeBug(b, by) {
+    if (!b.hid || b.mv !== 'hide') return; if (b.shy > 0) { if (!by) X.toast('It has gone very still under there. Give it a moment.', 2400); return; } const rr = Math.min(5, Math.max(1, b.f.rarity || 1)) - 1, j = b.f.jumpy || 0, p = b.prop, fx = by ? by.x : G.px, fz = by ? by.z : G.pz;
+    b.hid = false; b.off = false; b.tipT = .6; b.out = OUT_T[rr] * (bugsFound() < 3 ? 1.8 : 1); b.ph = 'run'; b.pt = .6 + j * .5; b.h = Math.atan2(p.x - fx, p.z - fz) + (rnd() - .5) * 1.6; b.ox = p.x; b.oz = p.z;
+    if (by) { if (Math.hypot(p.x - G.px, p.z - G.pz) < 12) X.AU.sfx('pop'); return; }
     X.me.userData.swing = 1; X.AU.sfx('pop'); X.buzz([15]); G.ry = Math.atan2(p.x - G.px, p.z - G.pz);
   }
   /* each frame, for a bug with a move: where it is (bx, bz, by, gy), whether it can be netted (off, why), whether it is on the move (mov) */
@@ -572,7 +593,7 @@
     { const mv = bugFrom ? Math.hypot(G.px - bugFrom.x, G.pz - bugFrom.z) : 99; bugFrom = { x: G.px, z: G.pz }; bugCred = mv > 6 ? Math.max(bugCred, .5) : G.running ? bugCred : Math.min(BUG_SAVED, bugCred + mv / WALK_BUG); }
     /* one lively bug at a time, and at most one slow or hidden one beside it (snails, hiders, rustlers; a swarm is one lively bug); a slow one costs half a walking credit */
     if ((bugT -= dt) < 0) { bugT = 1; let nS = 0; for (const b of bugs) if (SLOW[b.mv]) nS++; const nL = bugs.length - nS, mode = nL < MAX_LIVE ? (nS < MAX_SLOW ? 0 : 1) : (nS < MAX_SLOW ? 2 : -1);
-      if (bugs.length < MAX_ALL && mode >= 0 && bugCred >= .5 && !G.running) { const nb = spawnBug(c, null, mode, bugCred); if (nb) { bugCred -= SLOW[nb.mv] ? .5 : 1; bugT = BUG_GAP[0] + Math.random() * (BUG_GAP[1] - BUG_GAP[0]); } } }   // a bug is a small event: one now and then (owner: 1 or 2 near you)
+      if (bugs.length < MAX_ALL && mode >= 0 && bugCred >= .5 && !G.running && !guestBugNear(GUEST_CALM)) { const nb = spawnBug(c, null, mode, bugCred); if (nb) { bugCred -= SLOW[nb.mv] ? .5 : 1; bugT = BUG_GAP[0] + Math.random() * (BUG_GAP[1] - BUG_GAP[0]); } } }   // a bug is a small event: one now and then (owner: 1 or 2 near you)
     const easyNow = bugsFound() < 3, run = !!G.running;
     let close = false, near = null, nd = 8, tip = false; const big = Math.max(1, Math.min(1.9, (G.camD + (Math.min(G.camD, 13) - G.camD) * focusK) / 13));   // bigger from further away
     for (let i = bugs.length - 1; i >= 0; i--) { const b = bugs[i], t = G.t + b.t0; b.life -= dt;
@@ -602,16 +623,136 @@
     focusK += ((near && free ? 1 : 0) - focusK) * Math.min(1, dt * 2.5); G.bugK = focusK; if (near) G.bugAt = { x: near.x, z: near.z };
     G.bugHint = near && free ? (near.alert > .05 ? (near.mv === 'hop' ? 'It is about to hop!' : 'Shh… slow down!') : near.mv ? hintFor(near, nd) : nd < REACH_B ? (X.TOUCH ? 'Tap the bug or press Net!' : 'Press Net! (E)') : 'A bug! Walk up until its ring turns green.') : '';
   }
+  /* ---------- one shared world: bugs ----------
+     A bug belongs to the player whose walking brought it out, and only that player's game moves it (all the little
+     behaviours above). Family see the very same bug: its number, kind, place and mood ride in its owner's position
+     state (`bu`, bugState), refreshed a few times a second while the owner walks or the bug moves and once a second otherwise,
+     so it costs no messages of its own while they walk. On other screens it is a "guest" bug (gbugs): drawn where its
+     owner says, glided between reports. Anyone may net it: a guest's swing is a claim sent to the owner (`bn`), who
+     answers once (`br`); the first claim to reach the owner wins, and the owner's own net always counts as first.
+     Running or hurrying up to a guest bug, a swing it dodged, or a nudge, is told to its owner once (`bs`) and the
+     owner's game makes it flee, hop or scurry for everyone. One bug near you at a time still holds: nobody's walking
+     brings out another while somebody else's bug is within GUEST_CALM. Nothing is sent while alone. */
+  const GUEST_CALM = 40, GUEST_SEE = 60; let bugN = 0, buC = null, buT = -9, brAt = new Map(); const gbugs = new Map();
+  const r1 = v => Math.round(v * 10) / 10;
+  function bugState() {
+    const b = bugs[0]; if (!b || G.area !== 'island') { buC = null; return null; }
+    const fl = (b.off ? 1 : 0) | (b.hid ? 2 : 0) | (b.alert > .05 ? 4 : 0) | (b.state !== 'idle' ? 8 : 0);
+    if (!buC || buC[0] !== b.sn || buC[5] !== fl || G.t - buT > (G.speed > .1 ? .2 : Math.hypot(b.x - buC[2], b.z - buC[3]) > .3 ? .4 : 1)) {   /* told again: while I walk (my place is being sent anyway), a little while it moves, and once a second otherwise */
+      buT = G.t; let near = false; try { for (const p of X.NET.peers().values()) { const st = p.state; if (!p.away && st && st.a === 'island' && Math.hypot(st.x - b.x, st.z - b.z) < GUEST_SEE + 10) { near = true; break; } } } catch (e) {}
+      buC = near ? [b.sn, b.fi, r1(b.x), r1(b.z), r1(b.s.position.y), fl] : null; }
+    return buC;
+  }
+  const okBu = (bu, st) => Array.isArray(bu) && bu.length === 6 && Number.isInteger(bu[0]) && bu[0] > 0 && bu[0] <= 900 && Number.isInteger(bu[1]) && bu[1] >= 0 && bu[1] < LIST.length && LIST[bu[1]].kind === 'bug' && isFinite(bu[2]) && isFinite(bu[3]) && isFinite(bu[4]) && Math.hypot(bu[2] - st.x, bu[3] - st.z) < 60 && Math.abs(bu[4] - st.y) < 40 && Number.isInteger(bu[5]) && bu[5] >= 0 && bu[5] < 16;
+  const guestBugNear = r => { for (const g of gbugs.values()) if (!g.end && !g.got && Math.hypot(g.x - G.px, g.z - G.pz) < r) return true; return false; };
+  const gFloor = (x, z) => { const w = Wd.waterAt(x, z); return (w ? w.y : Wd.H(x, z)) + .09; };
+  function gMake(pid, bu) {
+    const f = LIST[bu[1]], s = sprite(NNFindArt.texture(f), f.rarity >= 4 ? 1.05 : .85); s.material.opacity = 0; s.position.set(bu[2], bu[4], bu[3]); X.island.add(s); if (f.where === 'trees') { s.material.depthTest = false; s.renderOrder = 5; }
+    const g = { guest: 1, pid, sn: bu[0], f, s, x: bu[2], z: bu[3], y: bu[4], tx: bu[2], tz: bu[3], ty: bu[4], fl: bu[5], a: 0, al: 0, fr: 0, said: -9, t0: bu[0] * 1.3 % 9, size: s.scale.x, fx: bu[2], fz: bu[3], wing: f.move ? f.move === 'swarm' : f.where === 'flowers' || f.where === 'lights' || f.where === 'water' };
+    dress(g, gFloor(g.x, g.z) - .09); return g;
+  }
+  function gScare(g, k) { if (G.t - g.said < 3) return; g.said = G.t; g.al = 0; g.fr = 0; const s = SH(); if (s) s.send('bs', { n: g.sn, k }); }
+  function updateGuests(dt, c) {
+    if (!gbugs.size && !SH()) return;   /* the shared world is off: nothing to draw, nothing to ask */
+    let P = null; try { P = X.NET && X.NET.live() ? X.NET.peers() : null; } catch (e) {} const on = G.area === 'island'; if (!P && !gbugs.size) return;
+    if (P) for (const [pid, p] of P) { const st = p.state, ok = on && !p.away && st && st.a === 'island' && okBu(st.bu, st), bu = ok && out(LIST[st.bu[1]], c) && Math.hypot(st.bu[2] - G.px, st.bu[3] - G.pz) < GUEST_SEE ? st.bu : null; let g = gbugs.get(pid);
+      if (g && bu && bu[0] !== g.sn) { drop(g); gbugs.delete(pid); g = null; } if (g && !bu) g.end = true;
+      if (bu && !g) { if (gbugs.size >= 6) continue; g = gMake(pid, bu); gbugs.set(pid, g); }
+      if (bu && g) { g.end = false; g.tx = bu[2]; g.tz = bu[3]; g.ty = bu[4]; g.fl = bu[5]; } }
+    if (!gbugs.size) return;
+    const big = Math.max(1, Math.min(1.9, G.camD / 13)), easy = bugsFound() < 3, free = !G.fish && !X.uiOpen(); let near = null, nd = 8;
+    for (const [pid, g] of gbugs) { if (!P || !P.has(pid) || !on) g.end = true;
+      const k = Math.min(1, dt * 7), flee = g.end || g.got || !!(g.fl & 8), hid = !!(g.fl & 2), off = !!(g.fl & 1), t = G.t + g.t0, rr = Math.min(5, Math.max(1, g.f.rarity || 1)) - 1, j = g.f.jumpy || 0;
+      g.x += (g.tx - g.x) * k; g.z += (g.tz - g.z) * k; g.y += (g.ty - g.y) * k; g.a = flee ? Math.max(0, g.a - dt * 1.3) : Math.min(1, g.a + dt * 1.5);
+      if ((g.end || g.got) && g.a <= 0) { drop(g); gbugs.delete(pid); continue; }
+      if (Math.hypot(g.x - g.fx, g.z - g.fz) > .5) { g.fx = g.x; g.fz = g.z; g.gy = gFloor(g.x, g.z); }
+      const d = Math.hypot(g.x - G.px, g.z - G.pz), reach = d < REACH_B && !off && !hid && !flee, sz = g.size * big, warn = !flee && (!!(g.fl & 4) || g.al > .05);
+      g.s.position.set(g.x, g.y, g.z); g.s.material.opacity = hid ? 0 : g.a; g.s.scale.set(sz * (g.wing ? .5 + .5 * Math.abs(Math.sin(t * 13)) : 1), sz, 1);
+      g.ring.material.color.set(warn ? '#ff9a3a' : off && !hid ? '#8fd0ff' : reach ? '#7be36a' : '#ffffff'); const sc = (reach ? 1.25 : 1) * (hid ? 1.3 : 1) * (1 + Math.sin(t * 3.4) * .07); g.ring.scale.set(sc, sc, 1);
+      g.ring.material.opacity = g.a * (flee ? .5 : d < 16 ? 1 : .6); g.dot.material.opacity = flee ? 0 : g.a * .22; g.mark.position.set(g.x, g.gy, g.z); g.ptr.material.opacity = 0;
+      g.bang.visible = warn; if (warn) { g.bang.position.set(g.x, g.y + .75 * big, g.z); const bs = .7 * big * (1 + Math.sin(G.t * 18) * .08); g.bang.scale.set(bs, bs, 1); }
+      if (flee) continue;
+      /* my own feet near somebody else's bug: running at it or hurrying up to it frightens it, and its owner is told once */
+      if (G.running && d < RUN_R + rr * RUN_RR) { g.fr += dt * (.6 + 3.2 * (1 - d / (RUN_R + rr * RUN_RR))); if (g.fr >= RUN_FR) { runTold(1, 'Running startles the bugs. Slow down when you see one.'); gScare(g, 'run'); } }
+      else { g.fr = Math.max(0, g.fr - dt); const fast = !hid && d < 2 + j * 3 + (easy ? 0 : rr * .4) && G.speed > Math.max(.45, .8 - j * .4); g.al = fast ? g.al + dt * (1 + j * .5) * (easy ? 1 : 1 + rr * .15) : Math.max(0, g.al - dt * 1.3); if (g.al > (easy ? .75 : NERVE[rr])) gScare(g, 'near'); }
+      if (d < nd) { nd = d; near = g; } }
+    if (!near || !free) return; let od = 99; for (const b of bugs) if (b.state === 'idle') od = Math.min(od, Math.hypot(b.x - G.px, b.z - G.pz)); if (od <= nd) return;
+    const rr = Math.min(5, Math.max(1, near.f.rarity || 1)) - 1, hid = !!(near.fl & 2); if (nd < 7) G.netOut = true; G.bugAt = { x: near.x, z: near.z };
+    if ((easy || rr < 2) && !hid && nd < TIP_R && Math.abs(X.angTo(G.ry, Math.atan2(near.x - G.px, near.z - G.pz))) < 1.3) G.tiptoe = true;
+    G.bugHint = (near.fl & 4) || near.al > .05 ? 'Shh… slow down!' : hid ? (near.f.move === 'hide' ? (nd < NUDGE_R ? 'Something is hiding under here. Give it a nudge.' : 'Something is hiding under there. Walk right up to it.') : 'A shiver in the grass. Its finder has to coax it out.') : (near.fl & 1) ? 'Wait until it comes within reach.' : nd < REACH_B ? (X.TOUCH ? 'Tap the bug or press Net!' : 'Press Net! (E)') : 'A bug! Whoever nets it first keeps it. Walk up until its ring turns green.';
+  }
+  function guestAct() {
+    let best = null, bd = REACH_B; for (const g of gbugs.values()) { if (g.end || g.got || (g.fl & 8)) continue; const d = Math.hypot(g.x - G.px, g.z - G.pz), hider = (g.fl & 2) && g.f.move === 'hide'; if (hider ? d > NUDGE_R : (g.fl & 3)) continue; if (d < bd) { bd = d; best = g; } }
+    return !best ? null : (best.fl & 2) ? { label: 'Nudge', go: () => gNudge(best) } : { label: 'Net!', go: () => gSwing(best) };
+  }
+  function gNudge(g) { X.me.userData.swing = 1; X.AU.sfx('pop'); G.ry = Math.atan2(g.x - G.px, g.z - G.pz); if (G.t - (g.nudT || -9) > 1) { g.nudT = G.t; const s = SH(); if (s) s.send('bs', { n: g.sn, k: 'nudge' }); } }
+  function gSwing(g) {
+    if (g.claim || noRoom(g.f, 'is left in peace')) return;
+    X.me.userData.swing = 1; X.AU.sfx('cast'); G.ry = Math.atan2(g.x - G.px, g.z - G.pz);
+    setTimeout(() => { const s = SH(); if (!s || g.end || g.got || (g.fl & 8) || gbugs.get(g.pid) !== g || Math.hypot(g.x - G.px, g.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
+      if (g.fl & 3) { X.toast('Swish! Not just yet.', 2400); return; }
+      const rr = Math.min(5, Math.max(1, g.f.rarity || 1)) - 1;
+      if (bugsFound() >= 3 && Math.random() < DODGE[rr] + Math.min(.3, g.al * .4)) { g.said = -9; gScare(g, 'dodge'); X.toast('Swish! It dodged. Creep up and try again.', 2600); return; }
+      g.claim = 1 + Math.floor(Math.random() * 1e6); s.send('bn', { n: g.sn, q: g.claim });
+      g.claimT = setTimeout(() => { if (g.claim) { g.claim = 0; X.toast('Swish! It slipped away.', 2400); } }, 2500); }, 260);
+  }
+  let _gv = null;
+  function tapGuest(cx, cy) {
+    if (G.area !== 'island' || G.fish || !gbugs.size) return false; _gv = _gv || new THREE.Vector3(); let best = null, bp = 52;
+    for (const g of gbugs.values()) { if (g.end || g.got || (g.fl & 8)) continue; _gv.copy((g.fl & 2) ? g.mark.position : g.s.position).project(X.cam); if (_gv.z > 1) continue; const d = Math.hypot((_gv.x + 1) / 2 * innerWidth - cx, (1 - _gv.y) / 2 * innerHeight - cy); if (d < bp) { bp = d; best = g; } }
+    if (!best) return false; const bd = Math.hypot(best.x - G.px, best.z - G.pz);
+    if (best.fl & 2) { if (best.f.move === 'hide' && bd < NUDGE_R) gNudge(best); else X.toast(best.f.move === 'hide' ? 'Walk right up to it, then give it a nudge.' : 'It is hiding. Its finder has to coax it out.', 2600); }
+    else if (bd < REACH_B) { if (best.fl & 1) X.toast('Wait a moment\u2026', 2400); else gSwing(best); } else X.toast('Too far for the net. Walk up until its ring turns green.', 2600);
+    return true;
+  }
+  /* what family may tell me about my bug, and what its owner may tell me about theirs (all checked in world2p.js first: known kind, rate, these shapes) */
+  function shareBugs(s) {
+    const mine = n => bugs.find(b => b.sn === n && b.state === 'idle'), at = p => p && p.state && p.state.a === 'island' && isFinite(p.state.x) && isFinite(p.state.z) ? p.state : null;
+    s.def('bs', d => !!d && Number.isInteger(d.n) && (d.k === 'run' || d.k === 'near' || d.k === 'dodge' || d.k === 'nudge'), 8, 10000);
+    s.on('bs', (pid, d, p) => { const b = mine(d.n), st = at(p); if (!b || !st || G.area !== 'island') return; const dist = Math.hypot(st.x - b.x, st.z - b.z);
+      if (d.k === 'nudge') { if (dist < NUDGE_R + 2) nudgeBug(b, st); return; }
+      if (d.k === 'dodge') { if (dist < REACH_B + 3 && !flit(b)) b.alert = 9; return; }
+      if (d.k === 'near') { if (dist < 8) b.alert = 9; return; }
+      if (dist > RUN_R + 6) return; if (b.hid) { b.shy = SHY_T; if (b.mv === 'hide') { b.ph = 'home'; b.out = 0; } return; } if (b.mv === 'snail') { b.ph = 'tuck'; b.pt = 3; return; }
+      quietAt = quietAt.filter(q => q.t > G.t); quietAt.push({ x: b.bx, z: b.bz, t: G.t + QUIET_T }); if (quietAt.length > 6) quietAt.shift();
+      if (b.mv === 'skate') b.gnd = true; b.fv = 8; b.state = 'flee'; b.tm = 0; b.dir = Math.atan2(b.x - st.x, b.z - st.z); if (Math.hypot(b.x - G.px, b.z - G.pz) < 12) X.AU.sfx('escape'); });
+    s.def('bn', d => !!d && Number.isInteger(d.n) && Number.isInteger(d.q), 6, 10000);
+    s.on('bn', (pid, d, p) => { const b = mine(d.n), st = at(p), ok = !!(b && st && G.area === 'island' && !b.off && !b.hid && !b.given && Math.hypot(st.x - b.x, st.z - b.z) < REACH_B + 3);
+      if (ok) { if (b.mv === 'swarm' && --b.n > 0) { const e = b.extra.pop(); if (e) { X.island.remove(e); e.material.dispose(); } b.alert += .2; b.sat = 0; } else { b.given = true; drop(b); bugs = bugs.filter(o => o !== b); }
+        (X.news || X.toast)(`${s.nameOf(pid)} netted the bug near you.`); }
+      s.send('br', { to: pid, q: d.q, ok: ok ? 1 : 0 }); });
+    s.def('br', d => !!d && Number.isInteger(d.q) && typeof d.to === 'string', 6, 10000);
+    s.on('br', (pid, d) => { const g = gbugs.get(pid); if (d.to !== s.myId() || !g || !g.claim || g.claim !== d.q) return; g.claim = 0; clearTimeout(g.claimT);
+      if (!d.ok) { X.toast('Swish! Somebody else\u2019s net was there first.', 2600); return; }
+      const t = performance.now(); if (t - (brAt.get(pid) || -1e9) < 5000) return; brAt.set(pid, t);   /* one bug from one player every few seconds at the very most */
+      if (g.f.move !== 'swarm') g.got = true; X.buzz([20, 40]); const first = got(g.f, true); card(g.f, first, { release: true }); });
+    /* a heap of seaweed somebody else nudged open */
+    s.def('nd', (d, pid) => !!d && Number.isInteger(d.i), 6, 10000);
+    s.on('nd', (pid, d) => { const o = crits.find(q => q.pile && q.id === d.i && q.nud == null); if (!o || !s.peerNear(pid, o.x, o.z, 8)) return; o.nud = 0; if (o.f && o.s) { o.shown = true; o.s.visible = !o.q; } if (G.area === 'island' && Math.hypot(o.x - G.px, o.z - G.pz) < 12) X.AU.sfx('pop'); });
+    s.onGone(sweep); s.onPlaced(guestPots);
+  }
+  /* ---------- one shared world: family's crab-pot floats (seen, not usable; tapping one says whose it is) ---------- */
+  let gPots = [], gPotM = [];
+  function guestPots() {
+    for (const m of gPotM) { X.island.remove(m); m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (o.geometry !== buoyGeo) o.geometry.dispose(); } }); } gPots = []; gPotM = [];
+    const s = SH(); if (!s) return; for (const o of s.placed()) for (const p of o.p) { const w = Wd.waterAt(p.x, p.z); if (!w || gPots.length >= 20) continue; gPots.push({ x: p.x, z: p.z, name: o.name, col: o.pal && typeof o.pal.hat === 'string' ? o.pal.hat : o.pal && typeof o.pal.shirt === 'string' ? o.pal.shirt : '#5a9ad8' });   /* the float is the colour of its owner's hat */ }
+    gPotM = gPots.map(p => { const g = potMesh(p, p.col); g.userData.flag.visible = false; return g; });
+  }
+  function tapPot(cx, cy) {
+    if (G.area !== 'island' || !gPotM.length) return false; _gv = _gv || new THREE.Vector3();
+    for (let i = 0; i < gPotM.length; i++) { const p = gPots[i]; if (Math.hypot(p.x - G.px, p.z - G.pz) > 40) continue; _gv.copy(gPotM[i].position).project(X.cam); if (_gv.z > 1) continue; if (Math.hypot((_gv.x + 1) / 2 * innerWidth - cx, (1 - _gv.y) / 2 * innerHeight - cy) < 36) { X.toast(`🧺 That float marks ${p.name}\u2019s crab pot.`, 2600); return true; } }
+    return false;
+  }
   function swing(b) {
     if (noRoom(b.f, 'is left in peace')) return;
     X.me.userData.swing = 1; X.AU.sfx('cast'); G.ry = Math.atan2(b.x - G.px, b.z - G.pz);
-    setTimeout(() => { if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
+    setTimeout(() => { if (b.given) { X.toast('Swish! Somebody else\u2019s net was there first.', 2600); return; } if (b.state !== 'idle' || Math.hypot(b.x - G.px, b.z - G.pz) > REACH_B + .7) { X.toast('Swish! Missed it.'); return; }
       if (b.off || b.hid) { X.toast('Swish! ' + (WHY[b.why] || 'Not just yet.'), 2400); return; }
       const rr = Math.min(5, Math.max(1, b.f.rarity || 1)) - 1, pen = movePen(b, rr);
       if (bugsFound() >= 3 && Math.random() < DODGE[rr] + Math.min(.3, b.alert * .4) + pen) { if (flit(b)) X.toast(pen ? 'Swish! It slipped past. Get ahead of it, or wait for it to pause.' : 'Swish! It dodged. Creep up and try again.', 2600); else { b.alert = 9; X.toast('Swish! It dodged and ' + (b.gnd ? 'scurried' : 'flew') + ' off.', 2400); } return; }
       /* a swarm gives up one at a time */
       if (b.mv === 'swarm' && --b.n > 0) { const e = b.extra.pop(); if (e) { X.island.remove(e); e.material.dispose(); } b.alert += .2; b.sat = 0; }
-      else { drop(b); bugs = bugs.filter(o => o !== b); }
+      else { b.given = true; drop(b); bugs = bugs.filter(o => o !== b); }
       X.buzz([20, 40]); const first = got(b.f, true); card(b.f, first, { release: true }); }, 260);
   }
   /* tapping a bug on the screen swings at it (or says to come closer) */
@@ -627,9 +768,9 @@
   }
 
   /* ---------- crab pots ---------- */
-  function potMesh(p) {
-    const g = new THREE.Group(), lam = c => new THREE.MeshLambertMaterial({ color: c });
-    const a = new THREE.Mesh(buoyGeo, lam('#f08a3a')); a.scale.y = .9; g.add(a); const b = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .09, 12), lam('#fff6e6')); g.add(b);
+  function potMesh(p, col) {
+    const g = new THREE.Group(), lam = c => { const m = new THREE.MeshLambertMaterial({ color: '#f08a3a' }); try { m.color.set(c); } catch (e) {} return m; };   /* col = a family member's float, in their own colour (mine is orange) */
+    const a = new THREE.Mesh(buoyGeo, lam(col || '#f08a3a')); a.scale.y = .9; g.add(a); const b = new THREE.Mesh(new THREE.CylinderGeometry(.19, .19, .09, 12), lam('#fff6e6')); g.add(b);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .7, 5), lam('#4a3526')); st.position.y = .4; g.add(st);
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(.3, .2), new THREE.MeshBasicMaterial({ color: '#58c060', side: THREE.DoubleSide })); fl.position.set(.16, .64, 0); g.add(fl); g.userData.flag = fl;
     const w = Wd.waterAt(p.x, p.z); g.position.set(p.x, w ? w.y : 0, p.z); g.userData.y = g.position.y; X.island.add(g); return g;
@@ -750,11 +891,23 @@
   const cDead = o => o.taken || (o.pile && o.nud != null && !o.shown);
   function nudge(o) {
     o.nud = 0; X.AU.sfx('pop'); X.buzz([20]); G.ry = Math.atan2(o.x - G.px, o.z - G.pz);
+    { const s = SH(); if (s) s.send('nd', { i: o.id }); }   /* family see the heap slide open too */
     if (o.f) { o.shown = true; o.s.visible = true; if (SIDLES.test(o.f.art.shape)) sidle(o); }
-    else { save.picked.ids.push(o.id); save.bait += 1; X.writeSave(); X.toast('Only a few sandhoppers under this one: +1 bait.', 2800); }
+    else { const P = save.picked, id = o.id; claim(id, 'g', () => { mine(P, id); save.bait += 1; X.writeSave(); X.toast('Only a few sandhoppers under this one: +1 bait.', 2800); }, () => { mine(P, id); X.toast('Somebody has already looked under this one.', 2600); }); }
   }
-  function pickC(o) { if (noRoom(o.f, 'stays where it is')) return; o.taken = true; for (const k of ['s', 'halo']) if (o[k]) { X.island.remove(o[k]); o[k].material.dispose(); o[k] = null; } if (o.pile) o.shown = false; else crits = crits.filter(q => q !== o); save.picked.ids.push(o.id); got(o.f); }
-  function pickItem(it) { if (noRoom(it.f, 'stays where it is')) return; free(it.s); items = items.filter(o => o !== it); save.picked.ids.push(it.id); got(it.f); }
+  /* takeC = the creature leaves the island (whoever took it); pickC / pickItem = I reach for it: gone from my screen at once, mine once the host says nobody was first */
+  function takeC(o) { o.taken = true; for (const k of ['s', 'halo']) if (o[k]) { X.island.remove(o[k]); o[k].material.dispose(); o[k] = null; } if (o.pile) o.shown = false; else crits = crits.filter(q => q !== o); }
+  function pickC(o) { if (noRoom(o.f, 'stays where it is')) return; const f = o.f, id = o.id, P = save.picked; takeC(o); claim(id, 'g', () => { mine(P, id); got(f); }, () => { mine(P, id); beaten('it', id); }); }
+  function pickItem(it) { if (noRoom(it.f, 'stays where it is')) return; const f = it.f, id = it.id, P = save.picked; free(it.s); items = items.filter(o => o !== it); claim(id, 'g', () => { mine(P, id); got(f); }, () => { mine(P, id); beaten('it', id); }); }
+  /* somebody else took these (the host's list just grew): they leave my island too, with a quiet word if I was close enough to see */
+  function sweep() {
+    const s = SH(); if (!s) return; let ch = false;
+    const say = (o, what, id, list) => { if (G.area !== 'island' || Math.hypot(o.x - G.px, o.z - G.pz) > 16) return; const who = s.takenBy(id, list); if (tp && tp.o === o) X.toast(`${who || 'Someone else'} lifted it out first.`, 2800); else (X.news || X.toast)(`${who || 'Someone'} ${what} nearby.`); };
+    for (const it of items.slice()) if (s.has(it.id)) { say(it, it.f.kind === 'creature' ? 'caught a little creature' : it.f.where === 'star' ? 'picked up a star piece' : 'picked something up off the sand', it.id); free(it.s); items = items.filter(o => o !== it); ch = true; }
+    for (const o of crits.slice()) if (!o.taken && s.has(o.id) && (o.f || (o.pile && o.nud == null))) { say(o, o.f ? 'caught a little creature' : 'looked under the seaweed', o.id); if (o.pile && o.nud == null) o.nud = 0; takeC(o); ch = true; }
+    for (const b of bottles.slice()) if (!b.pend && s.has(b.bid, 'b')) { say(b, 'opened a bottle', b.bid, 'b'); free(b.s); bottles = bottles.filter(o => o !== b); ch = true; }
+    if (ch) try { thin(); } catch (e) {}
+  }
   /* what the button does for a creature. Since pass 19 a sea creature is not simply picked up: the lively ones take a
      hand line and the still ones gentle hands (tpStart). Until the welcome is over it is still a plain pick-up. */
   function actC(o, isItem) {
@@ -762,6 +915,7 @@
     if (o.hideT > G.t) return { label: 'Hiding…', go: () => X.toast('It is hiding. Give it a little while and it will creep out again.', 2800) };
     if (o.tuck > 0) return { label: 'Wait…', go: () => X.toast('It is hiding in its shell. Keep still a moment and it will peek out.', 2600) };
     if (o.run) return { label: 'Wait…', go() {} };
+    { const s = SH(), who = s && s.heldBy(o.id); if (who) return { label: 'Busy…', go: () => X.toast(`${who} is coaxing this one out. Let them have it, or wait and see.`, 3200) }; }   /* the first to start holds it */
     if (!tpOn()) return { label: 'Pick up', go: () => isItem ? pickItem(o) : pickC(o) };
     return { label: tpKind(o.f) === 'line' ? 'Drop a line' : 'Cup your hands', go: () => tpStart(o, isItem) };
   }
@@ -1049,6 +1203,7 @@
     if (S.z1) { U.zone.style.left = S.z0 * 100 + '%'; U.zone.style.width = (S.z1 - S.z0) * 100 + '%'; }
     tpSay(line ? 'Lowering the line\u2026' : 'Reaching in\u2026'); X.AU.sfx(line ? 'plop' : 'ui');
     tpDraw(0, false);
+    { const s = SH(); if (s) s.hold(o.id, (ok, by) => { if (ok || !tp || tp.o !== o) return; const who = by || s.heldBy(o.id); tpEnd('leave'); X.toast(`${who || 'Someone else'} started on this one a moment before you. Let them have it, or wait and see.`, 3600); }); }   /* two starting at once: the host says who was first, the other is told kindly (the morsel comes back) */
   }
   function tpSay(msg) { const U = tpUI; if (U && U.msg !== msg) { U.msg = msg; U.T.textContent = msg; } }
   function tpRing(x, z, size) { try { X.surfaceRing(x, tp.wy + .08, z, size); } catch (e) {} }
@@ -1137,6 +1292,7 @@
     const T = tp; if (!T) return; tp = null; tpIn.key = false; tpIn.ptr = null; const o = T.o, K = kit, U = tpUI, S = T.S;
     if (T.body && T.me) T.me.add(T.body); for (const m of T.arms) m.visible = true; K.px.visible = K.grp.visible = false;
     if (G.view === T.view) G.view = null; document.body.classList.remove('tpool', 'tpgrab'); U.el.className = ''; U.cls = '';
+    if (how !== 'win') { const s = SH(); if (s) s.release(o.id); }   /* winning takes it (which ends the hold); anything else lets family try */
     if (!gone && o.s) { o.s.position.set(o.x, o.y, o.z); o.s.scale.set(.78, .78, 1); o.s.material.rotation = 0; o.s.material.opacity = how === 'lose' ? 0 : 1; o.s.renderOrder = T.ro; o.s.material.depthTest = T.dt; }
     if (how === 'win') { tpLost = 0; if (T.isItem) pickItem(o); else pickC(o); return; }
     if (how === 'lose') { tpLost++; o.hideT = G.t + TP.hide[S.r]; o.tuck = 0; X.toast(TP_GONE[S.why] || TP_GONE.bored, 4200); if (T.bait) X.writeSave(); return; }
@@ -1163,6 +1319,9 @@
     /* the nearest fallen star still lying on the grass within 90 units (one shared object, or null): the sky view lets a bright shooting star come down there */
     starAt() { let best = null, bd = 90; for (const it of items) { if (!it.f || it.f.where !== 'star') continue; const d = Math.hypot(it.x - G.px, it.z - G.pz); if (d < bd) { bd = d; best = it; } } if (!best) return null; starPos.x = best.x; starPos.y = best.y; starPos.z = best.z; return starPos; },
     list: LIST, card, got, out,
+    /* for the one shared world (world2p.js): the stock number the beaches were last re-stocked under, the middle of the cell a thing's id belongs to, and my bug as family are told of it */
+    stock: () => { try { return G.clock ? stockOf(G.clock) : KEY; } catch (e) { return KEY; } }, bugState,
+    cellXZ(id) { const idb = Math.floor(id / 64), cx = Math.floor(idb / 128) - 64, cz = idb % 128 - 64; if (cx === 127 && cz === 127) return Wd.CAVE ? [Wd.CAVE.x, Wd.CAVE.z] : null; return [(cx + .5) * CELL, (cz + .5) * CELL]; },
     /* dbg() lists what is out; dbg(bugId) puts that bug next to you, whatever the season (dbg(bugId, 'drop') takes them all away again) */
     dbg: (id, what) => { if (what === 'drop') { for (const b of bugs) drop(b); bugs = []; return 0; } return id ? spawnBug(G.clock, X.FINDS[id]) : { items, bugs, bottle: bottles[0] || null, bottles, beach: liveSpots('beach'), pools: liveSpots('pools'), lawn: liveSpots('lawn'), props, cells, live: awake, cellOf, ctxAt, stretchAt, homeK, HOME, reseat, mapSpot, refresh: () => { itemKey = ''; } }; },
     packHTML() { const ids = Object.keys(save.pack); return `<div class="sec">Pockets${save.potN ? ` · 🧺 ${Math.max(0, potsMine() - save.pots.length)}/${potsMine()} pots free` : ''}${save.maps.length ? ` · 🗺️ ${save.maps.length} map${save.maps.length > 1 ? 's' : ''}` : ''}</div>` + (ids.length ? `<div class="grid">${ids.map(id => `<div class="cell rar${X.FINDS[id].rarity}">${X.findTag(id, 64)}${X.FINDS[id].name}<small>× ${save.pack[id]}</small></div>`).join('')}</div>` : '<p class="dim">Shells, bugs and treasures you pick up go here.</p>'); },
@@ -1186,6 +1345,8 @@
         for (const b of bottles) b.s.material.rotation = Math.sin(G.t * 1.6) * .15;
         const now = Date.now(); potMeshes.forEach((m, i) => { const p = save.pots[i]; if (!p) return; const rdy = now - p.t >= POT_MS; m.position.y = m.userData.y + Math.sin(G.t * 1.8 + i) * .05; m.rotation.z = Math.sin(G.t * 1.3 + i) * .12; m.userData.flag.visible = rdy; });
         updateBugs(dt, c);
+        updateGuests(dt, c);
+        for (let i = 0; i < gPotM.length; i++) { const m = gPotM[i]; m.position.y = m.userData.y + Math.sin(G.t * 1.8 + i * 1.7) * .05; m.rotation.z = Math.sin(G.t * 1.3 + i * 1.7) * .12; }
         updateC(dt, c);
         if (tp) tpTick(dt);
         const bp = $('bPot'); if (bp) { const free = Math.max(0, potsMine() - save.pots.length); bp.classList.toggle('on', G.area === 'island' && free > 0 && !G.fish && !!X.castTarget()); bp.innerHTML = `🧺<b>${free}</b>`; }
@@ -1194,15 +1355,17 @@
         if (tp) return { label: tpLabel(), go() {} };
         if (G.area !== 'island' || G.fish) return null;
         let best = null, bd = REACH_B; for (const b of bugs) { if (b.state !== 'idle') continue; const d = Math.hypot(b.x - G.px, b.z - G.pz); if (b.hid ? b.mv !== 'hide' || d > NUDGE_R : b.off) continue; if (d < bd) { bd = d; best = b; } } if (best) return best.hid ? { label: 'Nudge', go: () => nudgeBug(best) } : { label: 'Net!', go: () => swing(best) };
+        { const ga = guestAct(); if (ga) return ga; }
         { const ca = critAct(); if (ca) return ca; }
         for (const it of items) if (!it.q && Math.hypot(it.x - G.px, it.z - G.pz) < 1.7) return { label: 'Pick up', go: () => pickItem(it) };
-        for (const b of bottles) if (!b.q && Math.hypot(b.x - G.px, b.z - G.pz) < 1.8) return { label: 'Open', go: () => openBottle(b) };
+        for (const b of bottles) if (!b.q && !b.pend && Math.hypot(b.x - G.px, b.z - G.pz) < 1.8) return { label: 'Open', go: () => openBottle(b) };
         for (let i = 0; i < save.maps.length; i++) if (Math.hypot(save.maps[i].x - G.px, save.maps[i].z - G.pz) < 1.7) return { label: 'Dig!', go: () => dig(i) };
         for (let i = 0; i < save.pots.length; i++) { const p = save.pots[i], dx = p.x - G.px, dz = p.z - G.pz, d = Math.hypot(dx, dz); if (d < 8.5 && Math.abs(X.angTo(G.ry, Math.atan2(dx, dz))) < .55) return { label: Date.now() - p.t >= POT_MS ? 'Pull pot' : 'Pot', go: () => pullPot(i) }; }
         return null;
       });
-      X.tapHooks.push(tapBug);
-      X.tapHooks.push(tapC);
+      X.tapHooks.push(tapBug); X.tapHooks.push(tapGuest);
+      X.tapHooks.push(tapC); X.tapHooks.push(tapPot);
+      try { if (window.NNShared && NNShared.ON && NNShared.def) shareBugs(NNShared); } catch (e) { console.error(e); }
       tpListen(); NNFinds.tp = { TP, LINE: TP_LINE, HANDS: TP_HANDS, kind: tpKind, bot: tpBot, play: tpPlay, start: tpStart, end: tpEnd, now: () => tp, found: critsFound, lost: v => (v == null ? tpLost : (tpLost = v)) };
       X.hooks.marks.push((m, big) => { for (const b of bugs) if (b.state === 'idle') m.push({ x: b.x, z: b.z, i: '🦋', s: .7 }); for (const p of save.maps) m.push({ x: p.x, z: p.z, i: '❌' }); for (const p of save.pots) m.push({ x: p.x, z: p.z, i: Date.now() - p.t >= POT_MS ? '🧺' : '⏳', s: .8 }); });
       X.on('net', (kind, p, d, name) => { if (kind === 'found' && d && typeof d.id === 'string' && Object.prototype.hasOwnProperty.call(X.FINDS, d.id) && p.area === G.area) (X.news || X.toast)(`${name} found a ${X.FINDS[d.id].name}!`); });

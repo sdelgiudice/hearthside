@@ -1,7 +1,7 @@
 'use strict';
 /* Nibble Nook: angling (NNAngling)
    1. Signs on the water: gulls, bubbles or a slow swirl over a patch of water, with one surprise underneath.
-   2. The one that got away: a fish that beat you waits where it won, a little bigger and wiser each time.
+   2. The one that got away: a fish that beat you waits where it won, a little bigger each time (never harder than the first meeting).
    3. Perfect hook and a quiet streak.
    4. Surprise catches: sunken things that only show what they are when landed.
    Everything goes through the fishing hooks in BUILD_API.md; nothing here is sent to other players. */
@@ -17,12 +17,11 @@
   const SIGN_HINTS = 3;            // the gentle hint line shows until this many signs have been fished
   const SIGN_ODDS = { big: 34, rare: 28, school: 22, sunk: 16 };
   const SUNK_ODDS = { junk: 58, bottle: 30, chest: 12 };
-  const RARE_W = [10, 30, 30, 18, 6];            // roll weights by rarity for a "rarer than usual" sign
+  const SIGN_UP = 1;                             // a "rarer than usual" sign: the fish is rolled this many tiers above what the tier table gave
   const CHEST_SHELLS = [300, 900], CHEST_CHARM = .3, CHEST_HARD = 1.3, CHEST_FIGHT = 8;
   const AWAY_MAX = 3;              // grudges remembered
   const AWAY_GROW = 1.05;          // bigger each escape...
   const AWAY_TOP = 1.12;           // ...up to this much over the species' top size
-  const AWAY_HARD = .08, AWAY_HARD_MAX = 1.3;    // wiser each escape
   const AWAY_DAYS = 14;            // real days unseen before it moves on
   const AWAY_SEE = 20;             // how near you must be for it to show
   const SIGN_BACK = 12;            // seconds before whatever a runner frightened from under a sign drifts back (the sign waits, dimmed)
@@ -31,7 +30,7 @@
   const PERFECT_S = .3;            // ...or hooked within this many seconds of the bite (rare fish give so little time that .65 alone is out of reach)
   const STREAK_CAP = 5;
   const STREAK_SIZE = .015;        // extra size per streak step, as a share of the species' size range
-  const STREAK_RARE = .25;         // most extra weight for rarity 3 and up, at the cap
+  const STREAK_RARE = .25;         // most luck points toward the rare-and-better tiers, at the cap (game.js ODDS; the 'tier' modifier)
   const STREAK_GOLD = .2;          // most extra golden chance, at the cap
 
   let X, G, Wd, save, T = null;
@@ -97,8 +96,7 @@
       const f = X.rollFish(w.type); if (!f) return false;
       mk(S, S.x, S.z, w, f).cm = r1(f.size[0] + (f.size[1] - f.size[0]) * rnd(.75, 1));
     } else if (what === 'rare') {
-      let tot = 0; const ws = list.map(f => { const v = Math.max(0, X.mod('weight', RARE_W[f.rarity - 1] || 1, { f, water: w.type })); tot += v; return v; }); if (tot <= 0) return false;
-      let r = Math.random() * tot, f = list[0]; for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r <= 0) { f = list[i]; break; } }
+      const f = X.rollFish(w.type, S.x, S.z, { up: SIGN_UP }); if (!f) return false;   /* the ordinary roll, moved up a tier: at least uncommon, and as far as very rare (a legendary is only ever a true roll) */
       mk(S, S.x, S.z, w, f);
     } else if (what === 'school') {
       let lo = 9; for (const f of list) lo = Math.min(lo, f.rarity); const pool = list.filter(f => f.rarity <= Math.max(lo, 2) && f.shadow < 5), src = pool.length ? pool : list.filter(f => f.rarity === lo);
@@ -288,7 +286,8 @@
     else {
       const at = s.at || s, w = Wd.waterAt(at.x, at.z);
       e = { f: f.id, cm: Math.min(top, r1((s.cm || X.rollSize(f)) * AWAY_GROW)), x: r1(at.x), z: r1(at.z), w: s.water || (w && w.type) || f.water, t: now, n: 1, p }; if (s.gold) e.g = 1;
-      save.away.push(e); while (save.away.length > AWAY_MAX) save.away.shift();
+      save.away.push(e);   /* a full list lets the least rare one go (the oldest of those), so a lost rare fish always gets its second chance */
+      while (save.away.length > AWAY_MAX) { let k = 0; for (let i = 1; i < save.away.length; i++) if (((X.BYID[save.away[i].f] || {}).rarity || 1) < ((X.BYID[save.away[k].f] || {}).rarity || 1)) k = i; save.away.splice(k, 1); }
     }
     X.writeSave();
   }
@@ -321,7 +320,7 @@
   function dropGrudge(i) { const o = grudges[i]; X.island.remove(o.ring); o.ring.material.dispose(); grudges.splice(i, 1); }
   function showGrudge(e, w) {
     const f = X.BYID[e.f], s = X.makeShadow(e.x, e.z, w, f), k = keyOf(e);
-    s.cm = e.cm; s.hard = Math.min(AWAY_HARD_MAX, 1 + AWAY_HARD * (e.n || 1)); s.grudge = k; s.life = 30; s.sp = .5;
+    s.cm = e.cm; s.grudge = k; s.life = 30; s.sp = .5;
     if (e.g && !s.gold) { s.gold = true; s.mat.color.set('#6a4a08'); if (!s.glint) { s.glint = new T.Sprite(new T.SpriteMaterial({ map: Wd.TX.glow, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending })); s.glint.renderOrder = 3; X.island.add(s.glint); } s.glint.material.color.set('#ffe070'); }
     G.shadows.push(s);
     const ring = new T.Mesh(geo().ring, new T.MeshBasicMaterial({ color: '#c8fff2', transparent: true, opacity: 0, depthWrite: false })); ring.renderOrder = 3; X.island.add(ring);
@@ -373,7 +372,7 @@
     init(x) {
       X = x; G = X.G; Wd = X.Wd; T = window.THREE; save = X.save; cleanAway();
       X.addMod('size', (v, s) => { if (!s || !s.perfect || !s.f) return; const f = s.f; return Math.max(v, X.rollSize(f)) + (f.size[1] - f.size[0]) * STREAK_SIZE * (s.perfect - 1); });
-      X.addMod('weight', (v, o) => { if (streak && o && o.f && o.f.rarity >= 3) return v * (1 + STREAK_RARE * step()); });
+      X.addMod('tier', B => { if (streak) B.add('a perfect-hook streak', STREAK_RARE * step()); });
       X.addMod('gold', v => { if (streak) return v * (1 + STREAK_GOLD * step()); });
       /* the sign's and the grudge's own fish don't take the place of ordinary ones */
       X.addMod('cap', v => v + (sign ? sign.sh.length : 0) + grudges.length);
