@@ -44,6 +44,7 @@
   const LAN_NEAR = 16;                                 // fish gather only while you are this close
   const LAN_MAX = 3;                                   // fish it gathers in the light at once
   const LAN_EVERY = [5, 9], LAN_FIRST = 4;             // seconds between arrivals
+  const LAN_BURN = 240, LAN_REST = 180; let lanRestAt = 0;   // a lantern burns for four minutes, then needs three before it will light again (owner: lanterns should burn out after a little while)
   const LAN_WATERS = { sea: 1, pier: 1, pond: 1, lake: 1, reef: 1, deep: 1, cave: 1 };
 
   let X, G, Wd, T, root = null, bFly = null, bLan = null, rolling = null, ownCast = false, uiT = 0, lastTap = 0;
@@ -365,6 +366,7 @@
     lanP.px = px; lanP.pz = pz; lanP.y = Wd.walkH(px, pz); lanP.x = tg.x; lanP.z = tg.z; lanP.wy = tg.w.y; lanP.type = tg.w.type; return lanP;
   }
   function lanSet(p) {
+    if (lanRestAt > Date.now()) { const m = Math.ceil((lanRestAt - Date.now()) / 60000); X.toast(`🏮 The lantern is still cooling. Give it about ${m} more minute${m === 1 ? '' : 's'}.`, 3000); return; }
     lanTake(true);
     lan = { px: p.px, pz: p.pz, y: p.y, x: p.x, z: p.z, wy: p.wy, type: p.type, t: 0, next: LAN_FIRST, k: 0 };
     lanG.position.set(lan.px, lan.y, lan.pz); lanG.rotation.y = Math.atan2(lan.x - lan.px, lan.z - lan.pz); lanDisc.position.set(lan.x, lan.wy + .07, lan.z); lanDisc.scale.setScalar(LAN_R * 1.35);
@@ -391,7 +393,9 @@
     if (G.area !== 'island') return;
     if (lan) {
       lan.t += dt; lan.k += (1 - lan.k) * Math.min(1, dt * 1.2);
-      const fl = .9 + .1 * Math.sin(lan.t * 7) * Math.sin(lan.t * 2.3);
+      if (lan.t > LAN_BURN) { lanRestAt = Date.now() + LAN_REST * 1000; lanTake(true); if (G.started) X.toast('🏮 The lantern has burned right down and gone out. It will light again in a few minutes.', 3800); return; }
+      const low = lan.t > LAN_BURN - 30 ? .55 + .45 * Math.abs(Math.sin(lan.t * 5)) : 1;   /* it gutters for the last half minute */
+      const fl = (.9 + .1 * Math.sin(lan.t * 7) * Math.sin(lan.t * 2.3)) * low;
       lanLight.intensity = 1.5 * lan.k * fl; lanDisc.material.opacity = .42 * lan.k * fl; lanGlow.material.opacity = .85 * fl;
     }
     for (const g of glans) { g.t += dt; g.k += (1 - g.k) * Math.min(1, dt * 1.2); g.disc.material.opacity = .42 * g.k * (.9 + .1 * Math.sin(g.t * 7) * Math.sin(g.t * 2.3)); if (!lan) lanGlow.material.opacity = .85; }   // a family lantern: the glow and the pool of light, no lamp of its own (one real light is enough for a phone)
@@ -457,6 +461,7 @@
     frozen: () => frozen, lantern: () => lan, holes: () => holes,
     /* what family see me doing (a short flag in my position state): flicking a fly, cutting a hole, jigging through the ice */
     pose: () => fly ? 'fly' : cut ? 'cut' : G && G.fish && G.fish.ice ? 'jig' : '', guests: () => ({ glans, gholes }),
+    lanAt: () => { const L = G ? lanFor() : null; return L ? { x: L.x, z: L.z } : null; },   /* where the light I am fishing by falls (its fish keep to it on every screen) */
     init(x) {
       X = x; G = X.G; Wd = X.Wd; T = window.THREE; if (!T || !Wd || !X.island || !X.addMod) return;
       PONDS = (Wd.PONDS || [Object.assign({ type: 'pond' }, Wd.POND), Object.assign({ type: 'lake' }, Wd.LAKE)]).filter(P => P && isFinite(P.x) && isFinite(P.r) && P.type); ICE = {}; for (const P of PONDS) ICE[P.type] = 1;

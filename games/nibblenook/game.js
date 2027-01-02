@@ -54,7 +54,7 @@
   /* Calm water: how many fish swim near you at once (`bait` with bait on the water), how many a pond keeps, steps of
      walking that earn one new fish and how many can be saved up, seconds between arrivals, how far apart they keep, and how far
      from you they turn up (`ring`: with so few fish, each should be within a cast or a short stroll). */
-  const CALM = { near: 2, bait: 4, pond: 1, walk: 24, saved: 1, gap: [8, 18], apart: 6, ring: [5, 16], roam: 5, spentR: 20, spentFar: 38, spentT: 240 };   /* owner: the water need not always hold a fish; walking on, or walking away and coming back, is what brings more */
+  const CALM = { near: 2, bait: 3, pond: 1, walk: 24, saved: 1, gap: [8, 18], apart: 6, ring: [5, 16], roam: 5, spentR: 20, spentFar: 38, spentT: 240 };   /* owner: the water need not always hold a fish; walking on, or walking away and coming back, is what brings more */
   /* ================= how rare is rare: every number that decides which fish swims up =================
      A roll first picks a rarity tier from `tier` (one row per rod: common, uncommon, rare, very rare, legendary; per cent),
      then a kind within that tier among the fish that are really out there and then (rollFishAt). A tier with nothing out
@@ -72,10 +72,10 @@
   const ODDS = {
     tier: [[78, 18, 4, 0, 0], [70, 21, 7.5, 1.5, 0], [64, 23, 9.5, 3, .5], [60, 24, 11, 4.4, .6]],
     cap: 2.2, capU: 1.4, unc: .4,                        // most the rare-and-better shares / the uncommon share can be multiplied by; a bonus counts this much toward uncommon unless it says otherwise
-    weather: { rain: .25, storm: .5, fog: .15, snow: .05 },   // bonus points by weather (sunny and cloudy: none)
-    bait: .3, buddy: .25,                                // wriggly bait on the water; family fishing within 14 units
+    weather: { rain: .19, storm: .38, fog: .11, snow: .04 },   // bonus points by weather (sunny and cloudy: none)
+    bait: .2, buddy: .25,                                // wriggly bait on the water; family fishing within 14 units
     legendW: 8, legend: 1.5, legendMax: 2,               // the legend of the week: its weight among the legendaries, what it multiplies the legendary share by, and the most all such things together may
-    fin: { dry: .3, w: { rain: 4, storm: 6 }, lean: { rain: 1.2, storm: 1.35 }, leanLeg: { rain: 2, storm: 2.5 }, legTop: 3, waters: ['sea', 'pier', 'reef', 'deep', 'open'], bodies: ['shark', 'hammer', 'sword'], shadow: 5 },   // a big fin: one of these bodies with a shadow of size 5 or 6, or any size-6 giant (its shadow shows a fin), in these waters
+    fin: { dry: .3, w: { rain: 3, storm: 4.5 }, lean: { rain: 1.15, storm: 1.26 }, leanLeg: { rain: 1.75, storm: 2.1 }, legTop: 3, waters: ['sea', 'pier', 'reef', 'deep', 'open'], bodies: ['shark', 'hammer', 'sword'], shadow: 5 },   // a big fin: one of these bodies with a shadow of size 5 or 6, or any size-6 giant (its shadow shows a fin), in these waters
     dry: 20, long: 60, bumpTop: 4                        // the dry-spell guards (hooks), and the highest tier a bump can reach (a legendary is only ever a true roll)
   };
   const SPENT = [];   /* water just fished: no new fish within spentR of it until you have been spentFar away, or spentT seconds have passed */
@@ -1214,7 +1214,8 @@
         if (s.tm < 1.1) { quick = 3; const nx = s.x + Math.cos(s.dir) * 6 * dt, nz = s.z + Math.sin(s.dir) * 6 * dt, w = Wd.waterAt(nx, nz); if (w && w.type === s.water) { s.x = nx; s.z = nz; } }
         else if (s.tm > RUN.back && !(G.running && Math.hypot(s.hx - G.px, s.hz - G.pz) < RUN.scareR + 3)) { s.x = s.hx; s.z = s.hz; s.state = 'swim'; s.dart = 0; s.dir = Math.random() * 6.28; surfaceRing(s.x, s.wy, s.z, 1.2); }
       } else
-      if (s.state === 'swim') {
+      if (s.state === 'swim' && s.sw) s.sw(s, dt);   /* a shared shadow (world2p.js, only with the shared world switched on): every screen plays out the same wander, so it is moved from there */
+      else if (s.state === 'swim') {
         s.dir += (Math.random() - .5) * dt * 2.4; if (s.f.id !== BIG_ID && !s.noHome && Math.hypot(s.x - s.ox, s.z - s.oz) > CALM.roam) s.dir += angTo(s.dir, Math.atan2(s.oz - s.z, s.ox - s.x)) * Math.min(1, dt * 1.6);
         const nx = s.x + Math.cos(s.dir) * s.sp * dt, nz = s.z + Math.sin(s.dir) * s.sp * dt, look = Wd.waterAt(s.x + Math.cos(s.dir) * 1.1, s.z + Math.sin(s.dir) * 1.1), w = Wd.waterAt(nx, nz);
         if (look && look.type === s.water && look.depth > .4 && w) { s.x = nx; s.z = nz; s.wy = w.y; } else s.dir += dt * 3.2;
@@ -1490,7 +1491,7 @@
     if (F.state === 'wait') {
       F.wait += dt; F.idle += dt;
       // only a real fish close to the bobber can notice it
-      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && (s.water === F.water || s.f.id === BIG_ID) && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < (s.f.id === BIG_ID ? 4.6 : 3.4));   // the Big One roams between the pier's waters and is easier to reach
+      const near = G.shadows.filter(s => s.state === 'swim' && s.a > .3 && !s.noBite && (s.water === F.water || s.f.id === BIG_ID) && Math.hypot(s.x - F.tg.x, s.z - F.tg.z) < (s.f.id === BIG_ID ? 4.6 : 3.4));   // the Big One roams between the pier's waters and is easier to reach
       F.near = near.length;
       if (near.length && F.wait > .5 && Math.random() < dt * .9) { const s = near[Math.floor(Math.random() * near.length)]; s.state = 'approach'; F.target = s; F.state = 'approach'; F.nibbles = 1 + Math.floor(Math.random() * 3); }
     } else if (F.state === 'approach') {
@@ -1761,11 +1762,11 @@
   function useBait() {
     if (G.area !== 'island') return; if (save.bait <= 0) { toast('No bait left. Barnaby sells some.'); return; }
     const tg = G.fish ? G.fish.tg : castTarget(); if (!tg) { toast('Face the water to scatter bait.'); return; }
-    save.bait--; G.baitT = 60; writeSave(); AU.sfx('splash');
+    save.bait--; G.baitT = 45; writeSave(); AU.sfx('splash');
     const w = Wd.waterAt(tg.x, tg.z) || tg.w;
     for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, x = tg.x + Math.cos(a) * 2.5, z = tg.z + Math.sin(a) * 2.5, ww = Wd.waterAt(x, z);
       if (ww && ww.type === w.type && ww.depth > .4) { const f = rollFish(ww.type); if (f) G.shadows.push(makeShadow(x, z, ww, f)); } }
-    toast('Bait scattered. Fish are gathering… (rarer fish for a minute)');
+    toast('Bait scattered. Fish are gathering… (a little luck for a short while)');
   }
 
   /* ================= interactions ================= */
@@ -2030,7 +2031,7 @@
       }
       const { alone, away, next, potMax, potCost, potNeed } = storeInfo();
       const payBtn = (attr, cost, label, ok, cls) => `<button class="btn${cls || ''}" ${attr} ${ok === false || !wallet.canPay(cost) ? 'disabled' : ''}>${label || ''}${wallet.label(cost)}</button>`;
-      const rows = { bait: `<div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws fish and raises rare odds for a minute. You have ${save.bait}.</small></div>${payBtn('data-bait="1"', BAIT_PRICE, '1 · ')}${payBtn('data-bait="5"', BAIT5_PRICE, '5 · ')}</div>`,
+      const rows = { bait: `<div class="row"><div class="grow"><b>Wriggly bait</b><small>Scatter near the water: draws a few fish and gives a little luck for a short while. You have ${save.bait}.</small></div>${payBtn('data-bait="1"', BAIT_PRICE, '1 · ')}${payBtn('data-bait="5"', BAIT5_PRICE, '5 · ')}</div>`,
         pot: `<div class="row"><div class="grow"><b>Crab pot</b><small>Drop it in any water, come back in a while and see what crawled in. You own ${save.potN} of ${potMax}.${potNeed ? `<span class="need">More pots need ${potNeed}.</span>` : ''}</small></div>${potCost == null ? `<span class="tag2">Got ${save.potN}</span>` : payBtn('data-pot', potCost)}</div>`,
         bag: (() => { const nx = bagNext(); return `<div class="row"><div class="grow"><b>${nx ? nx.name : 'Your bag'}</b><small>${nx ? `Room for ${nx.size} things instead of ${BAG_STEPS[BAG_STEPS.indexOf(nx.size) - 1]}: fish, stacks of finds, packed clothes and maps.${meets(nx.key) ? '' : `<span class="need">Needs ${needText(nx.key)}.</span>`}` : `The biggest bag there is: it holds ${bagSize()}. Anything more lives in your Storage Chest at home.`}</small></div>${nx ? payBtn('data-bagbuy', nx.cost, '', meets(nx.key), ' p') : '<span class="tag2">Biggest</span>'}</div>`; })(),
         spell: `<div class="row"><div class="grow"><b>Hourglass Spell</b><small>${alone ? `Skip ahead to ${next}. Only works when you're alone on the island.` : away ? 'The spell won\u2019t take while family are on the island, even when they have only stepped away for a moment (a locked phone still counts): it would be undone the moment they came back.' : 'The spell won\u2019t take while family are on the island.'}</small></div>${payBtn('data-spell', SPELL_PRICE, '', alone)}</div>` };
@@ -2497,7 +2498,7 @@
     spawnMe(); spawnNPCs(); G.snapCam = true;
     Wd.myCabin.setStyle(save.cabin);
     Object.assign(X, { NIBBLE, nibblePlan, look: lookSet, camHome, camAway, skyOn, skyOff, skyCan, tourneyFish, openShop, toast, news, wxIcon: (wx, part) => wx === 'sunny' && part === 'night' ? '🌙' : WX_ICON[wx] || '', say, openPanel, closeAll, closeDialog, writeSave, AU, Wd, A, NET, island, BYID, FISH, FINDS, RAR, RODS, INFO, hash32, clock, esc, portraitTag, paintPortraits, findTag, castTarget, okWater, REACH, peerViews, npcs, addNPC, enter, leave, weekIdx, partOf, DAY_MS, PARTS, PART_NAME, WX_ICON, WX_TABLE, pick, BAG_MAX, STACK_MAX, bagUsed, bagFree, bagSize, bagRoom, bagNext, keepers, careWhy, fishName, soBag, soWhy, buzz, TOUCH, tags, cam, R, VILLAGERS, isOut, whenHint, openTourneyHTML, tourneyLoad, angTo, uiOpen, openMenu,
-      hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, BIG_ID,
+      hotToday, findPrice, thingName, requestsCheck, showOff, showOffThing: soStart, lookAt: soOpen, talkVillager, makeShadow, removeShadow, spentAdd, BIG_ID,
       catchFish, rollFish, rollSize, available, ODDS, isFin, luckNow, luckOf, tierShares, rollOdds, stopFishing, startCast, useBait, surfaceRing, SIZE, buddyNear, sure,
       ECON, wallet, cost, needs, needText, meets, owns, buyRod, useRod, ask(mod, fn, d, ...a) { return soft(() => window[mod] && typeof window[mod][fn] === 'function' ? window[mod][fn](...a) : d, d); }, needKind(name, k) { needKinds[name] = k; }, coll, collAll, collOfFish, kindsFound, findsFound, welcomed, pin, family, price, sellBase: (id, gold) => BYID[id] ? Math.round(ECON.sellFish(BYID[id], gold)) : FINDS[id] ? ECON.sellFind(FINDS[id]) : 0, plainFirst, potLimit, rollFishAt, openSay, openDonate, inStore, storeHint,
       SPEED, RUN, CALM, FIGHT, scareFish, once, get FAR() { return FAR_OUT; }, get lite() { return RUNGS[rung].lite; }, seen, clearSpot, npcPut, npcSlip, npcStep, stretchAt, fishHome, homeMul, homeLine, wikiBtn,

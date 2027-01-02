@@ -14,7 +14,7 @@
   /* THE ONE SHARED WORLD IS OFF BY DEFAULT (world2p.js). Off, this file does exactly what the last published build did: room
      'nibblenook2', the same messages and events, nothing new sent. To try it on one device: localStorage['nibblenook-shared'] = '1'
      (or ?shared=1 on the address), then reload; every player testing together needs it on (they meet in room 'nibblenook3'). */
-  const SHARED_ON = (() => { try { return localStorage.getItem('nibblenook-shared') === '1' || /[?&]shared=1(&|$)/.test(location.search); } catch (e) { return false; } })();
+  const SHARED_ON = (() => { try { return !(localStorage.getItem('nibblenook-shared') === '0' || /[?&]shared=0(&|$)/.test(location.search)); } catch (e) { return true; } })();   /* ON for everyone since 2027-01-02 (owner: "Can we switch that on"); one device can turn it off with localStorage['nibblenook-shared'] = '0' or ?shared=0 */
   const PEER_TIMEOUT = 9000, HELLO_GAPS = [8000, 3000], RESERVED = SHARED_ON ? ['join', 'leave', 'status', 'shared', 'host', 'away', 'back'] : ['join', 'leave', 'status'];   // the room's own words: never accepted from a player
   /* The room for the bigger island. A page still open on the old island (room 'nibblenook') sends old positions, so the two
      never share a room: nobody sees a ghost standing in the wrong place, and the shared net and the Big One compare like with like. */
